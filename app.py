@@ -3,7 +3,6 @@ import logging
 
 from PySide6.QtCore import QCoreApplication
 from PySide6.QtWidgets import QApplication
-import PySide6.QtAsyncio as QtAsyncio
 
 from src.util.app_paths import (
     app_log_dir,
@@ -29,8 +28,7 @@ def main(argv=None) -> int:
     settings = Settings(str(config_path()))
     window = MainWindow(settings)
     window.show()
-    QtAsyncio.run()
-    return 0
+    return app.exec()
 
 
 if __name__ == '__main__':

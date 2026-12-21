@@ -151,6 +151,19 @@ def test_trackset_queries_and_index_maintenance():
         TrackSet.from_tracks([Track(2, [0], [0], [0])], next_id=2)
 
 
+def test_add_track_with_id_updates_next_id():
+    ts = TrackSet()
+    ts.add_track_with_id(Track(5, [0], [1], [1]))
+    assert ts.ids() == [5] and ts.next_id == 6
+    assert ts.frame_tracks(0)[5] == (1.0, 1.0)
+    with pytest.raises(CoreValidationError):
+        ts.add_track_with_id(Track(5, [1], [1], [1]))
+    ts.validate()
+    ts.remove_track(5)
+    added = ts.add_track([0], [2], [2])
+    assert added.id == 6
+
+
 def test_trackset_revision_next_id_clear_and_validate_index():
     ts = _sample_trackset()
     rev = ts.revision

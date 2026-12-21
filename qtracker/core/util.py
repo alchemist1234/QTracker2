@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from typing import Iterable
 
@@ -48,3 +49,23 @@ def suggest_next_particle_id(existing_ids: Iterable[object]) -> int:
         if value > max_id:
             max_id = value
     return max_id + 1
+
+
+def angle_to_y(x1: float, y1: float, x2: float, y2: float) -> float:
+    """Angle of vector (x1,y1)->(x2,y2) relative to +y, clockwise in [0, 360)."""
+    dx = x2 - x1
+    dy = y2 - y1
+    if dy == 0:
+        return 0 if dx == 0 else 90 if dx > 0 else 270
+    arc = math.atan(dx / dy)
+    angle = math.degrees(arc)
+    if dy < 0:
+        angle += 180
+    if angle < 0:
+        angle += 360
+    return angle
+
+
+def distance(x1: float, y1: float, x2: float, y2: float) -> float:
+    """Euclidean distance between two points."""
+    return math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2)

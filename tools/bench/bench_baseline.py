@@ -32,12 +32,12 @@ import cv2
 import numpy as np
 import psutil
 
-from PySide6.QtCore import QBuffer, QByteArray
-from PySide6.QtGui import QImage, QPixmap
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QBuffer, QByteArray, QRectF
+from PySide6.QtGui import QImage, QPixmap, QPainter, QColor
+from PySide6.QtWidgets import QApplication, QGraphicsScene, QGraphicsPixmapItem, QGraphicsEllipseItem
 
 from src.settings.settings import Settings
-from src.worker import Analyzer
+from tests.fixtures.legacy_gradient_reference import legacy_detect_centers
 from tests.fixtures.video_factory import make_video
 
 
@@ -155,7 +155,29 @@ def _measure_load(video_path: Path, sample_frames: int) -> dict:
 
 
 def _measure_analysis(video_path: Path, settings: Settings, analysis_fps: float | None = None) -> dict:
-    analyzer = Analyzer(settings)
+    from src.settings.default_settings import SettingKey
+
+    def read_int(key, default):
+        try:
+            return int(settings.int_value(key))
+        except Exception:
+            return default
+
+    legacy_params = dict(
+        median_blur=read_int(SettingKey.median_blur, 1),
+        gaussian_blur=read_int(SettingKey.gaussian_blur, 3),
+        opening_size=read_int(SettingKey.opening_size, 1),
+        closing_size=read_int(SettingKey.closing_size, 1),
+        apply_hist_eq=bool(settings.boolean_value(SettingKey.apply_hist_eq)),
+        adaptive_hist_limit=read_int(SettingKey.adaptive_hist_limit, 0),
+        bilateral_size=read_int(SettingKey.bilateral_size, 6),
+        bilateral_color=read_int(SettingKey.bilateral_color, 75),
+        bilateral_space=read_int(SettingKey.bilateral_space, 75),
+        min_area=read_int(SettingKey.minimum_area_for_detection, 30),
+        max_area=read_int(SettingKey.maximum_area_for_detection, 3000),
+        derivative_order=read_int(SettingKey.derivative_order, 1),
+        kernel_size=read_int(SettingKey.kernel_size, 5),
+    )
     process = psutil.Process()
     start = time.perf_counter()
     capture = cv2.VideoCapture(str(video_path))
@@ -169,8 +191,8 @@ def _measure_analysis(video_path: Path, settings: Settings, analysis_fps: float 
                 break
             frames += 1
             rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-            particles = analyzer.analyze(frames, rgb)
-            particle_total += len(particles)
+            centers = legacy_detect_centers(rgb, **legacy_params)
+            particle_total += len(centers)
             peak_rss = max(peak_rss, _peak_rss_mb(process))
     finally:
         capture.release()
@@ -195,41 +217,61 @@ def _measure_export(
     height: int,
     fps: float,
 ) -> dict:
-    from src.view.video_scene import VideoScene
-
-    scene = VideoScene(None, settings)
+    """Approximate legacy QGraphicsScene synchronous export until the v3.3 export rewrite."""
     indexes = sorted(frames_base64)[:max_frames]
-    scene.frames_base64 = {idx: frames_base64[idx] for idx in indexes}
     if not indexes:
         return {"export_frames": 0, "export_error": "no frames"}
-    # Populate simple particles per frame to mimic the QGraphicsItem overhead
-    for order, idx in enumerate(indexes):
-        particle_map = {}
-        for p in range(particles):
-            x = min(width - 2, max(1, int((p + 1) * width / (particles + 1))))
-            y = min(height - 2, max(1, int((order * 3 + p * 7) % (height - 2)) + 1))
-            particle_map[p + 1] = (x, y)
-        scene.data_helper.add_frame_particles(idx, particle_map)
-
-    scene.change_display(indexes[0])
+    scene = QGraphicsScene()
+    pixmap_item = QGraphicsPixmapItem()
+    scene.addItem(pixmap_item)
+    export_fps = fps if fps and fps > 0 else 10.0
+    error = None
+    elapsed = 0.0
+    size = 0
     with tempfile.TemporaryDirectory() as temp_dir:
         output_path = Path(temp_dir) / "baseline_export.avi"
-        finished = []
-        failed = []
-        scene.sig_export_finish.connect(lambda: finished.append(True))
-        scene.sig_export_failed.connect(failed.append)
-        start = time.perf_counter()
-        export_fps = fps if fps and fps > 0 else 10.0
-        scene.export(str(output_path), max(1, int(round(export_fps))))
-        elapsed = time.perf_counter() - start
+        writer = cv2.VideoWriter(
+            str(output_path), cv2.VideoWriter_fourcc(*"XVID"), max(1, int(round(export_fps))), (width, height)
+        )
+        if not writer.isOpened():
+            return {"export_frames": len(indexes), "export_error": "cannot open writer"}
+        painter = QPainter()
+        try:
+            start = time.perf_counter()
+            for order, idx in enumerate(indexes):
+                pixmap_item.setPixmap(_decode_frame_switch(frames_base64[idx]))
+                items = []
+                for p in range(particles):
+                    x = min(width - 2, max(1, int((p + 1) * width / (particles + 1))))
+                    y = min(height - 2, max(1, int((order * 3 + p * 7) % (height - 2)) + 1))
+                    item = QGraphicsEllipseItem(x - 2, y - 2, 4, 4)
+                    item.setBrush(QColor(0, 255, 0))
+                    scene.addItem(item)
+                    items.append(item)
+                image = QImage(width, height, QImage.Format.Format_ARGB32)
+                painter.begin(image)
+                try:
+                    scene.render(painter, source=QRectF(0, 0, width, height))
+                finally:
+                    painter.end()
+                shape = (image.height(), image.bytesPerLine() * 8 // image.depth(), 4)
+                arr = np.array(image.bits(), dtype=np.uint8).reshape(shape)[..., :3]
+                writer.write(arr)
+                for item in items:
+                    scene.removeItem(item)
+            elapsed = time.perf_counter() - start
+        except Exception as exc:
+            error = f"{type(exc).__name__}: {exc}"
+        finally:
+            writer.release()
         size = output_path.stat().st_size if output_path.exists() else 0
     return {
         "export_frames": len(indexes),
         "export_total_s": round(elapsed, 3),
         "export_fps": round(len(indexes) / elapsed, 2) if elapsed > 0 else None,
         "export_file_size_bytes": size,
-        "export_finished": bool(finished),
-        "export_error": failed[0] if failed else None,
+        "export_finished": error is None,
+        "export_error": error,
     }
 
 

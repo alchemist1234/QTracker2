@@ -1,0 +1,180 @@
+{
+  "created_at": "2026-12-21 16:54:07",
+  "args": {
+    "video": null,
+    "frames": 1000,
+    "max_frames": null,
+    "width": 1920,
+    "height": 1080,
+    "fps": 30.0,
+    "particles": 100,
+    "workers": null,
+    "cache_mb": 256,
+    "sample_frames": 5,
+    "out": "docs\\benchmarks\\v3.2.json",
+    "report_md": "docs\\benchmarks\\v3.2.md",
+    "baseline": "docs\\benchmarks\\v3.0-baseline.json",
+    "keep_video": null,
+    "skip_analysis": false
+  },
+  "environment": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "processor": "Intel64 Family 6 Model 140 Stepping 1, GenuineIntel",
+    "cpu_count": 8,
+    "memory_total_gb": 31.7,
+    "python": "3.12.14",
+    "pyside6": "6.9.3",
+    "opencv": "4.14.0",
+    "numpy": "2.5.5",
+    "av": "13.1.0",
+    "psutil": "7.2.2",
+    "video": {
+      "width": 1920,
+      "height": 1080,
+      "frames": 1000,
+      "fps": 30.0,
+      "codec": "h264",
+      "pixel_format": "yuv420p",
+      "bit_depth": 8,
+      "duration_s": 33.333333333333336,
+      "file_size_mb": 0.98
+    }
+  },
+  "metrics": {
+    "provider": {
+      "open_source_s": 0.0126,
+      "first_frame_request_s": 0.0283,
+      "first_frame_total_s": 0.0413,
+      "frame_switch_cold_ms_median": 26.7,
+      "frame_switch_warm_ms_median": 0.04,
+      "sample_frames": 5,
+      "frame_shape": [
+        1080,
+        1920,
+        3
+      ],
+      "frame_failed_count": 0,
+      "signals_received": 9,
+      "cache_stats": {
+        "hits": 3,
+        "misses": 6,
+        "entries": 6,
+        "bytes": 37324800,
+        "evictions": 0
+      },
+      "rss_before_mb": 111.8,
+      "rss_after_mb": 218.1
+    },
+    "analysis": {
+      "analyze_total_s": 31.621,
+      "analyze_fps": 31.62,
+      "analyzed_frames": 1000,
+      "track_count": 100,
+      "observation_count": 100000,
+      "expected_particles": 100,
+      "rss_before_mb": 114.4,
+      "peak_rss_mb": 672.3,
+      "workers": null,
+      "params": {
+        "mode": "threshold",
+        "threshold": 128,
+        "min_area": 10,
+        "max_area": 500,
+        "subpixel": true
+      }
+    }
+  },
+  "baseline": {
+    "created_at": "2026-12-21 15:30:35",
+    "args": {
+      "video": null,
+      "out": "docs\\benchmarks\\v3.0-baseline.json",
+      "report_md": "docs\\benchmarks\\v3.0-baseline.md",
+      "frames": 20,
+      "width": 640,
+      "height": 360,
+      "fps": 10.0,
+      "particles": 8,
+      "fourcc": "MJPG",
+      "sample_frames": 5,
+      "with_export": true,
+      "export_frames": 10,
+      "config": null
+    },
+    "environment": {
+      "platform": "Windows-11-10.0.26300-SP0",
+      "processor": "Intel64 Family 6 Model 140 Stepping 1, GenuineIntel",
+      "cpu_count": 8,
+      "memory_total_gb": 31.7,
+      "python": "3.12.14",
+      "pyside6": "6.9.3",
+      "opencv": "4.14.0",
+      "numpy": "2.5.5",
+      "psutil": "7.2.2",
+      "video": {
+        "path": "synthetic:640x360x20",
+        "width": 640,
+        "height": 360,
+        "frames": 20,
+        "fps": 10.0,
+        "fourcc": "MJPG",
+        "size_mb": 0.06
+      }
+    },
+    "metrics": {
+      "load": {
+        "first_frame_s": 0.086,
+        "load_full_s": 0.2876,
+        "load_full_fps": 69.54,
+        "frame_count_loaded": 20,
+        "frames_base64_total_mb": 0.18,
+        "frame_switch_decode_ms_median": 5.8,
+        "rss_before_mb": 56.2,
+        "rss_after_load_mb": 61.7,
+        "peak_rss_after_load_mb": 64.6
+      },
+      "analysis": {
+        "analyze_total_s": 0.807,
+        "analyze_fps": 24.8,
+        "analyze_frames": 20,
+        "average_particles_per_frame": 3.0,
+        "peak_rss_after_analyze_mb": 69.8,
+        "video_fps": 10.0
+      },
+      "export": {
+        "export_frames": 10,
+        "export_total_s": 0.331,
+        "export_fps": 30.2,
+        "export_file_size_bytes": 19082,
+        "export_finished": true,
+        "export_error": null
+      }
+    }
+  },
+  "memory_scaling": [
+    {
+      "analyzed_frames": 1000,
+      "analyze_total_s": 31.621,
+      "observation_count": 100000,
+      "analyze_fps": 31.62,
+      "peak_rss_mb": 672.3
+    },
+    {
+      "analyzed_frames": 2000,
+      "analyze_total_s": 63.702,
+      "observation_count": 200000,
+      "analyze_fps": 31.4,
+      "peak_rss_mb": 740.6
+    }
+  ],
+  "same_sample_comparison": {
+    "sample": "640×360×20 帧合成视频（tests.fixtures.video_factory.make_video pattern=\"blobs\"）",
+    "baseline_total_s": 0.982,
+    "baseline_fps": 20.38,
+    "baseline_note": "旧 Analyzer 默认参数（Sobel 梯度+双边/中值/高斯），旧基线报告中 analyze_fps=20.38",
+    "new_total_s": 0.1506,
+    "new_fps": 132.79,
+    "new_note": "新引擎同参数（build_analysis_params(DefaultSettings(), meta)，gradient 模式），3 条轨迹/60 观测",
+    "speedup": 6.52
+  }
+}

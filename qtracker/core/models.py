@@ -461,6 +461,18 @@ class TrackSet:
         self.revision += 1
         return track
 
+    def add_track_with_id(self, track: Track) -> None:
+        """Insert a track with an explicit, unused ID (e.g. legacy manual add)."""
+        if not isinstance(track, Track):
+            raise CoreValidationError("add_track_with_id 需要 Track 对象")
+        track.validate()
+        if track.id in self._tracks:
+            raise CoreValidationError(f"轨迹 ID 已存在: {track.id}")
+        self._tracks[track.id] = track
+        self._index_add(track)
+        self.next_id = max(self.next_id, track.id + 1)
+        self.revision += 1
+
     def replace_track(self, track: Track) -> None:
         if not isinstance(track, Track):
             raise CoreValidationError("replace_track 需要 Track 对象")

@@ -1,0 +1,134 @@
+"""Detection pipeline public API."""
+
+from __future__ import annotations
+
+import threading
+import time
+from typing import Callable
+
+import cv2
+import numpy as np
+
+from qtracker.core.detection.blobs import (
+    background_correct,
+    detect_components,
+    morphology,
+    segment,
+    to_gray,
+)
+from qtracker.core.detection.result import (
+    DetectionFrame,
+    DetectionPreview,
+    empty_detection_frame,
+)
+from qtracker.core.errors import CoreValidationError
+from qtracker.core.models import ROI
+from qtracker.core.params import DetectionParams, DetectionMode
+
+
+class DetectionPipeline:
+    """Thread-local detection pipeline built from an immutable parameter snapshot."""
+
+    def __init__(self, params: DetectionParams):
+        if not isinstance(params, DetectionParams):
+            raise CoreValidationError("DetectionPipeline 需要 DetectionParams")
+        self.params = params.model_copy(deep=True)
+        self._local = threading.local()
+
+    def _get_clahe(self, clip_limit: float):
+        clahe = getattr(self._local, "clahe", None)
+        clahe_clip = getattr(self._local, "clahe_clip", None)
+        if clahe is None or clahe_clip != clip_limit:
+            clahe = cv2.createCLAHE(clipLimit=float(clip_limit), tileGridSize=(8, 8))
+            self._local.clahe = clahe
+            self._local.clahe_clip = clip_limit
+        return clahe
+
+    def _prepare_gray(self, frame_rgb: np.ndarray, params: DetectionParams, roi: ROI | None):
+        if not isinstance(frame_rgb, np.ndarray):
+            raise CoreValidationError("检测输入必须是 numpy 图像数组")
+        if frame_rgb.dtype != np.uint8:
+            raise CoreValidationError(f"检测输入必须是 uint8 图像，实际为 {frame_rgb.dtype}")
+        height, width = frame_rgb.shape[:2]
+        if roi is not None:
+            if roi.x < 0 or roi.y < 0 or roi.x1 > width or roi.y1 > height:
+                raise CoreValidationError(
+                    f"ROI {roi.to_list()} 超出图像画面 {width}x{height}"
+                )
+            region = frame_rgb[roi.y:roi.y1, roi.x:roi.x1]
+            origin_x, origin_y = roi.x, roi.y
+        else:
+            region = frame_rgb
+            origin_x, origin_y = 0, 0
+        gray = to_gray(region)
+        if params.background_correction:
+            gray = background_correct(gray, int(params.background_kernel))
+        if params.apply_hist_eq:
+            gray = cv2.equalizeHist(gray)
+        if params.clahe_clip is not None and params.clahe_clip > 0:
+            gray = self._get_clahe(float(params.clahe_clip)).apply(gray)
+        bilateral = params.bilateral
+        if bilateral is not None and bilateral.enabled and bilateral.diameter > 0:
+            gray = cv2.bilateralFilter(
+                gray,
+                int(bilateral.diameter),
+                int(bilateral.sigma_color),
+                int(bilateral.sigma_space),
+            )
+        if params.median_blur > 1:
+            gray = cv2.medianBlur(gray, int(params.median_blur))
+        if params.gaussian_blur > 1:
+            gray = cv2.GaussianBlur(
+                gray, (int(params.gaussian_blur), int(params.gaussian_blur)), 0
+            )
+        return gray, region, origin_x, origin_y
+
+    def _detect_internal(
+        self, frame_rgb: np.ndarray, frame_index: int, roi: ROI | None
+    ) -> tuple[DetectionFrame, np.ndarray | None, dict[str, int]]:
+        params = self.params
+        gray, _, origin_x, origin_y = self._prepare_gray(frame_rgb, params, roi)
+        binary, _ = segment(gray, params, self._get_clahe if params.clahe_clip else None)
+        binary = morphology(binary, params)
+        binary, xs, ys, areas, intensities, counts = detect_components(binary, gray, params)
+        detections = DetectionFrame(
+            frame=int(frame_index),
+            xs=(np.asarray(xs, dtype=np.float32) + np.float32(origin_x)),
+            ys=(np.asarray(ys, dtype=np.float32) + np.float32(origin_y)),
+            areas=np.asarray(areas, dtype=np.float32),
+            intensities=np.asarray(intensities, dtype=np.float32),
+        )
+        return detections, binary, counts
+
+    def detect(
+        self,
+        frame_rgb: np.ndarray,
+        frame_index: int,
+        *,
+        roi: ROI | None = None,
+    ) -> DetectionFrame:
+        if roi is not None and not isinstance(roi, ROI):
+            raise CoreValidationError("roi 必须是 ROI 实例")
+        detections, _, _ = self._detect_internal(frame_rgb, frame_index, roi)
+        return detections
+
+    def preview(
+        self,
+        frame_rgb: np.ndarray,
+        frame_index: int,
+        *,
+        roi: ROI | None = None,
+    ) -> DetectionPreview:
+        if roi is not None and not isinstance(roi, ROI):
+            raise CoreValidationError("roi 必须是 ROI 实例")
+        started = time.perf_counter()
+        detections, binary, counts = self._detect_internal(frame_rgb, frame_index, roi)
+        elapsed_ms = (time.perf_counter() - started) * 1000.0
+        return DetectionPreview(
+            frame=int(frame_index),
+            detections=detections,
+            mask=binary,
+            roi=roi,
+            elapsed_ms=elapsed_ms,
+            counts=counts,
+        )

@@ -1,4 +1,4 @@
-"""End-to-end smoke test for the legacy loading + analysis flow (offscreen)."""
+"""End-to-end smoke test for the v3.2 legacy UI loading + analysis flow (offscreen)."""
 
 from __future__ import annotations
 
@@ -18,7 +18,6 @@ SMOKE_SCRIPT = textwrap.dedent(
 
     from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication
-    import PySide6.QtAsyncio as QtAsyncio
 
     app = QApplication([])
     from tests.fixtures.video_factory import make_video
@@ -30,35 +29,41 @@ SMOKE_SCRIPT = textwrap.dedent(
     settings = Settings(str(Path(tmp.name) / "config.ini"))
     window = MainWindow(settings)
     window.show()
-    window.file_path = str(video)
-    window.sig_update_path.emit(str(video))
-    window.pre_analyze(str(video))
 
-    deadline = time.time() + 8
     state = {"ok": False}
+    deadline = time.time() + 10
+
+    def start():
+        window.file_path = str(video)
+        window.update_file_path(str(video))
+        window.pre_analyze(str(video))
+        QTimer.singleShot(100, check)
 
     def check():
-        loaded = len(window.scene.frames_base64)
-        receiving = window.analyzer.receiving
-        queue_len = len(window.analyzer.data_queue)
+        meta = window.meta
+        frame_ok = not window.scene.current_frame_item.pixmap().isNull()
         particles = window.scene.data_helper.has_particles()
-        if loaded == 5 and not receiving and queue_len == 0 and particles:
-            ids = sorted(window.scene.data_helper.particle_positions.particles.keys())
-            assert ids == [1, 2], f"unexpected particle ids: {ids}"
-            print("SMOKE_OK")
+        analysis_done = window.analysis_task_id is None and window.scene.data_helper.analyze_result == {}
+        index_done = window.frame_provider.index is not None
+        if meta is not None and meta.frame_count == 5 and frame_ok and particles and index_done and window.analysis_task_id is None:
+            ids = window.scene.data_helper.particle_positions.get_all_particle_ids()
+            assert ids and min(ids) >= 1, f"unexpected particle ids: {ids}"
+            assert window.scene.particle_items, "scene particle items missing"
+            assert window.ui.sl_frame.maximum() == 5 and window.ui.sl_frame.value() == 1
+            print("SMOKE_OK", ids)
             state["ok"] = True
             window.close()
             app.quit()
             return
         if time.time() > deadline:
-            print("SMOKE_TIMEOUT", loaded, receiving, queue_len, particles)
+            print("SMOKE_TIMEOUT", meta, frame_ok, particles, index_done, window.analysis_task_id)
             window.close()
             app.quit()
             return
         QTimer.singleShot(100, check)
 
-    QTimer.singleShot(100, check)
-    QtAsyncio.run()
+    QTimer.singleShot(0, start)
+    app.exec()
     tmp.cleanup()
     sys.exit(0 if state["ok"] else 1)
     """

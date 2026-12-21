@@ -132,15 +132,13 @@ class SettingDialog(QDialog):
         label.set_gradient(gradients)
 
     def _disable_unimplemented_controls(self) -> None:
-        """标注当前版本尚未生效的参数，避免用户误调。"""
-        tip = '当前版本未生效（计划在后续分析引擎中实现）'
-        for widget in (
-            self.ui.spb_threshold,
-            self.ui.chb_split_particles,
-            self.ui.spb_particle_radius_for_split,
-        ):
-            widget.setEnabled(False)
-            widget.setToolTip(tip)
+        """标注当前旧界面中尚未生效的参数（v3.2：分裂粒子已在旧界面生效）。"""
+        self.ui.spb_threshold.setEnabled(False)
+        self.ui.spb_threshold.setToolTip('阈值模式将在新界面提供；当前兼容梯度模式使用索贝尔阈值')
+        self.ui.chb_split_particles.setEnabled(True)
+        self.ui.chb_split_particles.setToolTip('粘连粒子分裂（v3 新分析引擎已生效）')
+        self.ui.spb_particle_radius_for_split.setEnabled(True)
+        self.ui.spb_particle_radius_for_split.setToolTip('粘连粒子分裂半径')
 
     def init_state(self) -> None:
         """

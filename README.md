@@ -25,6 +25,25 @@
 - 新增 `.qtrk` 项目文件格式（schema v1，zip 内 `project.json` + `tracks.npz` CSR-v1），支持原子保存、校验加载、源视频指纹与重定位、自动保存辅助；新增 `settings.json`/`.qpreset` 配置与预设模型、旧 `config.ini` 迁移器（`qtracker.compat.legacy_config`）。
 - 依赖新增 `av`、`pydantic`、`scipy`；测试位于 `tests/unit/core/`、`tests/integration/core/`。v3.1 旧界面继续使用 `src/` 与 v3.0 行为，新核心从 v3.2 起接入。
 - 迁移映射与 `.qtrk` schema 说明见 `docs/v3/v3.1.md`。
+
+## v3.2 新分析引擎与旧界面接入
+
+- 新增 `qtracker.core.detection`（阈值/Otsu/自适应/兼容梯度检测、ROI、形态学、亚像素质心、粘连粒子分裂与预览）、
+  `qtracker.core.tracking`（卡尔曼预测、匈牙利分配、轨迹确认/丢失、编辑原语）、`qtracker.core.analysis`（速度/角度/位移/汇总指标）。
+- 新增 `qtracker.engine`：`TaskManager`（后台任务、进度、取消、主线程回调）、`FrameProvider`（专用解码线程 + 有界 LRU 帧缓存 + 预取 + 
+  会话代号过滤）、`run_analysis`/`run_preview`（并行检测分块 + 顺序跟踪，支持线程池与可选进程池）。
+- 旧界面已切换到新引擎：删除 `src/worker.py`、`frames_base64` 全量帧存储与 `QtAsyncio` 桥接；
+  `VideoScene` 通过 `TrackSetAdapter` 使用 `TrackSet`，显示按需从 `FrameProvider` 解码，切换/关闭时任务可取消。
+- 行为变化：
+  - 帧号统一为原始视频 1-based 显示（内部 0-based）；帧范围设置（设置对话框中的起始/结束帧）现在作为分析范围，
+    不再改变加载与导出范围（导出仍为整段视频）；
+  - 分析结果在完成后一次性显示（期间状态栏显示进度，可点击工具栏“停止分析”）；粒子坐标为亚像素浮点；
+  - 旧界面保留兼容梯度检测模式；`threshold` 仍只在新阈值/Otsu 模式生效（v3.4 新界面提供），粒子分裂设置现已生效；
+  - 手工移动/添加/删除/合并直接作用于 `TrackSet`（尚无撤销，v3.4 提供）；结果计算改用新指标引擎（单位、角度约定与原表一致）；
+  - 导出视频仍为主线程同步执行（v3.3 改为后台离屏导出 + 绘制架构）；渲染仍为 QGraphicsItem（v3.3 自绘画布）。
+- 性能基准：`tools/bench/bench_v32.py` 生成了 `docs/benchmarks/v3.2.md` / `.json`（含与 v3.0 基线及同口径加速比对比）。
+- 测试：新增 `tests/unit/core/{test_detection,test_tracking,test_edits,test_metrics}.py`、`tests/unit/engine/**`、
+  `tests/integration/core/**`、`tests/integration/test_ui_legacy.py` 等；`uv run pytest -q` 全量通过。
 ![主窗口图片](./readme/main.png "主窗口图片")
 
 ### 各按钮功能说明
