@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "name": "旧版梯度模式（v2 兼容）",
+  "description": "保留旧 Sobel 梯度检测路径的参数",
+  "analysis": {
+    "schema_version": 1,
+    "detection": {
+      "mode": "gradient",
+      "threshold": 128,
+      "invert": false,
+      "apply_hist_eq": false,
+      "clahe_clip": 2.0,
+      "gaussian_blur": 5,
+      "median_blur": 5,
+      "bilateral": {
+        "diameter": 5,
+        "sigma_color": 75,
+        "sigma_space": 75,
+        "enabled": true
+      },
+      "background_correction": false,
+      "background_kernel": 51,
+      "opening_size": 0,
+      "closing_size": 0,
+      "min_area": 30.0,
+      "max_area": 3000.0,
+      "split_enabled": false,
+      "split_radius": 10.0,
+      "subpixel": true,
+      "adaptive_block_size": 31,
+      "adaptive_c": 2.0,
+      "sobel_kernel_size": 5,
+      "sobel_threshold": 5.0,
+      "derivative_order": 1
+    },
+    "tracking": {
+      "search_radius_px": 40.0,
+      "max_missing_frames": 40,
+      "min_confirm_frames": 1,
+      "prediction": "constant_velocity",
+      "process_noise": 1.0,
+      "measurement_noise": 1.0,
+      "adaptive_gate": false,
+      "appearance_weight": 0.0
+    },
+    "roi": null,
+    "frame_range": null
+  },
+  "display": null
+}

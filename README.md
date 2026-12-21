@@ -17,6 +17,14 @@
 
 ## 使用说明
 > 注：`readme/` 下的旧截图文件暂缺，将在后续版本补齐。
+
+## v3.1 开发进展
+
+- 新增 `qtracker` 包与无 Qt 依赖的核心库 `qtracker.core`：领域模型（`FrameRange`/`ROI`/`VideoMeta`/`Calibration`/`Track`/`TrackSet`）、Pydantic 参数与显示设置、`TimeBase`、`FrameCache`。
+- 新增 PyAV 视频源 `qtracker.core.video.PyAVSource`（元数据、关键帧索引、随机定位、旋转、VFR 时间戳、按需解码与协作取消）。
+- 新增 `.qtrk` 项目文件格式（schema v1，zip 内 `project.json` + `tracks.npz` CSR-v1），支持原子保存、校验加载、源视频指纹与重定位、自动保存辅助；新增 `settings.json`/`.qpreset` 配置与预设模型、旧 `config.ini` 迁移器（`qtracker.compat.legacy_config`）。
+- 依赖新增 `av`、`pydantic`、`scipy`；测试位于 `tests/unit/core/`、`tests/integration/core/`。v3.1 旧界面继续使用 `src/` 与 v3.0 行为，新核心从 v3.2 起接入。
+- 迁移映射与 `.qtrk` schema 说明见 `docs/v3/v3.1.md`。
 ![主窗口图片](./readme/main.png "主窗口图片")
 
 ### 各按钮功能说明

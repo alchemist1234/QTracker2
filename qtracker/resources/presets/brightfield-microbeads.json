@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "name": "明场微球",
+  "description": "自适应阈值（Otsu）用于明场低对比度微球",
+  "analysis": {
+    "schema_version": 1,
+    "detection": {
+      "mode": "otsu",
+      "threshold": 128,
+      "invert": false,
+      "apply_hist_eq": false,
+      "clahe_clip": null,
+      "gaussian_blur": 3,
+      "median_blur": 0,
+      "bilateral": null,
+      "background_correction": false,
+      "background_kernel": 51,
+      "opening_size": 0,
+      "closing_size": 0,
+      "min_area": 20.0,
+      "max_area": 2000.0,
+      "split_enabled": false,
+      "split_radius": 10.0,
+      "subpixel": true,
+      "adaptive_block_size": 31,
+      "adaptive_c": 2.0,
+      "sobel_kernel_size": 5,
+      "sobel_threshold": 5.0,
+      "derivative_order": 1
+    },
+    "tracking": {
+      "search_radius_px": 40.0,
+      "max_missing_frames": 40,
+      "min_confirm_frames": 1,
+      "prediction": "constant_velocity",
+      "process_noise": 1.0,
+      "measurement_noise": 1.0,
+      "adaptive_gate": false,
+      "appearance_weight": 0.0
+    },
+    "roi": null,
+    "frame_range": null
+  },
+  "display": null
+}

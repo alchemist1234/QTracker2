@@ -1,0 +1,483 @@
+"""Import legacy v2 QSettings INI configuration into v3 core models."""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from PySide6.QtCore import QSettings
+from PySide6.QtGui import QColor, QFont
+
+from qtracker.core.errors import CoreValidationError
+from qtracker.core.models import Calibration
+from qtracker.core.params import (
+    AnalysisParams,
+    BilateralParams,
+    DetectionMode,
+    DetectionParams,
+    DisplaySettings,
+    GradientStop,
+    TrackingParams,
+    default_speed_gradient,
+)
+from qtracker.core.util import is_valid_hex_color, normalize_hex_color
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class LegacyImportResult:
+    analysis: AnalysisParams
+    display: DisplaySettings
+    warnings: list[str] = field(default_factory=list)
+    source_keys: dict[str, Any] = field(default_factory=dict)
+    calibration: Calibration = field(default_factory=Calibration)
+
+
+_FRAME_LABEL_POS = {
+    0: "left_top",
+    1: "left_bottom",
+    2: "right_top",
+    3: "right_bottom",
+}
+
+
+class _Reader:
+    def __init__(self, settings: QSettings):
+        self.settings = settings
+        self.raw: dict[str, Any] = {}
+        try:
+            self.all_keys = {str(key) for key in settings.allKeys()}
+        except Exception:
+            self.all_keys = set()
+
+    def value(self, key: str, default=None):
+        try:
+            value = self.settings.value(key, default)
+        except Exception:
+            value = default
+        self.raw[key] = value
+        return value
+
+    def has(self, key: str) -> bool:
+        return key in self.all_keys
+
+
+def _to_int(value, default: int) -> int:
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, (int, float)):
+        return int(value)
+    if isinstance(value, str):
+        text = value.strip()
+        try:
+            return int(text)
+        except ValueError:
+            try:
+                return int(float(text))
+            except ValueError:
+                return default
+    return default
+
+
+def _to_float(value, default: float) -> float:
+    if isinstance(value, bool):
+        return float(value)
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value.strip())
+        except ValueError:
+            return default
+    return default
+
+
+def _to_bool(value, default: bool) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in ("true", "1", "yes", "on"):
+            return True
+        if text in ("false", "0", "no", "off"):
+            return False
+    return default
+
+
+def _color_to_hex(value) -> str | None:
+    if isinstance(value, QColor):
+        color = value
+    elif isinstance(value, str):
+        text = value.strip()
+        if is_valid_hex_color(text):
+            return normalize_hex_color(text)
+        color = QColor(text)
+    else:
+        return None
+    if not color.isValid():
+        return None
+    if color.alpha() != 255:
+        return color.name(QColor.NameFormat.HexArgb).upper()
+    return color.name(QColor.NameFormat.HexRgb).upper()
+
+
+def _read_color_list(reader: _Reader, key: str, default: list[str], warnings: list[str]) -> list[str]:
+    raw = reader.value(key, default)
+    items = raw if isinstance(raw, list) else [raw]
+    result: list[str] = []
+    for item in items:
+        text = _color_to_hex(item)
+        if text is not None:
+            result.append(text)
+    if not result:
+        warnings.append(f"旧显示设置 {key} 无法解析，已使用默认颜色")
+        return list(default)
+    return result
+
+
+def _read_font_family(reader: _Reader, key: str, warnings: list[str] | None = None) -> str:
+    raw = reader.value(key, "")
+    if isinstance(raw, QFont):
+        family = raw.family()
+        if family:
+            return family
+    if isinstance(raw, str) and raw and not raw.startswith("@Variant"):
+        return raw
+    if warnings is not None and raw not in ("", None):
+        warnings.append(f"旧显示设置 {key} 无法解析字体，已使用默认字体")
+    return ""
+
+
+def _to_gradient_stops(value) -> list[GradientStop]:
+    items = value if isinstance(value, list) else [value] if value is not None else []
+    stops: list[GradientStop] = []
+    for item in items:
+        if isinstance(item, dict):
+            pos = item.get("pos")
+            color = item.get("color")
+        else:
+            pos = getattr(item, "pos", None)
+            color = getattr(item, "color", None)
+        color_hex = _color_to_hex(color)
+        if pos is None or color_hex is None:
+            continue
+        try:
+            pos_value = float(pos)
+        except (TypeError, ValueError):
+            continue
+        if not (0.0 <= pos_value <= 1.0):
+            continue
+        stops.append(GradientStop(pos=pos_value, color=color_hex))
+    if not stops:
+        raise ValueError("empty or invalid gradient")
+    stops.sort(key=lambda stop: stop.pos)
+    return stops
+
+
+def _normalize_odd(
+    value: int, minimum: int, name: str, warnings: list[str]
+) -> int:
+    """Normalize legacy kernel sizes to valid odd values, recording a warning."""
+    if value <= 0:
+        return 0
+    original = value
+    if value < minimum:
+        value = minimum if minimum % 2 == 1 else minimum + 1
+    elif value % 2 == 0:
+        value -= 1
+    if value != original:
+        warnings.append(f"旧参数 {name}={original} 不是有效奇数核，已调整为 {value}")
+    return value
+
+
+def _ignored_key_warnings(reader: _Reader) -> list[str]:
+    ignored = [
+        "analyze/show_binary_image",
+        "analyze/fit_to_screen",
+        "analyze/frame_quality",
+        "analyze/file_path",
+        "analyze/dir_path",
+        "main/width",
+        "main/height",
+        "display/index_filter",
+    ]
+    present = [key for key in ignored if reader.has(key)]
+    if present:
+        return ["以下旧设置项未迁移或已废弃：" + "、".join(present)]
+    return []
+
+
+def _build_analysis(reader: _Reader, warnings: list[str]) -> AnalysisParams:
+    median_raw = _to_int(reader.value("analyze/median_blur", 1), 1)
+    median_blur = 0 if median_raw <= 1 else _normalize_odd(median_raw, 3, "median_blur", warnings)
+    gaussian_raw = _to_int(reader.value("analyze/gaussian_blur", 3), 3)
+    gaussian_blur = 0 if gaussian_raw <= 0 else _normalize_odd(gaussian_raw, 1, "gaussian_blur", warnings)
+
+    opening_raw = _to_int(reader.value("analyze/opening_size", 1), 1)
+    opening_size = 0 if opening_raw <= 1 else _normalize_odd(opening_raw, 3, "opening_size", warnings)
+    closing_raw = _to_int(reader.value("analyze/closing_size", 1), 1)
+    closing_size = 0 if closing_raw <= 1 else _normalize_odd(closing_raw, 3, "closing_size", warnings)
+
+    apply_hist_eq = _to_bool(reader.value("analyze/apply_hist_eq", False), False)
+    adaptive_limit_raw = _to_int(reader.value("analyze/adaptive_hist_limit", 0), 0)
+    clahe_clip = float(adaptive_limit_raw) if adaptive_limit_raw > 0 else None
+
+    bilateral_raw = _to_int(reader.value("analyze/bilateral_size", 6), 6)
+    if bilateral_raw > 0:
+        diameter = _normalize_odd(bilateral_raw, 1, "bilateral_size", warnings)
+        if diameter < 1:
+            diameter = 1
+        sigma_color = _to_int(reader.value("analyze/bilateral_color", 75), 75)
+        sigma_space = _to_int(reader.value("analyze/bilateral_space", 75), 75)
+        if sigma_color < 1:
+            warnings.append("旧参数 bilateral_color 无效，已调整为 1")
+            sigma_color = 1
+        if sigma_space < 1:
+            warnings.append("旧参数 bilateral_space 无效，已调整为 1")
+            sigma_space = 1
+        bilateral = BilateralParams(
+            diameter=diameter, sigma_color=sigma_color, sigma_space=sigma_space, enabled=True
+        )
+    else:
+        bilateral = None
+
+    search_radius = _to_float(reader.value("analyze/search_radius", 40), 40.0)
+    if search_radius <= 0:
+        warnings.append("旧参数 search_radius 无效，已使用默认 40")
+        search_radius = 40.0
+
+    min_area = _to_float(reader.value("analyze/minimum_area_for_detection", 30), 30.0)
+    max_area = _to_float(reader.value("analyze/maximum_area_for_detection", 3000), 3000.0)
+    if min_area < 0 or max_area <= 0 or min_area >= max_area:
+        warnings.append("旧面积阈值 min/max 无效，已使用默认 30/3000")
+        min_area, max_area = 30.0, 3000.0
+
+    memory_frames = _to_int(reader.value("analyze/memory_frames", 40), 40)
+    if memory_frames < 0:
+        warnings.append("旧参数 memory_frames 无效，已使用默认 40")
+        memory_frames = 40
+
+    threshold = _to_int(reader.value("analyze/threshold", 175), 175)
+    if not (0 <= threshold <= 255):
+        warnings.append(f"旧参数 threshold={threshold} 超出范围，已截断到 0..255")
+        threshold = max(0, min(255, threshold))
+
+    derivative_order = _to_int(reader.value("analyze/derivative_order", 1), 1)
+    if derivative_order not in (1, 2):
+        warnings.append(f"旧参数 derivative_order={derivative_order} 无效，已使用 1")
+        derivative_order = 1
+
+    kernel_raw = _to_int(reader.value("analyze/kernel_size", 5), 5)
+    sobel_kernel_size = _normalize_odd(kernel_raw, 3, "kernel_size", warnings)
+    if sobel_kernel_size < 3:
+        sobel_kernel_size = 3
+    sobel_threshold = float(kernel_raw if kernel_raw >= 0 else 5)
+
+    split_enabled = _to_bool(reader.value("analyze/split_circular_particles", False), False)
+    split_radius = _to_float(reader.value("analyze/split_radius", 10), 10.0)
+    if split_radius <= 0:
+        warnings.append("旧参数 split_radius 无效，已使用默认 10")
+        split_radius = 10.0
+
+    start_frame = _to_int(reader.value("analyze/start_frame", 1), 1)
+    stop_frame = _to_int(reader.value("analyze/stop_frame", 0), 0)
+    if start_frame != 1 or stop_frame > 0:
+        warnings.append(
+            f"旧帧范围设置（start_frame={start_frame}, stop_frame={stop_frame}）未迁入预设，"
+            "请在项目中重新设置帧范围"
+        )
+
+    warnings.append(
+        "旧配置中的 threshold 在 v2 未生效；v3 新分析引擎将按 threshold 生效（兼容 gradient 模式暂仍用 sobel_threshold）"
+    )
+    if split_enabled:
+        warnings.append("旧配置中的粒子分裂设置已迁移，v3 新分析引擎起将真实生效")
+    warnings.append(
+        "旧版轨迹速度颜色阈值单位为 px/帧，迁移后记录为 px/s，显示效果可能需要重新调整阈值"
+    )
+
+    detection = DetectionParams(
+        mode=DetectionMode.GRADIENT,
+        threshold=threshold,
+        invert=False,
+        apply_hist_eq=apply_hist_eq,
+        clahe_clip=clahe_clip,
+        gaussian_blur=gaussian_blur,
+        median_blur=median_blur,
+        bilateral=bilateral,
+        background_correction=False,
+        background_kernel=51,
+        opening_size=opening_size,
+        closing_size=closing_size,
+        min_area=min_area,
+        max_area=max_area,
+        split_enabled=split_enabled,
+        split_radius=split_radius,
+        subpixel=True,
+        adaptive_block_size=31,
+        adaptive_c=2.0,
+        sobel_kernel_size=sobel_kernel_size,
+        sobel_threshold=sobel_threshold,
+        derivative_order=derivative_order,
+    )
+    tracking = TrackingParams(
+        search_radius_px=search_radius,
+        max_missing_frames=memory_frames,
+        min_confirm_frames=1,
+        prediction="constant_velocity",
+        adaptive_gate=False,
+        appearance_weight=0.0,
+    )
+    return AnalysisParams(detection=detection, tracking=tracking)
+
+
+def _build_display(reader: _Reader, warnings: list[str]) -> DisplaySettings:
+    particle_colors = _read_color_list(
+        reader, "display/particle_color", ["#00FF00"], warnings
+    )
+    mark_colors = _read_color_list(reader, "display/mark_color", ["#FF0000"], warnings)
+    trajectory_colors = _read_color_list(
+        reader, "display/trajectory_color", ["#0000FF"], warnings
+    )
+    frame_label_colors = _read_color_list(
+        reader, "display/frame_label_color", ["#0000FF"], warnings
+    )
+
+    particle_size = _to_float(reader.value("display/particle_size", 4), 4.0)
+    if particle_size <= 0:
+        warnings.append("旧参数 particle_size 无效，已使用默认 4")
+        particle_size = 4.0
+    mark_size = _to_float(reader.value("display/mark_size", 4), 4.0)
+    if mark_size <= 0:
+        warnings.append("旧参数 mark_size 无效，已使用默认 10")
+        mark_size = 10.0
+    trajectory_width = _to_float(reader.value("display/trajectory_size", 2), 2.0)
+    if trajectory_width <= 0:
+        warnings.append("旧参数 trajectory_size 无效，已使用默认 2")
+        trajectory_width = 2.0
+    frame_label_size = _to_float(reader.value("display/frame_label_size", 18), 18.0)
+    if frame_label_size <= 0:
+        warnings.append("旧参数 frame_label_size 无效，已使用默认 18")
+        frame_label_size = 18.0
+
+    min_color_speed = _to_float(reader.value("display/min_color_speed", 0), 0.0)
+    max_color_speed = _to_float(reader.value("display/max_color_speed", 100), 100.0)
+    if min_color_speed >= max_color_speed:
+        warnings.append("旧速度颜色范围无效，已使用默认 0..100")
+        min_color_speed, max_color_speed = 0.0, 100.0
+
+    raw_gradient = reader.value("display/trajectory_speed_color", None)
+    try:
+        if raw_gradient is None and reader.has("display/trajectory_speed_color"):
+            raise ValueError("gradient value could not be deserialized")
+        speed_gradient = _to_gradient_stops(raw_gradient) if raw_gradient is not None else default_speed_gradient()
+    except Exception:
+        warnings.append("旧渐变色设置无法解析，已使用默认渐变（蓝-绿-红）")
+        speed_gradient = default_speed_gradient()
+
+    frame_label_pos_raw = _to_int(reader.value("display/frame_label_pos", 0), 0)
+    if frame_label_pos_raw not in _FRAME_LABEL_POS:
+        warnings.append(f"旧参数 frame_label_pos={frame_label_pos_raw} 无效，已使用左上角")
+        frame_label_pos_raw = 0
+
+    return DisplaySettings(
+        show_particles=_to_bool(reader.value("display/show_particle", True), True),
+        show_marks=_to_bool(reader.value("display/show_mark", True), True),
+        show_trajectories=_to_bool(reader.value("display/show_trajectory", True), True),
+        show_frame_label=_to_bool(reader.value("display/show_frame_label", True), True),
+        show_scale_bar=False,
+        particle_colors=particle_colors,
+        particle_size_px=particle_size,
+        mark_colors=mark_colors,
+        mark_size_pt=mark_size,
+        mark_font=_read_font_family(reader, "display/mark_font", warnings),
+        same_mark_color_with_particle=_to_bool(
+            reader.value("display/same_mark_color_with_particle", False), False
+        ),
+        trajectory_colors=trajectory_colors,
+        trajectory_width_px=trajectory_width,
+        same_trajectory_color_with_particle=_to_bool(
+            reader.value("display/same_trajectory_color_with_particle", False), False
+        ),
+        trajectory_color_with_speed=_to_bool(
+            reader.value("display/trajectory_color_change_with_speed", False), False
+        ),
+        speed_gradient=speed_gradient,
+        min_color_speed=min_color_speed,
+        max_color_speed=max_color_speed,
+        speed_units="px",
+        frame_label_colors=frame_label_colors,
+        frame_label_size_pt=frame_label_size,
+        frame_label_font=_read_font_family(reader, "display/frame_label_font", warnings),
+        frame_label_pos=_FRAME_LABEL_POS[frame_label_pos_raw],
+        trail_mode="all",
+        trail_n_frames=30,
+    )
+
+
+def _default_result(warnings: list[str]) -> LegacyImportResult:
+    return LegacyImportResult(
+        analysis=AnalysisParams(
+            detection=DetectionParams(mode=DetectionMode.GRADIENT),
+        ),
+        display=DisplaySettings(trail_mode="all"),
+        warnings=list(warnings),
+        source_keys={},
+        calibration=Calibration(),
+    )
+
+
+def import_legacy_config(legacy_path: str | Path) -> LegacyImportResult:
+    """Read a legacy v2 config.ini and convert it to v3 core models.
+
+    Never raises for missing/corrupt files: returns valid defaults + warnings.
+    """
+    path = Path(legacy_path)
+    if not path.is_file():
+        return _default_result([f"旧配置文件不存在: {path}"])
+
+    warnings: list[str] = []
+    try:
+        settings = QSettings(str(path), QSettings.Format.IniFormat)
+        settings.setFallbacksEnabled(False)
+        reader = _Reader(settings)
+        warnings.extend(_ignored_key_warnings(reader))
+    except Exception as exc:
+        logger.warning("读取旧配置失败: %s", exc)
+        return _default_result([f"读取旧配置文件失败: {path} ({exc})"])
+
+    try:
+        analysis = _build_analysis(reader, warnings)
+    except Exception as exc:
+        logger.warning("迁移旧分析参数失败: %s", exc)
+        warnings.append(f"旧分析参数迁移失败，已使用默认分析参数: {exc}")
+        analysis = AnalysisParams(detection=DetectionParams(mode=DetectionMode.GRADIENT))
+
+    try:
+        display = _build_display(reader, warnings)
+    except Exception as exc:
+        logger.warning("迁移旧显示设置失败: %s", exc)
+        warnings.append(f"旧显示设置迁移失败，已使用默认显示设置: {exc}")
+        display = DisplaySettings(trail_mode="all")
+
+    scale_raw = reader.value("analyze/scale", 0)
+    scale = _to_float(scale_raw, 0.0)
+    if scale > 0:
+        calibration = Calibration(px_per_um=scale)
+    else:
+        calibration = Calibration()
+        if scale < 0:
+            warnings.append("旧参数 scale 无效（为负），已忽略")
+
+    return LegacyImportResult(
+        analysis=analysis,
+        display=display,
+        warnings=warnings,
+        source_keys=dict(reader.raw),
+        calibration=calibration,
+    )

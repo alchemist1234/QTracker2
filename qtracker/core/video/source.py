@@ -1,0 +1,96 @@
+"""Video access abstractions."""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from fractions import Fraction
+from pathlib import Path
+from threading import Event
+from typing import Callable, Iterator
+
+import numpy as np
+
+from qtracker.core.errors import UnsupportedVideoError
+from qtracker.core.models import VideoMeta
+
+
+@dataclass(frozen=True)
+class Frame:
+    """Decoded frame in display orientation (RGB uint8, read-only convention)."""
+
+    index: int
+    rgb: np.ndarray
+    time_s: float | None = None
+
+
+@dataclass(frozen=True)
+class VideoIndex:
+    """Frame index built by demuxing packet timestamps."""
+
+    frame_count: int
+    keyframes: np.ndarray          # int32[k] sorted frame indices
+    frame_times_s: np.ndarray | None  # float64[n] for VFR, else None
+    time_base: Fraction | None
+    is_vfr: bool
+
+
+ProgressCallback = Callable[[int, int], None]
+
+
+class VideoSource(ABC):
+    """Abstract video source; one instance per consumer thread."""
+
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+        self.meta: VideoMeta
+        self._index: VideoIndex | None = None
+
+    @property
+    def index(self) -> VideoIndex | None:
+        return self._index
+
+    @abstractmethod
+    def ensure_index(
+        self,
+        *,
+        cancel: Event | None = None,
+        progress: ProgressCallback | None = None,
+    ) -> VideoIndex:
+        raise NotImplementedError
+
+    @abstractmethod
+    def frames(
+        self,
+        start: int = 0,
+        end: int | None = None,
+        step: int = 1,
+        *,
+        cancel: Event | None = None,
+    ) -> Iterator[Frame]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def read_frame(self, index: int) -> Frame:
+        raise NotImplementedError
+
+    @abstractmethod
+    def close(self) -> None:
+        raise NotImplementedError
+
+    def __enter__(self) -> "VideoSource":
+        return self
+
+    def __exit__(self, exc_type, exc_value, exc_tb) -> None:
+        self.close()
+
+
+def create_source(path: str | Path, *, backend: str = "auto") -> VideoSource:
+    """Create a VideoSource. v3.1 implements the PyAV backend only."""
+    if backend in ("auto", "pyav"):
+        from qtracker.core.video.pyav_source import PyAVSource
+
+        return PyAVSource(path)
+    if backend == "opencv":
+        raise UnsupportedVideoError("OpenCV 视频源后端尚未实现（计划在 v3.2 视需要补充）")
+    raise UnsupportedVideoError(f"不支持的视频源后端: {backend}")

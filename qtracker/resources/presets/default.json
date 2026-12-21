@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "name": "默认（阈值 + 轻度去噪）",
+  "description": "通用明场微粒默认参数",
+  "analysis": {
+    "schema_version": 1,
+    "detection": {
+      "mode": "threshold",
+      "threshold": 128,
+      "invert": false,
+      "apply_hist_eq": false,
+      "clahe_clip": null,
+      "gaussian_blur": 3,
+      "median_blur": 0,
+      "bilateral": null,
+      "background_correction": false,
+      "background_kernel": 51,
+      "opening_size": 0,
+      "closing_size": 0,
+      "min_area": 30.0,
+      "max_area": 3000.0,
+      "split_enabled": false,
+      "split_radius": 10.0,
+      "subpixel": true,
+      "adaptive_block_size": 31,
+      "adaptive_c": 2.0,
+      "sobel_kernel_size": 5,
+      "sobel_threshold": 5.0,
+      "derivative_order": 1
+    },
+    "tracking": {
+      "search_radius_px": 40.0,
+      "max_missing_frames": 40,
+      "min_confirm_frames": 1,
+      "prediction": "constant_velocity",
+      "process_noise": 1.0,
+      "measurement_noise": 1.0,
+      "adaptive_gate": false,
+      "appearance_weight": 0.0
+    },
+    "roi": null,
+    "frame_range": null
+  },
+  "display": {
+    "schema_version": 1,
+    "show_particles": true,
+    "show_marks": true,
+    "show_trajectories": true,
+    "show_frame_label": true,
+    "show_scale_bar": false,
+    "particle_colors": [
+      "#00FF00"
+    ],
+    "particle_size_px": 4.0,
+    "mark_colors": [
+      "#FF0000"
+    ],
+    "mark_size_pt": 10.0,
+    "mark_font": "",
+    "same_mark_color_with_particle": false,
+    "trajectory_colors": [
+      "#0000FF"
+    ],
+    "trajectory_width_px": 2.0,
+    "same_trajectory_color_with_particle": true,
+    "trajectory_color_with_speed": false,
+    "speed_gradient": [
+      {
+        "pos": 0.0,
+        "color": "#0000FF"
+      },
+      {
+        "pos": 0.5,
+        "color": "#00FF00"
+      },
+      {
+        "pos": 1.0,
+        "color": "#FF0000"
+      }
+    ],
+    "min_color_speed": 0.0,
+    "max_color_speed": 100.0,
+    "speed_units": "px",
+    "frame_label_colors": [
+      "#0000FF"
+    ],
+    "frame_label_size_pt": 18.0,
+    "frame_label_font": "",
+    "frame_label_pos": "left_top",
+    "trail_mode": "last_n_frames",
+    "trail_n_frames": 30
+  }
+}
