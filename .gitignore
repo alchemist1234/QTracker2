@@ -9,3 +9,6 @@ out
 .pytest_cache/
 .ruff_cache/
 *.pyc
+
+# Local standalone/installer build outputs
+dist/

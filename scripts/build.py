@@ -68,7 +68,19 @@ def build_command(output_dir: Path, *, version: str = __version__) -> list[str]:
         "--nofollow-import-to=matplotlib",
         "--nofollow-import-to=IPython",
         "--nofollow-import-to=tests",
+        "--nofollow-import-to=scipy.stats",
+        "--nofollow-import-to=scipy.integrate",
+        "--nofollow-import-to=scipy.interpolate",
+        "--nofollow-import-to=scipy.signal",
+        "--nofollow-import-to=scipy.io",
+        "--nofollow-import-to=scipy.cluster",
+        "--nofollow-import-to=scipy.odr",
+        "--nofollow-import-to=scipy.misc",
+        "--nofollow-import-to=scipy.datasets",
+        "--nofollow-import-to=scipy.differentiate",
+        "--nofollow-import-to=scipy.testing",
         f"--include-data-dir={ROOT / 'qtracker' / 'resources'}=qtracker/resources",
+        f"--include-data-dir={ROOT / 'resources'}=resources",
         f"--include-data-dir={ROOT / 'translations'}=translations",
         f"--include-data-file={ROOT / 'THIRD_PARTY_NOTICES.md'}=THIRD_PARTY_NOTICES.md",
         f"--include-data-file={ROOT / 'LICENSE'}=LICENSE",
@@ -187,25 +199,36 @@ def main(argv=None) -> int:
     if proc.returncode != 0:
         return proc.returncode
     system = platform.system()
-    built = output_dir / ("QTracker.app" if system == "Darwin" else "QTracker.dist")
-    if not built.exists():
-        candidates = list(output_dir.glob("*QTracker*"))
-        built = candidates[0] if candidates else built
     if system == "Darwin":
+        candidates = [p for p in output_dir.glob("*.app") if p.is_dir()]
+        built = next((p for p in candidates if p.name == "QTracker.app"), candidates[0] if candidates else output_dir / "QTracker.app")
         target = output_dir / "QTracker.app"
-        if built.exists() and built != target and built.is_dir():
+        if built.exists() and built != target:
             if target.exists():
                 shutil.rmtree(target, ignore_errors=True)
             built.rename(target)
             built = target
         merge_macos_info_plist(built, version=__version__)
     elif system == "Windows":
+        # Nuitka names the standalone directory after the entry script (app.dist)
+        # unless --output-dir is used with a single script; accept both.
+        preferred = [output_dir / "QTracker.dist", output_dir / "app.dist"]
+        candidates = [p for p in preferred if p.is_dir()]
+        if not candidates:
+            candidates = [p for p in output_dir.glob("*.dist") if (p / "QTracker.exe").is_file() or (p / "QTracker").is_file()]
+        built = candidates[0] if candidates else output_dir / "QTracker.dist"
         target = output_dir / f"QTracker-{__version__}"
-        if built.exists() and built != target and built.is_dir():
+        if built.exists() and built != target:
             if target.exists():
                 shutil.rmtree(target, ignore_errors=True)
             built.rename(target)
             built = target
+    else:
+        candidates = [p for p in output_dir.glob("*.dist") if p.is_dir()]
+        built = candidates[0] if candidates else output_dir / "QTracker.dist"
+    if not built.exists():
+        print(f"Warning: expected build output was not found: {built}")
+        return 1
     print(f"Build finished: {built}")
     return 0
 

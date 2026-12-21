@@ -32,3 +32,18 @@ macOS：`MACOS_CERTIFICATE_P12_BASE64`、`MACOS_CERTIFICATE_PASSWORD`、`MACOS_K
 
 ## 发布产物与校验和
 工作流在 `release` job 汇总双平台安装包/dmg，生成 `SHA256SUMS.txt` 并创建 GitHub Release（正文取自 `CHANGELOG.md` 的 v3.5 段）。本地无 GitHub 时按相同步骤手工上传并与产物一起分发校验和。
+
+## v3.5.0 Windows standalone 打包验证记录（2026-12-21）
+
+- 环境：Windows 11 x64，Python 3.12.14，uv 环境内安装 `nuitka 4.4.4`、`zstandard 0.26.0`、`openpyxl 3.1.5`、`et-xmlfile 2.0.0`；CL 14.3（MSVC）编译。
+- 构建命令：`uv run python scripts/build.py --output-dir dist/windows --channel release`（最终复跑使用 `--skip-tests` 复用 clcache；此前完整流程已先跑过 222 项测试通过）。
+- 产物：`dist/windows/QTracker-3.5.0/`，约 391 MB，其中 `QTracker.exe` 约 61 MB；`dist/` 已加入 `.gitignore`。
+- 构建修复：Nuitka 实际生成 `app.dist`（以入口脚本命名），`scripts/build.py` 现兼容 `app.dist`/`QTracker.dist` 并重命名为 `QTracker-<version>`；打包补收根目录 `resources/` 图标资源；排除运行时未使用的 `scipy.stats`/`integrate`/`interpolate`/`signal`/`io`/`cluster`/`odr`/`misc`/`datasets`/`differentiate`/`testing`，保留 `scipy.ndimage`、`scipy.optimize` 等实际依赖。
+- 验证结果：
+  - `QTracker.exe --version` → `QTracker 3.5.0 (build 309e08b, Qt 6.9.3, PySide6 6.9.3)`，退出码 0。
+  - `QT_QPA_PLATFORM=offscreen QTracker.exe --smoke-test` → 输出 `SMOKE_OK`，退出码 0。
+  - `uv run python scripts/verify_bundle.py dist/windows/QTracker-3.5.0 --exe QTracker.exe` → `VERIFY OK`（预设、示例视频、翻译、Qt 平台插件、FFmpeg/PyAV 动态库、许可文件、图标均通过）。
+  - 以示例视频路径在 offscreen 模式启动 GUI 并运行 8 秒：进程保持运行，无崩溃或错误日志。
+  - 产物内包含 `avcodec`、`libx264`、`libvpx` 等动态库；`dist/windows/QTracker-3.5.0/` 为完整 standalone 目录，分发时需整体复制，不能只拷贝 exe。
+  - 回归：`pytest -q` 222 passed，`ruff check .` 通过。
+- 说明：当前环境未安装 Inno Setup 6，未生成 `QTracker-Setup-3.5.0.exe`；安装 `iscc.exe` 后可执行 `scripts/build_windows.ps1` 生成安装包并运行安装/卸载验证。
