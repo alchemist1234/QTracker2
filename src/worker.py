@@ -1,6 +1,8 @@
+import logging
+import threading
+import time
 from enum import Enum
 from typing import Dict, Tuple, List
-import time
 
 import numpy as np
 from PySide6.QtCore import QObject, Signal, Slot
@@ -9,70 +11,139 @@ import cv2
 from src.model.models import VideoMetaInfo, HistoryParticle
 from src.settings.default_settings import SettingKey
 from src.settings.settings import Settings
+from src.util.frame_range import resolve_legacy_range
+
+logger = logging.getLogger(__name__)
 
 
 class VideoLoader(QObject):
     """
     视频加载器
     """
-    sig_meta_info_updated = Signal(VideoMetaInfo)
-    sig_frame_finished = Signal(int, np.ndarray)
-    sig_first_frame_finished = Signal(int)
-    sig_all_frame_finished = Signal()
+    sig_meta_info_updated = Signal(int, VideoMetaInfo)
+    sig_frame_finished = Signal(int, int, np.ndarray)
+    sig_first_frame_finished = Signal(int, int)
+    sig_all_frame_finished = Signal(int)
 
     def __init__(self, settings: Settings, parent=None):
         super(VideoLoader, self).__init__(parent)
         self.settings = settings
+        self._lock = threading.Lock()
+        self._cancel_event = threading.Event()
+        self._latest_session = 0
 
-    @Slot(str)
-    def load(self, path: str) -> None:
+    def prepare_load(self) -> int:
+        """
+        准备一次新的加载：使之前的加载会话失效并返回新的会话代号。
+        可在主线程调用；旧的加载循环会在下一个检查点退出。
+        """
+        with self._lock:
+            self._latest_session += 1
+            self._cancel_event.set()
+            return self._latest_session
+
+    def request_cancel(self) -> None:
+        """取消当前加载，并阻止尚未开始的排队加载启动。"""
+        with self._lock:
+            self._latest_session += 1
+            self._cancel_event.set()
+
+    def _is_active(self, session: int) -> bool:
+        with self._lock:
+            return session == self._latest_session and not self._cancel_event.is_set()
+
+    @Slot(str, int)
+    def load(self, path: str, session: int) -> None:
         """
         加载视频文件
         :param path: 视频文件地址
+        :param session: 加载会话代号，由 prepare_load 生成
         """
+        with self._lock:
+            if session != self._latest_session:
+                logger.info("跳过已过期的视频加载会话: session=%s", session)
+                return
+            self._cancel_event.clear()
+
         start_frame = self.settings.int_value(SettingKey.start_frame)
         stop_frame = self.settings.int_value(SettingKey.stop_frame)
 
         video = cv2.VideoCapture(path)
-        # get meta info
-        width = int(video.get(cv2.CAP_PROP_FRAME_WIDTH))
-        height = int(video.get(cv2.CAP_PROP_FRAME_HEIGHT))
-        fps = int(video.get(cv2.CAP_PROP_FPS))
-        frame_count = int(video.get(cv2.CAP_PROP_FRAME_COUNT))
-        if start_frame > frame_count:
-            start_frame = 1
-        stop_frame = min(stop_frame, frame_count)
-        if 0 < start_frame <= stop_frame and stop_frame > 0:
-            frame_count = min(stop_frame - start_frame + 1, frame_count)
-        meta_info = VideoMetaInfo(width, height, fps, frame_count)
-        self.sig_meta_info_updated.emit(meta_info)
+        try:
+            # get meta info
+            width = int(video.get(cv2.CAP_PROP_FRAME_WIDTH))
+            height = int(video.get(cv2.CAP_PROP_FRAME_HEIGHT))
+            fps = int(video.get(cv2.CAP_PROP_FPS))
+            frame_count = int(video.get(cv2.CAP_PROP_FRAME_COUNT))
 
-        skips = 0
+            if frame_count > 0:
+                resolution = resolve_legacy_range(start_frame, stop_frame, frame_count)
+                for warning in resolution.warnings:
+                    logger.warning("视频帧范围调整: %s", warning)
+                start_offset = resolution.start
+                expected_count = resolution.end - resolution.start
+            else:
+                # 某些视频源无法提前给出总帧数：跳过起始帧后一直读到结尾
+                start_offset = max(0, start_frame - 1) if start_frame and start_frame > 0 else 0
+                expected_count = None
 
-        if video.isOpened():
+            if expected_count is not None:
+                meta_info = VideoMetaInfo(width, height, fps, expected_count)
+            else:
+                meta_info = VideoMetaInfo(width, height, fps, 0)
+            if not self._is_active(session):
+                return
+            self.sig_meta_info_updated.emit(session, meta_info)
+
+            skips = 0
+
+            if not video.isOpened():
+                logger.error("无法打开视频文件: %s", path)
+                if self._is_active(session):
+                    self.sig_all_frame_finished.emit(session)
+                return
+
+            if expected_count == 0:
+                if self._is_active(session):
+                    self.sig_all_frame_finished.emit(session)
+                return
+
             index = 0
             while True:
+                if not self._is_active(session):
+                    logger.info("视频加载已取消: session=%s, 已读取 %s 帧", session, index)
+                    return
                 ret, frame = video.read()
                 if not ret:
-                    if index != frame_count:
+                    if expected_count is not None and index != expected_count:
                         # 如果读取的帧数与元数据帧数不一样，重新发送meta_info_updated信号
                         meta_info.frame_count = index
-                        self.sig_meta_info_updated.emit(meta_info)
-                    self.sig_all_frame_finished.emit()
+                        if self._is_active(session):
+                            self.sig_meta_info_updated.emit(session, meta_info)
+                    elif expected_count is None and index != meta_info.frame_count:
+                        meta_info.frame_count = index
+                        if self._is_active(session):
+                            self.sig_meta_info_updated.emit(session, meta_info)
+                    if self._is_active(session):
+                        self.sig_all_frame_finished.emit(session)
                     break
-                if skips < start_frame - 1:
+                if skips < start_offset:
                     skips += 1
                     continue
+                if not self._is_active(session):
+                    logger.info("视频加载已取消: session=%s, 已读取 %s 帧", session, index)
+                    return
 
                 index += 1
 
                 frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                self.sig_frame_finished.emit(index, frame)
-                # if index == 1:
-                #     self.sig_first_frame_finished.emit(1)
-                if index == frame_count:
-                    self.sig_all_frame_finished.emit()
+                self.sig_frame_finished.emit(session, index, frame)
+                if expected_count is not None and index == expected_count:
+                    if self._is_active(session):
+                        self.sig_all_frame_finished.emit(session)
                     break
+        finally:
+            video.release()
 
 
 class Analyzer(QObject):
@@ -80,6 +151,7 @@ class Analyzer(QObject):
     视频分析器
     """
     sig_frame_analyzed = Signal(int, list)
+    sig_error = Signal(str)
 
     class Judgement(Enum):
         FALSE = 0b_00
@@ -91,7 +163,7 @@ class Analyzer(QObject):
         super(Analyzer, self).__init__(parent)
         self.settings = settings
         self.history_particles = {}
-        self.max_label = 0
+        self.max_label = 1
 
         # 待分析视频帧数据
         # [(frame_index, ndarray)]
@@ -144,13 +216,13 @@ class Analyzer(QObject):
         1. 停止接收数据、停止循环（非强行停止，需要等到当前循环结束）
         2. 清除已接收数据
         3. 清除历史数据
-        4. 最大粒子ID重置为0
+        4. 最大粒子ID重置为1
         """
         self.working = False
         self.receiving = False
         self.data_queue.clear()
         self.history_particles.clear()
-        self.max_label = 0
+        self.max_label = 1
 
     def add_data(self, frame_index: int, frame: np.ndarray) -> None:
         """
@@ -174,21 +246,19 @@ class Analyzer(QObject):
         :return: 当前帧所有粒子
         """
         frame_particles = {}
-        frame, frame_gray = self.smooth(frame)
-        binary = self.binary(frame_gray)
-        contours, hierarchy = cv2.findContours(binary.copy(), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        m_list, cnt_list = self.get_contours(contours)
-
-        ordered_centers = [self.get_contour_info(m) for m in m_list]
-
-        memory_frames = self.settings.int_value(SettingKey.memory_frames)
-        search_radius = self.settings.int_value(SettingKey.search_radius)
-
-        x = 0
         try:
+            frame, frame_gray = self.smooth(frame)
+            binary = self.binary(frame_gray)
+            contours, hierarchy = cv2.findContours(binary.copy(), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            m_list, cnt_list = self.get_contours(contours)
+
+            ordered_centers = [self.get_contour_info(m) for m in m_list]
+
+            memory_frames = self.settings.int_value(SettingKey.memory_frames)
+            search_radius = self.settings.int_value(SettingKey.search_radius)
+
             for center_tuple in ordered_centers:
                 for index, history_center in self.history_particles.items():
-                    x += 1
                     if frame_index - history_center.frame_index <= memory_frames and \
                             self.same_particle(history_center.center, center_tuple, search_radius):
                         history_center.frame_index = frame_index
@@ -199,9 +269,10 @@ class Analyzer(QObject):
                     frame_particles[self.max_label] = center_tuple
                     self.history_particles[self.max_label] = HistoryParticle(frame_index, center_tuple)
                     self.max_label += 1
-        except Exception as e:
-            # 防止分析过程中重新加载视频，self.history_particles被清空，遍历时报错导致线程退出后无法再次分析
-            pass
+        except Exception as exc:
+            # 记录并上报分析异常，避免静默丢失（也覆盖分析过程中重新加载视频清空历史数据的情况）
+            logger.exception("粒子分析过程中发生异常（帧 %s）", frame_index)
+            self.sig_error.emit(f"粒子分析过程中发生异常（帧 {frame_index}）：{exc}")
         return frame_particles
 
     @staticmethod

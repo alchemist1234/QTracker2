@@ -34,6 +34,7 @@ class SettingDialog(QDialog):
         self.load_settings()
         self.setup_connects()
         self.init_state()
+        self._disable_unimplemented_controls()
 
     def setup_connects(self) -> None:
         """
@@ -129,6 +130,17 @@ class SettingDialog(QDialog):
     @Slot(GradientLabel, list)
     def update_gradient(self, label: GradientLabel, gradients: List[GradientColor]) -> None:
         label.set_gradient(gradients)
+
+    def _disable_unimplemented_controls(self) -> None:
+        """标注当前版本尚未生效的参数，避免用户误调。"""
+        tip = '当前版本未生效（计划在后续分析引擎中实现）'
+        for widget in (
+            self.ui.spb_threshold,
+            self.ui.chb_split_particles,
+            self.ui.spb_particle_radius_for_split,
+        ):
+            widget.setEnabled(False)
+            widget.setToolTip(tip)
 
     def init_state(self) -> None:
         """

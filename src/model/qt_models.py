@@ -473,6 +473,15 @@ class DataHelper(QObject):
         """
         return AnalyzeResultModel(self.analyze_result[particle_id] if particle_id in self.analyze_result else [])
 
+    def has_particles(self) -> bool:
+        """当前是否在任意帧存在粒子数据。"""
+        return any(bool(frame_pos) for frame_pos in self.particle_positions.particles.values())
+
+    def max_particle_id(self) -> int:
+        """当前存在粒子数据中的最大粒子编号，无粒子时返回 0。"""
+        ids = [particle_id for particle_id, frame_pos in self.particle_positions.particles.items() if frame_pos]
+        return max(ids, default=0)
+
     def get_all_particle_ids(self) -> List[int]:
         """
         获取所有分析结果粒子ID

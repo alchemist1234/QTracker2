@@ -1,4 +1,22 @@
+## v3.0 开发与运行说明
+
+- 环境：Python 3.12，依赖使用 `uv` 管理（见 `pyproject.toml` 与 `uv.lock`）。
+  - 安装依赖：`uv sync`
+  - 运行：`uv run python app.py`
+  - 测试：`uv run pytest -q`（无显示环境设置 `QT_QPA_PLATFORM=offscreen`，或直接运行 `scripts/check.ps1` / `scripts/check.sh`）
+- 配置文件位置：应用配置目录下的 `QTracker/config.ini`（由 `QStandardPaths.AppConfigLocation` 决定）；首次启动会自动从当前工作目录的旧 `config.ini` 导入到新位置，保留原文件。
+- 日志位置：应用本地数据目录下的 `QTracker/logs/qtracker.log`（滚动保存，最多 5 个 5MB 文件）；关于对话框中显示日志目录。
+- 粒子编号统一从 **1** 开始；截取帧范围时若范围无效会在日志中给出警告并修正，不再静默回退到整段视频。
+- 加载/分析线程发生异常会写入日志并在状态栏提示，不再静默忽略；加载中打开新文件/关闭窗口会取消旧加载并过滤旧会话残留帧（等待线程退出超过 2 秒会记录日志）。
+- 导出视频：扩展名大小写不敏感（如 `.AVI`）；先写入同目录临时文件并在成功后替换目标文件，失败会清理临时文件并提示原因；无已加载帧时不允许导出。
+- 已知限制（后续迭代处理）：
+  - 设置中的 `threshold`、粒子分裂等参数当前未生效，已在设置界面禁用并加提示（v3.2 新分析引擎实现）；
+  - 分析/导出仍会占用界面线程；全量帧以 Base64 JPEG 常驻内存的问题在 v3.2/v3.3 解决；
+  - 旧 `Analyzer` 的跟踪匹配仍存在同帧重复匹配等问题（v3.2 重写跟踪器）。
+- 性能基线见 `docs/benchmarks/v3.0-baseline.md`，重新测量：`uv run python tools/bench/bench_baseline.py --help`。
+
 ## 使用说明
+> 注：`readme/` 下的旧截图文件暂缺，将在后续版本补齐。
 ![主窗口图片](./readme/main.png "主窗口图片")
 
 ### 各按钮功能说明

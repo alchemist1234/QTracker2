@@ -71,7 +71,7 @@ class StatusBar(QStatusBar):
         :param total: 总值
         """
         self.working_state = working_state
-        self.percent = int(current * 100 / total)
+        self.percent = int(current * 100 / total) if total > 0 else 0
 
     @Slot(float, float)
     def update_pos(self, x: float, y: float) -> None:

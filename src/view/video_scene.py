@@ -1,4 +1,5 @@
 import os
+import logging
 from typing import Tuple, List
 
 import cv2
@@ -14,23 +15,21 @@ from src.model.enums import OperationMode
 from src.view.custom_widget import CropRectItem
 from src.settings.default_settings import SettingKey
 from src.settings.settings import Settings
-from src.util.common_util import split_indexes_text
+from src.util.common_util import split_indexes_text, suggest_next_particle_id
+from src.util.export_util import resolve_export_format
+from src.util.frame_range import next_loaded_frame
+
+logger = logging.getLogger(__name__)
 
 
 class VideoScene(QGraphicsScene):
     sig_export_start = Signal(int)
     sig_export_frame = Signal(int)
     sig_export_finish = Signal()
+    sig_export_failed = Signal(str)
     sig_frame_changed = Signal(int)
     sig_calculate_particle = Signal(int, int)
     sig_mouse_move = Signal(float, float)
-
-    codes_map = {
-        '.avi': 'XVID',
-        '.flv': 'FLV1',
-        '.mp4': 'X264',
-        '.ogv': 'THEO'
-    }
 
     def __init__(self, parent: QWidget = None, settings: Settings = None):
         super().__init__(parent)
@@ -41,6 +40,8 @@ class VideoScene(QGraphicsScene):
         self.mode = OperationMode.MOVE
         # 用base64存储图像数据，用QImage或者QPixmap存储内存占用过大
         self.frames_base64 = {}
+        # 当前加载会话代号，用于丢弃已过期的帧
+        self.session = 0
         # GraphicItem存储容器
         self.data_helper = DataHelper(self.settings)
         # 当前添加到QGraphicsScene中的粒子Item
@@ -66,13 +67,24 @@ class VideoScene(QGraphicsScene):
         self.data_helper.sig_calculate_particle.connect(self.__calculate_particle)
         self.sceneRectChanged.connect(self.rect_changed)
 
+    def set_session(self, session: int) -> None:
+        """设置当前加载会话代号，用于过滤旧加载会话的残留帧。"""
+        self.session = session
+
+    def has_frames(self) -> bool:
+        """是否已经加载了至少一帧图像。"""
+        return bool(self.frames_base64)
+
     @Slot(int, np.ndarray)
-    async def add_frame(self, index: int, frame: np.ndarray) -> None:
+    async def add_frame(self, index: int, frame: np.ndarray, session: int | None = None) -> None:
         """
         添加帧图像
         :param index: 帧ID
         :param frame: 帧数据
+        :param session: 加载会话代号，与当前会话不一致时丢弃
         """
+        if session is not None and session != self.session:
+            return
         h, w, c = frame.shape
         img = QImage(frame.data, w, h, QImage.Format.Format_RGB888)
         await self.save_frame_base64(index, img)
@@ -93,9 +105,9 @@ class VideoScene(QGraphicsScene):
         """
         切换到下一帧
         """
-        next_frame = self.current_frame_index + 1
-        if next_frame not in self.frames_base64:
-            next_frame = 0
+        next_frame = next_loaded_frame(self.frames_base64.keys(), self.current_frame_index)
+        if next_frame is None:
+            return
         self.change_display(next_frame)
 
     def sorted_frame_indexes(self) -> List[int]:
@@ -283,7 +295,9 @@ class VideoScene(QGraphicsScene):
             # 添加模式
             if self.current_frame_index in self.frames_base64:
                 scene_point = scene_pos.toPoint()
-                index, ok = QInputDialog.getInt(None, '输入', '粒子编号', 1)
+                existing_ids = getattr(self.data_helper.particle_positions, 'particles', {}).keys()
+                default_id = suggest_next_particle_id(existing_ids)
+                index, ok = QInputDialog.getInt(None, '输入', '粒子编号', default_id, 1, 2147483647, 1)
                 if ok:
                     self.data_helper.add_particle(self.current_frame_index, index, (scene_point.x(), scene_point.y()))
                     self.change_display(self.current_frame_index)
@@ -367,13 +381,18 @@ class VideoScene(QGraphicsScene):
     def export(self, file_path: str, fps: int) -> None:
         """
         视频导出，支持裁切
-        TODO 异常处理
         :param file_path: 导出文件位置
         :param fps: 帧率
         """
         indexes = self.sorted_frame_indexes()
-        self.sig_export_start.emit(indexes[-1])
-        file_name, file_ext = os.path.splitext(file_path)
+        if not indexes:
+            self.sig_export_failed.emit('没有可导出的视频帧，请先加载视频')
+            return
+        try:
+            ext, fourcc = resolve_export_format(file_path)
+        except ValueError as exc:
+            self.sig_export_failed.emit(str(exc))
+            return
 
         # 获取图像高、宽，以及需要保存的区域
         if self.crop_item and self.crop_item.rect().width() > 0 and self.crop_item.rect().height() > 0:
@@ -386,28 +405,56 @@ class VideoScene(QGraphicsScene):
             img_height = self.current_frame_item.pixmap().height()
             source = QRectF(0, 0, img_width, img_height)
 
-        writer = cv2.VideoWriter()
-        fourcc = VideoScene.codes_map[file_ext]
-        writer.open(file_path, cv2.VideoWriter.fourcc(*fourcc), fps, (img_width, img_height), True)
+        temp_path = os.path.join(
+            os.path.dirname(file_path),
+            f"{os.path.splitext(os.path.basename(file_path))[0]}.part{ext}",
+        )
+        writer = None
+        try:
+            if img_width <= 0 or img_height <= 0:
+                raise ValueError('没有可导出的图像')
+            writer = cv2.VideoWriter()
+            opened = writer.open(temp_path, cv2.VideoWriter_fourcc(*fourcc), fps, (img_width, img_height), True)
+            if not opened or not writer.isOpened():
+                raise RuntimeError('无法创建视频写入器，请检查输出路径与编码支持')
 
-        painter = QPainter()
+            self.sig_export_start.emit(indexes[-1])
+            painter = QPainter()
 
-        # 逐帧导出
-        for frame in indexes:
-            self.change_display(frame)
-            img = QImage(img_width, img_height, QImage.Format.Format_ARGB32)
-            painter.begin(img)
-            self.render(painter, source=source)
-            painter.end()
-            shape = (img.height(), img.bytesPerLine() * 8 // img.depth(), 4)
-            ptr = img.bits()
-            arr = np.array(ptr, dtype=np.uint8).reshape(shape)
-            arr = arr[..., :3]
-            writer.write(arr)
-            self.sig_export_frame.emit(frame)
+            # 逐帧导出到临时文件，全部成功后再替换目标文件
+            for frame in indexes:
+                self.change_display(frame)
+                img = QImage(img_width, img_height, QImage.Format.Format_ARGB32)
+                painter.begin(img)
+                try:
+                    self.render(painter, source=source)
+                finally:
+                    painter.end()
+                shape = (img.height(), img.bytesPerLine() * 8 // img.depth(), 4)
+                ptr = img.bits()
+                arr = np.array(ptr, dtype=np.uint8).reshape(shape)
+                arr = arr[..., :3]
+                writer.write(arr)
+                self.sig_export_frame.emit(frame)
 
-        writer.release()
-        self.sig_export_finish.emit()
+            writer.release()
+            writer = None
+            os.replace(temp_path, file_path)
+            self.sig_export_finish.emit()
+        except Exception as exc:
+            logger.exception('导出视频失败: %s', file_path)
+            self.sig_export_failed.emit(f'导出失败：{exc}')
+        finally:
+            if writer is not None:
+                try:
+                    writer.release()
+                except Exception:
+                    logger.exception('释放视频写入器失败')
+            if os.path.exists(temp_path):
+                try:
+                    os.remove(temp_path)
+                except OSError:
+                    logger.warning('无法清理导出临时文件: %s', temp_path)
 
     def refresh_items(self) -> None:
         """

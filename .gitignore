@@ -5,3 +5,7 @@ config.ini
 app.build
 app.dist
 out
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.pyc

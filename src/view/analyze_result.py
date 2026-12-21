@@ -1,5 +1,3 @@
-import csv
-
 from PySide6.QtGui import QShowEvent, QCloseEvent
 from PySide6.QtWidgets import QDialog, QCompleter, QInputDialog, QFileDialog
 from PySide6.QtCore import Signal, Slot, Qt
@@ -8,6 +6,7 @@ from src.ui.analyze_result_ui import Ui_dialog_result
 from src.model.qt_models import AnalyzeResultModel
 from src.view.video_scene import VideoScene
 from src.util import common_util
+from src.util.csv_export import write_csv_rows
 
 
 class ResultDialog(QDialog):
@@ -84,17 +83,18 @@ class ResultDialog(QDialog):
         # TODO 无权限时程序会退出
         file_name, _ = QFileDialog.getSaveFileName(self, 'Export Data', '', filter='CSV File(*.csv)')
         if file_name:
-            with open(file_name, 'w', newline='') as f:
-                writer = csv.writer(f)
+            def iter_rows():
                 for particle_id in ids:
-                    writer.writerow([f'粒子{particle_id}'])
+                    yield [f'粒子{particle_id}']
                     model: AnalyzeResultModel = self.scene.data_helper.get_analyze_result_model(particle_id)
-                    writer.writerow(model.headers)
+                    yield model.headers
                     for r in range(model.rowCount()):
                         row = []
                         for c in range(model.columnCount()):
                             index = model.createIndex(r, c)
                             cell = model.data(index, Qt.ItemDataRole.DisplayRole)
                             row.append(str(cell))
-                        writer.writerow(row)
-                    writer.writerow([])
+                        yield row
+                    yield []
+
+            write_csv_rows(file_name, iter_rows())

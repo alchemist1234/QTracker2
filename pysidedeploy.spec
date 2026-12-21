@@ -5,10 +5,10 @@ title = QTracker
 
 # project directory. the general assumption is that project_dir is the parent directory
 # of input_file
-project_dir = D:\workspaces\projects\study\python\QTracker2
+project_dir = .
 
 # source file path
-input_file = D:\workspaces\projects\study\python\QTracker2\app.py
+input_file = app.py
 
 # directory where exec is stored
 exec_directory = .\out
@@ -17,13 +17,13 @@ exec_directory = .\out
 project_file = 
 
 # application icon
-# icon = C:\Users\think\AppData\Local\Programs\Python\Python312\Lib\site-packages\PySide6\scripts\deploy_lib\pyside_icon.ico
+# icon = .\resources\favicon.ico
 icon = .\resources\favicon.ico
 
 [python]
 
 # python path
-python_path = C:\Users\think\AppData\Local\Programs\Python\Python312\python.exe
+python_path = 
 
 # python packages to install
 packages = Nuitka==2.4.8,zstandard==0.23.0

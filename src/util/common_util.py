@@ -60,6 +60,19 @@ def angle_to_y(x1, y1, x2, y2) -> float:
     return angle
 
 
+def suggest_next_particle_id(existing_ids) -> int:
+    """根据已有粒子编号建议下一个可用编号（从 1 开始，不与已有编号冲突）。"""
+    max_id = 0
+    for raw in existing_ids:
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if value > max_id:
+            max_id = value
+    return max_id + 1
+
+
 def distance(x1, y1, x2, y2) -> float:
     """
     计算两点直线距离
