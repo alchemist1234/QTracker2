@@ -313,7 +313,8 @@ def _write_xlsx(path: Path, metrics: MetricsResult, options: DataExportOptions, 
         import openpyxl
     except Exception as exc:
         raise ExportError(
-            "未安装 openpyxl，无法导出 XLSX；可安装可选依赖或改用 CSV"
+            "未安装 openpyxl，无法导出 XLSX；可安装可选依赖或改用 CSV",
+            code="export_xlsx_unavailable",
         ) from exc
     workbook = openpyxl.Workbook(write_only=True)
     ws_obs = workbook.create_sheet("Observations")
@@ -362,7 +363,10 @@ def export_metrics_data(
     if not output_path.parent.exists() or not output_path.parent.is_dir():
         raise ExportError(f"输出目录不存在: {output_path.parent}")
     if options.fmt == DataExportFormat.XLSX and not xlsx_available():
-        raise ExportError("未安装 openpyxl，无法导出 XLSX；可安装可选依赖或改用 CSV")
+        raise ExportError(
+            "未安装 openpyxl，无法导出 XLSX；可安装可选依赖或改用 CSV",
+            code="export_xlsx_unavailable",
+        )
 
     selected = track_set
     if options.track_ids is not None:

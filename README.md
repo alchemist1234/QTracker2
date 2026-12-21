@@ -1,139 +1,135 @@
-## v3.0 开发与运行说明
+# QTracker
 
-- 环境：Python 3.12，依赖使用 `uv` 管理（见 `pyproject.toml` 与 `uv.lock`）。
-  - 安装依赖：`uv sync`
-  - 运行：`uv run python app.py`
-  - 测试：`uv run pytest -q`（无显示环境设置 `QT_QPA_PLATFORM=offscreen`，或直接运行 `scripts/check.ps1` / `scripts/check.sh`）
-- 配置文件位置：应用配置目录下的 `QTracker/config.ini`（由 `QStandardPaths.AppConfigLocation` 决定）；首次启动会自动从当前工作目录的旧 `config.ini` 导入到新位置，保留原文件。
-- 日志位置：应用本地数据目录下的 `QTracker/logs/qtracker.log`（滚动保存，最多 5 个 5MB 文件）；关于对话框中显示日志目录。
-- 粒子编号统一从 **1** 开始；截取帧范围时若范围无效会在日志中给出警告并修正，不再静默回退到整段视频。
-- 加载/分析线程发生异常会写入日志并在状态栏提示，不再静默忽略；加载中打开新文件/关闭窗口会取消旧加载并过滤旧会话残留帧（等待线程退出超过 2 秒会记录日志）。
-- 导出视频：扩展名大小写不敏感（如 `.AVI`）；先写入同目录临时文件并在成功后替换目标文件，失败会清理临时文件并提示原因；无已加载帧时不允许导出。
-- 已知限制（后续迭代处理）：
-  - 设置中的 `threshold`、粒子分裂等参数当前未生效，已在设置界面禁用并加提示（v3.2 新分析引擎实现）；
-  - 分析/导出仍会占用界面线程；全量帧以 Base64 JPEG 常驻内存的问题在 v3.2/v3.3 解决；
-  - 旧 `Analyzer` 的跟踪匹配仍存在同帧重复匹配等问题（v3.2 重写跟踪器）。
-- 性能基线见 `docs/benchmarks/v3.0-baseline.md`，重新测量：`uv run python tools/bench/bench_baseline.py --help`。
+QTracker 是一个面向显微镜微纳粒子视频的轨迹分析工具：输入视频，完成粒子检测、跟踪、手动校正、比例尺/帧率校准与运动指标计算，并导出标注视频和结构化数据。v3.5 提供全新 Qt/PySide6 界面、后台分析/渲染/导出、项目自动恢复、中文/英文界面及命令行工具。
 
-## 使用说明
-> 注：`readme/` 下的旧截图文件暂缺，将在后续版本补齐。
+QTracker is a desktop tool for detecting and tracking micro/nanoscale particles in microscopy videos. It provides a modern PySide6 interface, background analysis/rendering/export, crash-safe projects, Chinese/English UI and a headless CLI.
 
-## v3.1 开发进展
+![QTracker 主界面](docs/images/main.png)
 
-- 新增 `qtracker` 包与无 Qt 依赖的核心库 `qtracker.core`：领域模型（`FrameRange`/`ROI`/`VideoMeta`/`Calibration`/`Track`/`TrackSet`）、Pydantic 参数与显示设置、`TimeBase`、`FrameCache`。
-- 新增 PyAV 视频源 `qtracker.core.video.PyAVSource`（元数据、关键帧索引、随机定位、旋转、VFR 时间戳、按需解码与协作取消）。
-- 新增 `.qtrk` 项目文件格式（schema v1，zip 内 `project.json` + `tracks.npz` CSR-v1），支持原子保存、校验加载、源视频指纹与重定位、自动保存辅助；新增 `settings.json`/`.qpreset` 配置与预设模型、旧 `config.ini` 迁移器（`qtracker.compat.legacy_config`）。
-- 依赖新增 `av`、`pydantic`、`scipy`；测试位于 `tests/unit/core/`、`tests/integration/core/`。v3.1 旧界面继续使用 `src/` 与 v3.0 行为，新核心从 v3.2 起接入。
-- 迁移映射与 `.qtrk` schema 说明见 `docs/v3/v3.1.md`。
+## 安装与启动
 
-## v3.2 新分析引擎与旧界面接入
+### 从源码运行（开发/研究）
+要求 Python 3.12 与 [uv](https://docs.astral.sh/uv/)（或 pip）：
 
-- 新增 `qtracker.core.detection`（阈值/Otsu/自适应/兼容梯度检测、ROI、形态学、亚像素质心、粘连粒子分裂与预览）、
-  `qtracker.core.tracking`（卡尔曼预测、匈牙利分配、轨迹确认/丢失、编辑原语）、`qtracker.core.analysis`（速度/角度/位移/汇总指标）。
-- 新增 `qtracker.engine`：`TaskManager`（后台任务、进度、取消、主线程回调）、`FrameProvider`（专用解码线程 + 有界 LRU 帧缓存 + 预取 + 
-  会话代号过滤）、`run_analysis`/`run_preview`（并行检测分块 + 顺序跟踪，支持线程池与可选进程池）。
-- 旧界面已切换到新引擎：删除 `src/worker.py`、`frames_base64` 全量帧存储与 `QtAsyncio` 桥接；
-  `VideoScene` 通过 `TrackSetAdapter` 使用 `TrackSet`，显示按需从 `FrameProvider` 解码，切换/关闭时任务可取消。
-- 行为变化：
-  - 帧号统一为原始视频 1-based 显示（内部 0-based）；帧范围设置（设置对话框中的起始/结束帧）现在作为分析范围，
-    不再改变加载与导出范围（导出仍为整段视频）；
-  - 分析结果在完成后一次性显示（期间状态栏显示进度，可点击工具栏“停止分析”）；粒子坐标为亚像素浮点；
-  - 旧界面保留兼容梯度检测模式；`threshold` 仍只在新阈值/Otsu 模式生效（v3.4 新界面提供），粒子分裂设置现已生效；
-  - 手工移动/添加/删除/合并直接作用于 `TrackSet`（尚无撤销，v3.4 提供）；结果计算改用新指标引擎（单位、角度约定与原表一致）；
-  - 导出视频仍为主线程同步执行（v3.3 改为后台离屏导出 + 绘制架构）；渲染仍为 QGraphicsItem（v3.3 自绘画布）。
-- 性能基准：`tools/bench/bench_v32.py` 生成了 `docs/benchmarks/v3.2.md` / `.json`（含与 v3.0 基线及同口径加速比对比）。
-- 测试：新增 `tests/unit/core/{test_detection,test_tracking,test_edits,test_metrics}.py`、`tests/unit/engine/**`、
-  `tests/integration/core/**`、`tests/integration/test_ui_legacy.py` 等；`uv run pytest -q` 全量通过。
-![主窗口图片](./readme/main.png "主窗口图片")
+```bash
+uv sync --extra xlsx          # 安装运行依赖 + 可选 XLSX 导出
+uv run python app.py          # 启动图形界面
+uv run python app.py --version
+QT_QPA_PLATFORM=offscreen uv run python app.py --smoke-test
+```
 
-### 各按钮功能说明
-- 工具栏
-  - 打开文件：打开一个视频文件，支持 avi、mp4、mkv、mov、webm 等格式视频
-  - 设置：打开设置窗口，可对粒子分析和显示进行设置，详见设置部分
-  - 粒子分析：对视频进行读取、粒子识别及轨迹跟踪
-  - 结果计算：计算粒子运动数据
-  - 导出：将分析的结果导出，保存为视频，支持 MP4/MOV/AVI/WebM 格式（v3.3 起后台导出、可取消）
-  
-- 视频显示区：视频图像显示区域，主要的操作区域
-  - 选择/移动：该按钮激活时可点击鼠标左键选中粒子，按住Ctrl键点击鼠标左键可选中多个粒子，按住左键拖拽可移动当前所选粒子
-  - 添加粒子：激活该按钮后，在视频显示区内单击鼠标左键，可以添加一个粒子或改变一个已存在粒子的位置，详见操作说明
-  - 裁切画面：激活该按钮后，可在视频显示区框选一个矩形范围，导出视频时仅会导出所选范围内的画面。如果当前已有选区存在，点击鼠标左键可以取消当前选区。切换到【选择/移动】按钮时，可以对选框进行移动
-  - 合并粒子：未选中粒子时，点击该按钮会弹出对话框要求输入合并的粒子编号；选中多个粒子时点击按钮会将选中的粒子进行合并，详见操作说明
-  - 显示/隐藏粒子：控制粒子的显示/隐藏
-  - 显示/隐藏标签：控制标签的显示/隐藏
-  - 显示/隐藏轨迹：控制轨迹的显示/隐藏
-  - 显示/隐藏帧号：控制帧号的显示/隐藏
-  - 显示/隐藏分析结果：弹出粒子运动数据弹窗，需要先进行结果计算后才会有数据显示
-  
-- 视频控制区：通过滑块控制显示视频的哪一帧，右侧数字显示格式为"当前帧-总帧数"
-  - 播放：播放视频
-  
-- 筛选框：为空时显示所有粒子，输入内容后根据内容进行筛选，支持单个粒子和连续编号粒子筛选，空格或者英文逗号分隔，连续编号用"-"相连
-  - 例1："1 3 5 7 9"将会筛选出编号为1,3,5,7,9的粒子，其它粒子将被隐藏
-  - 例2："1-5 10,15"将会筛选出编号为1,2,3,4,5,10,15的粒子，其它粒子将被隐藏
-  
-- 状态栏：显示当前状态和进度
+也可以 `uv run python -m qtracker.cli --version`。Linux 无显示环境可用 `QT_QPA_PLATFORM=offscreen`。
 
-### 操作说明
-1. 设置参数：点击设置按钮，设置分析模块各个参数
-2. 打开文件：点击打开按钮，选择要分析的视频，确定后将自动进行视频加载和粒子运动轨迹分析
-3. 调整参数：如果粒子识别效果较差，可以打开设置参数，调整分析参数，再次点击进行粒子分析，会根据当前参数重新进行粒子分析
-4. 调整粒子：如果出现识别位置有偏差，或者同一粒子在视频不同帧中被识别成多个编号，或者部分帧没识别到目标粒子等情况，可以手动进行粒子调整
-  - 移动粒子（仅对当前显示帧有效），在选择/移动按钮激活的情况下可对粒子位置进行调整
-  - 添加粒子（仅对当前显示帧有效），在添加粒子按钮激活的情况下，在视频显示区单击鼠标左键直接添加粒子，编号默认为当前最大编号 +1；
-    如需指定编号，可在画布右键菜单选择“指定编号添加…”。如果当前帧存在相同编号粒子，该粒子会移动到鼠标点击位置
-  - 删除粒子（仅对当前显示帧有效），选中（一个或多个）粒子后，按下Delete键，会删除选中的粒子
-  - 合并粒子（对视频所有帧有效），该功能主要用作同一个粒子在分析过程中出现多个编号，比如1-20帧该粒子编号是3，21-50帧粒子编号变为10，
-    出现这种情况后粒子轨迹会分成两段，因此需要将3和10号粒子进行合并。合并后，如果某一帧中同时存在3、10号粒子，会保留3号粒子（所选粒子最小的编号）；
-    如果只存在3或者10号粒子，会将其编号设置为3（所选粒子最小的编号）。具体操作如下：方法一，未选中任何粒子时，点击合并粒子按钮，
-    弹出对话框要求输入要合并的粒子，规则与粒子筛选框一致，输入完后点击确定，粒子会完成合并；
-    方法二，选中需要合并的粒子，点击合并粒子按钮
-5. 调整显示效果：在【设置】-【显示】调整粒子、编号、轨迹、帧号的显示效果，详见设置说明；通过显示/隐藏按钮、粒子筛选框等可以调整显示内容
-6. 计算运动数据：在【设置】-【分析】中设置比例尺参数，点击工具栏结果计算按钮（如果未设置比例尺，会弹出弹窗要求输入比例尺），会计算出粒子运动的速度、角度等数据， 
-   计算完成后，点击【显示/隐藏分析结果】按钮，弹出计算结果弹窗，点击导出数据，会弹窗粒子筛选框，筛选规则与【筛选框】规则一致，点击【OK】后会将所选粒子数据导出
-7. 导出视频：调整完成后，可以滑动滑块或点击播放按钮查看视频图像，点击【导出视频】按钮，在对话框中选择输出文件（MP4/MOV/AVI/WebM）、质量、叠加层、裁切框、帧范围与缩放后导出；导出在后台进行并可在状态栏取消，有裁切框时仅导出裁切区域
+### 安装包
+- **Windows**：从 Releases 下载 `QTracker-Setup-3.5.0.exe`，运行安装；支持当前用户（默认）或所有用户安装，注册 `.qtrk` 项目文件关联和视频“打开方式”候选，不劫持默认播放器；卸载保留个人配置与恢复文件。
+- **macOS**：下载 `QTracker-3.5.0-arm64.dmg`（或对应架构），拖入 Applications；首次运行如为未签名版本，需在“系统设置 → 隐私与安全性”中允许打开（正式发布版经 Developer ID 签名与公证后可双击直接运行）。
+- 其他平台可按下方“构建”使用 Nuitka/PyInstaller 从源码构建。
 
-### 设置说明
-1. 分析参数设置：略，自行尝试
-2. 显示参数设置：如下图
-  - 颜色（粒子/标记/轨迹/帧）：点击颜色色块会弹出颜色设置框，颜色设置框可以设置多个颜色，双击每个颜色框可以弹出颜色选择器，
-    设置多个颜色时，会按顺序依次显示各个颜色，比如，粒子颜色设置了红、绿、蓝三个颜色，编号为1、4、7...的粒子将显示红色
-    编号为2、5、8...的粒子将显示绿色，编号为3、6、9...的粒子显示蓝色；粒子、标签、轨迹可以分别设置。
-  - 大小/宽度（粒子/标记/轨迹/帧）：设置字体、粒子大小或者轨迹宽度
-  - 与粒子颜色相同（标记/轨迹）：勾选后，将不能对标记/轨迹进行单独颜色配置，标记/轨迹的颜色与粒子颜色设置相同
-  - 字体（标记/帧）：设置粒子编号或帧号的字体
-  - 颜色随速度变化（轨迹）：设置粒子运动轨迹随运动速度变化（渐变色），点击速度颜色框，在弹出的渐变色设置弹窗中，上方颜色条为预览效果，
-    下方列表中第一列的数字为对应颜色的位置（0-1），第二列为颜色，双击第二列中的颜色框，可以修改颜色，点击确定后完成渐变色的设置；
-    当粒子运动速度小于最小速度时，显示颜色为渐变色最左侧颜色，当粒子运动速度大于最大速度时，显示颜色为右侧颜色，介于最大/最小速度是，颜色为渐变色中对应比例的颜色
-  - 帧号位置：设置帧在画面的位置（左上/左下/右上/右下）
-  
-![设置图片](./readme/setting.png "设置图片")
+## 快速上手
+1. 启动后在欢迎页 **打开视频**、**打开项目**，或点 **示例视频**（内置 640×360、约 3 秒亮斑移动视频）。
+2. 右侧“分析”页调整检测/跟踪参数，画布显示 150 ms 防抖单帧预览；点击 **开始分析**（F5）。
+3. 分析完成后，在画布或粒子列表选择粒子进行拖拽、微调、添加、删除、合并、拆分、重命名或补齐缺口；所有编辑支持撤销/重做（Ctrl+Z / Ctrl+Y）。
+4. 在校准页输入 px/µm 或使用测距工具；未校准时指标以 px、px/s 显示。
+5. 在结果面板查看明细、轨迹汇总、汇总卡片与速度曲线，可切换全部/筛选/选中范围。
+6. Ctrl+E 打开导出向导，导出标注视频（MP4/MOV/AVI/WebM）或数据（CSV/JSON/XLSX）。
+7. Ctrl+S 保存 `.qtrk` 项目；程序定时自动保存，异常退出后可恢复。
 
+![分析结果界面](docs/images/results.png)
 
-## v3.3 自绘画布、播放与后台导出
+![偏好设置](docs/images/settings.png)
 
-- 画布由 `CanvasWidget` 单次 `QPainter` 自绘（`DisplayList` 数据驱动，屏幕与导出共用渲染后端），移除每粒子/每轨迹 QGraphicsItem 与切帧全量重建；支持滚轮缩放以光标为锚点、空格/中键平移、F 适配窗口、点选/Ctrl 多选/框选、拖拽移动（Shift 锁定水平/垂直、越界钳制）、方向键微调（1px，Shift 10px）、切换帧。
-- 工具交互变化：
-  - 添加粒子：点击画布直接添加（默认编号 = 当前最大编号 +1，不再每次弹窗）；右键“指定编号添加…”可输入指定编号。
-  - 裁切画面：改用 ROI 工具，拖拽创建、拖动内部移动、8 个手柄缩放，Esc 取消拖拽/清除，右键菜单可清除；导出时可选择使用当前裁切框。
-  - 测距校准：新增“测距”按钮，拖拽测量已知长度后输入实际 µm 长度即可更新比例尺（结果对话框与状态栏 µm 坐标同步）。
-  - 右键菜单：删除观测/轨迹、合并所选、拆分轨迹、重命名/改编号、显示/隐藏该粒子、缩放到所选、清除 ROI/测距。
-- 播放：`PlaybackController` 基于真实时间时钟，支持倍速 0.25–4×、循环、步进、拖动时间线暂停并定位；解码滞后时只追踪最新目标帧并预取后续帧（丢帧不排队）。
-- 导出：后台任务线程使用独立 PyAV 解码 + 离屏 `DisplayList` 渲染 + 编码；支持 MP4/MOV/AVI/WebM，质量档位高/中/低，可包含叠加层、选择裁切框/帧范围/缩放；取消 ≤0.5 s 并清理 `.part` 临时文件，失败显示原因，完成后状态栏提示。旧 AVI/FLV/OGV 中的 FLV/OGV 不再提供。
-- 设置桥接：旧“设置”对话框中的颜色/大小/字体/渐变/显隐/帧号位置改动会立即反映到新画布；分析阈值/Otsu 等新参数仍留待 v3.4 新界面。
-- 已知限制：`all` 轨迹模式在长视频下绘制成本随历史长度增长（默认 30 帧窗口；旧界面桥接为 `all` 以保持视觉一致）；旧界面导出对话框为最小实现（v3.4 换导出向导）；撤销/重做、项目保存、新界面布局、参数预览、结果面板留待 v3.4；打包/i18n/CLI 留待 v3.5。
-- 性能报告见 `docs/benchmarks/v3.3.md`（复跑：`uv run python tools/bench/bench_v33.py`）。
+## 核心概念
+- **检测**：阈值、大津 Otsu、自适应阈值、梯度模式；支持预处理、形态学、面积过滤、亚像素质心和粘连粒子分裂。
+- **跟踪**：Kalman 预测 + 匈牙利匹配；搜索半径、最大丢失帧、最小确认帧、过程/观测噪声可调。
+- **校准与单位**：帧号内部 0-based，界面和导出以 1-based 原始帧号展示；角度 0° 指向图像 +y 方向（向下），顺时针增加；速度 = 位移/时间。
+- **项目 `.qtrk`**：zip 容器（`project.json` + `tracks.npz` CSR 轨迹 + 缩略图），原子写入；记录参数、显示、校准、ROI、帧范围、当前帧与选择。源视频缺失时可重新定位（校验大小/指纹/尺寸）或只读打开（仅查看轨迹与导出数据）。
+- **撤销与脏状态**：粒子编辑和重新分析进入撤销栈；参数/显示/校准/ROI/帧范围修改立刻生效并标脏但不入撤销栈。
+- **自动保存与恢复**：主线程克隆快照、后台写盘；欢迎页列出恢复项，可恢复或丢弃。
+- **性能特性**：单解码线程 + 预算缓存 + 预取；后台并行检测/顺序跟踪；纯数据 `DisplayList` + 单次 QPainter 自绘，屏幕与导出共用；导出后台执行、可取消、`.part-` 临时文件原子替换。
 
+## 从旧版迁移
+- 首次启动 v3.4+ 自动检测旧 `config.ini`：备份为 `config.ini.v2.bak`，写入 `legacy-v2.qpreset` 预设，并弹出迁移提示；旧轨迹数据文件不自动迁移，使用新分析引擎重跑。
+- 旧设置中的显示/分析参数会映射到新参数模型（梯度检测模式保留为 `gradient`，轨迹回溯保留 `all`）；建议迁移后先用预览核对再分析。
+- 旧版 `src/` 界面已退役删除；旧导出格式（AVI/FLV/OGV 等）改为 MP4/MOV/AVI/WebM；数据导出列名随校准单位动态变化。
 
-## v3.4 新界面壳、项目工作流、撤销、结果与导出向导
+## 快捷键
+打开视频 `Ctrl+O`、打开项目 `Ctrl+Shift+O`、保存 `Ctrl+S`、另存为 `Ctrl+Shift+S`、导出向导 `Ctrl+E`、撤销 `Ctrl+Z`、重做 `Ctrl+Y`（macOS `Cmd+Shift+Z`）、删除观测 `Delete`、删除轨迹 `Ctrl+Delete`、全选可见粒子 `Ctrl+A`、取消选择 `Ctrl+Shift+A`、选择/添加/ROI/测距工具 `V`/`A`/`R`/`M`、适配窗口 `F`、100% `Ctrl+1`、放大/缩小 `Ctrl+=`/`Ctrl+-`、开始分析 `F5`、播放/暂停 `Space`、步进 `←`/`→`（有选中粒子时微调）、首/末帧 `Home`/`End`。
 
-- **全新界面与启动入口**：`app.py` 仅保留薄入口，实际启动位于 `qtracker.app:main`；旧的 `src/` 应用代码（旧设置、结果窗口、`VideoScene`/`DataView` 等）已全部退役并删除。启动后先进入欢迎页（打开视频/项目、最近文件、恢复文件提示），支持命令行 `qtracker <视频或项目>`、`--version`、`--log-level` 以及拖放打开。
-- **配置与首次迁移**：配置文件改为 `settings.json`（位于 `QStandardPaths` 配置目录），首次启动若检测到旧 `config.ini` 会自动迁移为 `legacy-v2.qpreset` 预设（保留旧分析/显示设置、自动分析开启、备份 `config.ini.v2.bak` 并列出迁移警告）。内置预设包含 `default`（新用户默认，30 帧轨迹窗口）、`brightfield-microbeads`、`legacy-gradient`；支持分析面板内保存/删除/导入/导出 `.qpreset`。
-- **项目与撤销**：新增 `.qtrk` 项目保存/另存/自动保存/崩溃恢复；保存轨迹、参数、显示、校准、分析/导出 ROI、帧范围、当前帧与选中集合。基于 `QUndoStack` 的撤销/重做覆盖添加/移动/删除观测与轨迹、合并、拆分、重命名、补齐缺口与重新分析（`ReplaceTracksCommand`）；参数/显示/校准/ROI 修改会标记文档未保存但不进入撤销栈。源视频缺失或不匹配时可重新定位（校验大小/指纹/尺寸）或只读打开项目（可查看轨迹与导出数据，禁用分析/编辑/视频导出）。
-- **主界面布局**：左侧粒子列表（筛选、多选、颜色小块、观测数、手工标记、平均速度，联动画布与结果范围）；中间自绘画布 + 工具选项条（选择/添加编号输入/双类型 ROI/测距）+ 时间线（播放/倍速/循环/帧跳转/分析区间显示）；右侧分析/显示/校准参数面板；底部可停靠结果面板（明细表、汇总卡片/表、速度曲线图）；任务中心停靠面板与状态栏任务摘要/取消按钮。提供浅色/深色/跟随系统主题与偏好设置（语言、主题、缓存预算、自动分析、自动预览、自动保存间隔、日志级别、默认预设）。
-- **参数预览与分析**：修改参数或切换帧后 150 ms 防抖自动预览（半透明绿色掩膜 + 青色检测十字），过期结果丢弃、预览失败在面板内提示；分析任务后台执行、可取消，失败/完成通过 Toast/错误对话框/任务中心反馈，可用 Ctrl+Z 撤销重新分析。
-- **校准与结果**：新增校准面板（比例尺 px/µm、帧率覆盖、测距校准），未校准时结果显示/导出 px 单位；结果面板支持范围（全部/当前筛选/选中）、明细虚拟化模型（百万观测级仅按数组索引读取）、汇总排序与速度曲线；数据导出支持 CSV（UTF-8-SIG，动态单位列名与空值处理）、JSON（schema_version=1，可选汇总）与 XLSX（需可选依赖 `openpyxl`，未安装时界面禁用并给出清晰错误）。
-- **导出向导**：Ctrl+E 统一入口，支持标注视频（MP4/MOV/AVI/WebM，编码器探测、帧范围/当前范围/自定义、导出裁切、缩放 5%–400%、叠加层逐项开关、质量高/中/低）与数据导出（全部/筛选/选中、CSV/JSON/XLSX、包含汇总、扩展名自动纠正），确认页汇总信息、覆盖确认与默认值记忆；导出后台执行、可取消、支持原子落盘与完成/失败通知。
-- **快捷键与焦点规则**：打开 Ctrl+O、打开项目 Ctrl+Shift+O、保存 Ctrl+S/另存 Ctrl+Shift+S、导出 Ctrl+E、撤销/重做、删除 Delete（Ctrl+Delete 删除整条轨迹）、全选 Ctrl+A/取消选择 Ctrl+Shift+A、工具 V/A/R/M、适配 F、100% Ctrl+1、放大/缩小 Ctrl+=/-、开始分析 F5、播放/暂停 Space、上一帧/下一帧 ←/→（有选中粒子且画布聚焦时方向键微调粒子）、Home/End；在筛选框、数值输入框等文本输入控件中按键不会触发全局单键快捷键。
-- **性能基准**：`tools/bench/bench_v34.py` 与 `docs/benchmarks/v3.4.md`：百万观测大项目保存 0.5 s 级、打开 ≤2 s（实测约 0.6 s）；参数预览（含 150 ms 防抖）约 0.16 s；自动保存快照提交约 45 ms，后台写盘期间主线程事件循环最大间隔约 20 ms。
-- **已知限制**：旧 v2 配置仅迁移分析与显示设置（不迁移旧窗口布局/筛选）；图表为基础速度曲线；高级批量编辑/重放修正、完整国际化与安装包/签名在 v3.5 完成；旧 v3.1–v3.3 过渡模块（如 `qtracker/ui/track_controller.py`）保留用于兼容测试，新的正式工作流统一走 `DocumentController`。
+## 文件格式
+- `.qtrk` 项目（`project.json` schema_version=1 + `tracks.npz` CSR-v1 + `thumbnail.png`）。
+- `.qpreset` 预设（内置：`default`、`brightfield-microbeads`、`legacy-gradient`；用户预设目录）。
+- `settings.json`（schema_version=1，损坏自动备份重建）。
+- 导出：CSV（UTF-8-SIG、动态单位列、NaN 空值）、JSON（schema_version=1，含 units/calibration/可选 summary）、XLSX（需 `openpyxl`）。
+- 视频导出：MP4(H.264)、MOV、AVI(MPEG-4/MJPEG)、WebM(VP9)，`yuv420p`，偶数尺寸。
+- 详细字段定义见 [docs/formats.md](docs/formats.md)。
+
+## 配置文件与日志位置
+- Windows：配置 `%APPDATA%\QTracker\QTracker\settings.json`，日志 `%LOCALAPPDATA%\QTracker\QTracker\logs\qtracker.log`。
+- macOS：配置 `~/Library/Preferences/QTracker/QTracker/`（Qt 标准配置路径），日志 `~/Library/Logs/QTracker/qtracker.log`。
+- 应用内“帮助”菜单可打开用户指南、日志目录、第三方许可和“关于”对话框（含版本/构建 SHA/Qt/FFmpeg 信息）。
+
+## 命令行（无 GUI）
+CLI 不导入 Qt，可用于批处理/服务器：
+```bash
+# 分析视频并写出项目（可同时导出数据）
+uv run python -m qtracker.cli analyze input.mp4 --project out.qtrk --preset default
+uv run python -m qtracker.cli analyze input.mp4 --frames 1:90 --out results.csv
+# 对已有项目导出数据
+uv run python -m qtracker.cli export-data out.qtrk --format json --output out.json
+# 查看帮助/版本
+uv run python -m qtracker.cli --help
+uv run python -m qtracker.cli --version
+```
+CLI 退出码：0 成功，2 参数错误，3 视频打开/解码错误，4 分析/导出任务错误，130 取消（Ctrl+C）。详见 `uv run python -m qtracker.cli <cmd> --help`。
+
+## 构建与发布（开发者）
+```bash
+# 1. 翻译提取/编译（需要 pyside6-lupdate / pyside6-lrelease）
+uv run python scripts/update_translations.py
+# 2. 生成示例视频
+uv run python scripts/make_sample.py
+# 3. 检查构建命令（不实际打包）
+uv run python scripts/build.py --dry-run
+# 4. 实际构建（需安装 requirements-build.txt 中的 Nuitka 等）
+uv pip install -r requirements-build.txt
+uv run python scripts/build.py
+# Windows 安装包（Inno Setup 6）
+powershell -ExecutionPolicy Bypass -File scripts/build_windows.ps1
+# macOS .app/.dmg + 签名公证
+bash scripts/build_macos.sh
+# 校验构建产物
+uv run python scripts/verify_bundle.py dist/windows/QTracker-3.5.0 --exe QTracker.exe
+```
+GitHub Actions：`.github/workflows/ci.yml` 在 Windows/macOS 跑 lint、翻译编译、测试与启动冒烟；`.github/workflows/release.yml` 在 `v*` tag 构建 Windows 安装包和 macOS dmg（有 secrets 时签名/公证），生成 `SHA256SUMS.txt` 并发布 Release。详见 [docs/dev/release.md](docs/dev/release.md)。
+
+## 开发与测试
+```bash
+uv sync --extra xlsx
+uv run ruff check .
+QT_QPA_PLATFORM=offscreen uv run pytest -q
+uv run python app.py --smoke-test
+uv run python tools/bench/bench_v35.py
+```
+架构说明见 [docs/dev/architecture.md](docs/dev/architecture.md)；翻译术语见 [docs/dev/glossary.md](docs/dev/glossary.md)；完整用户文档见 [docs/user-guide.md](docs/user-guide.md)；v3 迭代设计与重构方案见 `docs/v3/` 和 `docs/重构方案.md`。
+
+## 故障排查
+- **无法打开/播放视频**：确认 FFmpeg 支持该编码，查看日志中的解码错误。
+- **导出失败提示编码器缺失**：使用包含目标编码器的 PyAV/FFmpeg 构建，或改用其他视频格式/编码器（错误码 `export_encoder_missing`）。
+- **XLSX 导出不可用**：安装 `openpyxl`（`uv sync --extra xlsx`），或导出 CSV/JSON；官方安装包已包含。
+- **旧配置未迁移**：确认 `config.ini` 位于旧版配置目录，或使用“导入旧版配置”；迁移会生成 `config.ini.v2.bak` 与 `legacy-v2.qpreset`。
+- **界面语言**：偏好设置切换后重启；英文翻译位于 `translations/qtracker_en.qm`。
+- **长视频卡顿**：轨迹回溯选择“最近 30 帧”而非“全部”；分析/导出在后台执行，可随时取消。
+
+## 已知限制
+- 1080p/1000 帧/100 粒子分析吞吐约 31 fps，低于 60 fps 规划目标（相对 v3.0 同口径加速约 6.5×，达标项为 ≥5× 与内存 ≤1.5 GB）。
+- 视频导出按恒定输出 FPS（VFR 输入按时间轴取样）；`all` 长历史轨迹绘制成本高于默认 30 帧窗口。
+- XLSX 依赖可选 `openpyxl`；PyInstaller 为备选方案，主发布使用 Nuitka；macOS x86_64 构建视依赖 wheel 可得性另行提供。
+- 签名/公证需要相应平台证书与 Apple Developer 凭据；缺少凭据时产出未签名测试包并给出警告。
+
+## 许可证与第三方声明
+QTracker 以 MIT License 发布，见 [LICENSE](LICENSE)。PySide6/Qt（LGPLv3）、OpenCV（Apache-2.0）、NumPy/SciPy/PyAV（BSD-3-Clause）、FFmpeg（按 PyAV wheel 配置）、Pydantic（MIT）、openpyxl（MIT，可选）等第三方组件及其许可说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+---
+
+### English quick start
+QTracker analyzes particle trajectories in microscopy videos. Install with `uv sync --extra xlsx`, launch with `uv run python app.py`, open a video or the bundled sample, tune parameters with live preview, run analysis (F5), edit/undo tracks, calibrate, inspect results and export annotated video or CSV/JSON/XLSX data. Projects (`.qtrk`) are saved atomically and autosaved for crash recovery. Headless batch usage: `python -m qtracker.cli analyze input.mp4 --project out.qtrk`. Build bundles with `scripts/build.py` (Nuitka) and platform scripts under `packaging/`. See `docs/user-guide.md` for details.

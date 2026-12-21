@@ -1,0 +1,106 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: qtracker-windows
+          - os: macos-14
+            artifact: qtracker-macos-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --extra xlsx
+      - run: uv pip install -r requirements-build.txt
+      - run: uv run python scripts/update_translations.py --compile-only
+      - run: uv run ruff check .
+      - run: uv run pytest -q
+        env:
+          QT_QPA_PLATFORM: offscreen
+      - name: Build bundle (Windows)
+        if: runner.os == 'Windows'
+        run: uv run python scripts/build.py --output-dir dist/windows --channel release
+      - name: Build bundle (macOS)
+        if: runner.os == 'macOS'
+        run: uv run python scripts/build.py --output-dir dist/macos --channel release
+      - name: Verify bundle (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          uv run python scripts/verify_bundle.py "dist/windows/QTracker-3.5.0" --exe "QTracker.exe"
+        shell: pwsh
+      - name: Verify bundle (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          packaging/macos/verify_macos.sh dist/macos/QTracker.app
+        shell: bash
+      - name: macOS sign and notarize (if secrets configured)
+        if: runner.os == 'macOS' && secrets.MACOS_CERTIFICATE_P12_BASE64 != ''
+        env:
+          MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          MACOS_NOTARY_APPLE_ID: ${{ secrets.MACOS_NOTARY_APPLE_ID }}
+          MACOS_NOTARY_TEAM_ID: ${{ secrets.MACOS_NOTARY_TEAM_ID }}
+          MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
+        run: |
+          echo "$MACOS_CERTIFICATE_P12_BASE64" | base64 --decode > /tmp/cert.p12
+          security create-keychain -p "$MACOS_KEYCHAIN_PASSWORD" build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p "$MACOS_KEYCHAIN_PASSWORD" build.keychain
+          security import /tmp/cert.p12 -k build.keychain -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$MACOS_KEYCHAIN_PASSWORD" build.keychain
+          packaging/macos/sign_notarize.sh dist/macos/QTracker.app
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=3.5.0" "packaging/windows/QTracker.iss"
+        shell: pwsh
+      - name: Build macOS dmg (unsigned fallback)
+        if: runner.os == 'macOS' && secrets.MACOS_CERTIFICATE_P12_BASE64 == ''
+        run: |
+          SKIP_DMG=0 bash -c 'STAGING=$(mktemp -d); cp -R dist/macos/QTracker.app "$STAGING/"; ln -s /Applications "$STAGING/Applications"; hdiutil create -volname "QTracker 3.5.0" -srcfolder "$STAGING" -ov -format UDZO dist/macos/QTracker-3.5.0-arm64.dmg'
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            dist/windows/QTracker-Setup-*.exe
+            dist/macos/*.dmg
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Generate checksums
+        run: |
+          mkdir -p release-assets
+          find artifacts -type f \( -name '*.exe' -o -name '*.dmg' \) -print0 | xargs -0 -I{} cp {} release-assets/
+          cd release-assets && sha256sum * > SHA256SUMS.txt
+      - name: Extract changelog section
+        run: |
+          awk '/^## v3.5/,/^## v3.4/' CHANGELOG.md | head -n -1 > RELEASE_NOTES.md
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          body_path: RELEASE_NOTES.md
+          generate_release_notes: false

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>org.qtracker.qtracker</string>
+  <key>CFBundleName</key><string>QTracker</string>
+  <key>CFBundleDisplayName</key><string>QTracker</string>
+  <key>CFBundleExecutable</key><string>QTracker</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>3.5.0</string>
+  <key>CFBundleVersion</key><string>3.5.0</string>
+  <key>LSMinimumSystemVersion</key><string>13.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSPrincipalClass</key><string>NSApplication</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.graphics-design</string>
+  <key>NSHumanReadableCopyright</key><string>QTracker contributors</string>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>QTracker Project</string>
+      <key>CFBundleTypeExtensions</key><array><string>qtrk</string></array>
+      <key>CFBundleTypeRole</key><string>Editor</string>
+      <key>LSHandlerRank</key><string>Owner</string>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Movie</string>
+      <key>CFBundleTypeExtensions</key><array><string>mp4</string><string>mov</string><string>avi</string><string>mkv</string><string>webm</string></array>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+    </dict>
+  </array>
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>org.qtracker.project</string>
+      <key>UTTypeDescription</key><string>QTracker Project</string>
+      <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key><array><string>qtrk</string></array>
+        <key>public.mime-type</key><string>application/x-qtracker-project</string>
+      </dict>
+    </dict>
+  </array>
+</dict>
+</plist>

@@ -1,5 +1,18 @@
 # Changelog
 
+## v3.5 (feature-v3)
+
+- 版本与构建信息：`qtracker/__init__.py`/`pyproject.toml` 升级至 `3.5.0`；新增 `qtracker/build_info.py` 与生成的 `qtracker/_build_info.py`，`--version` 输出 `QTracker 3.5.0 (build <sha>, Qt ..., PySide6 ...)`；新增 `--smoke-test`（offscreen 输出 `SMOKE_OK`，退出码 0）。
+- 国际化：新增 `qtracker/i18n.py`（语言解析/翻译器安装卸载/Qt 与应用翻译加载）、`translations/qtracker_en.ts` 与编译后的 `.qm`；新增 `scripts/update_translations.py` 调用 `pyside6-lupdate`/`lrelease`，含 370 条源文案英文翻译；错误消息按稳定错误码本地化。
+- 错误体系：core 异常增加稳定 `code`、`context` 与 `to_dict()`（取消/编码器缺失/xlsx 不可用等）；UI 错误映射改为按错误码查询并支持英文。
+- CLI：新增不依赖 Qt 的 `qtracker/cli.py`（`analyze`、`export-data`）与 `qtracker/__main__.py`；支持帧范围/预设/输出项目与 CSV/JSON 导出，退出码 0 成功/2 参数/3 视频解码/4 任务/130 取消；导入 CLI 不加载 PySide6。
+- 应用与帮助：应用路径增加 `samples_dir()`/`translations_dir()`/`user_guide_path()`/`third_party_notices_path()`；新增内置示例视频 `qtracker/resources/samples/sample.mp4`（640×360/30fps/90 帧，约 21 KB）；日志支持 faulthandler；帮助菜单增加用户指南、打开日志目录、第三方许可，重写“关于”对话框展示版本/SHA/Qt/PySide6/Python/PyAV/构建时间。
+- 主题与平台：新增 `SystemThemeWatcher` 跟随系统主题变化；示例视频生成脚本 `scripts/make_sample.py`/`tools/make_sample.py`。
+- 打包与发布：新增 Nuitka 构建脚本 `scripts/build.py`（测试/翻译/资源收集/Qt 模块精简/`_build_info` 生成/dry-run）、`requirements-build.txt`、`scripts/verify_bundle.py`（检查预设、翻译、示例、图标、Qt 平台插件、FFmpeg 库、许可及可执行文件冒烟）、`packaging/windows/QTracker.iss`（per-user/全用户可选、.qtrk 关联、视频“打开方式”、卸载保留用户数据）、`packaging/macos/{Info.plist.template,entitlements.plist,sign_notarize.sh,verify_macos.sh}`、`scripts/build_windows.ps1`、`scripts/build_macos.sh`、`scripts/verify_windows.ps1`；更新 `.github/workflows/ci.yml`（Windows+macOS 矩阵）并新增 `release.yml`（tag 构建、可选签名公证、校验和、Release Notes）。
+- 文档与资源：重写 `README.md`（中文为主+英文简述、截图、安装/快速上手/概念/迁移/快捷键/格式/配置/CLI/构建/测试/排查/许可/已知限制）；新增 `docs/user-guide.md`、`docs/formats.md`、`docs/dev/{architecture,release,glossary}.md`、`LICENSE`（MIT）、`THIRD_PARTY_NOTICES.md` 与 `docs/images/{main,results,settings}.png`；v3.5 UI/示例/指引文本全部经过翻译提取（370 条，英文覆盖 100%）。
+- 最终验收：新增 `tools/bench/soak_v35.py`（反复打开/预览/分析/导出/关闭的浸泡与线程/RSS 检查）与 `tools/bench/bench_v35.py`，汇总 v3.0 基线与 v3.2–v3.4 指标生成 `docs/benchmarks/v3.5.{md,json}`：3 轮浸泡 RSS 119.6→120.2 MB（+0.5%），线程稳定；百万观测打开 0.48 s、画布重绘 13.82 ms、导出 302.57 fps、预览 0.162 s，均满足目标；1080p 分析吞吐 31.62 fps 仍未达 60 fps 绝对目标（同口径加速 6.52×）。
+- 测试：新增/更新 app 冒烟、i18n/CLI/构建/帮助/示例视频等覆盖；所有测试在 offscreen 下通过，ruff clean。
+
 ## v3.4 (feature-v3)
 
 - 新增 `qtracker.app` 与新版 `MainWindow`：欢迎页、编辑器壳（左粒子列表/中自绘画布+时间线/右分析·显示·校准面板）、结果停靠面板、任务中心、状态栏任务摘要、Toast 通知、浅/深/系统主题、偏好设置、拖放与命令行打开；删除整个旧 `src/` 应用代码与旧导出/结果窗口。

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import faulthandler
 import logging
 import sys
 import threading
@@ -108,3 +109,26 @@ def install_exception_hooks(show_dialog: bool = True) -> None:
     sys.excepthook = excepthook
     threading.excepthook = thread_excepthook
     qInstallMessageHandler(qt_message_handler)
+
+
+_faulthandler_file = None
+
+
+def enable_faulthandler(log_path: str | Path | None = None) -> bool:
+    """Enable faulthandler crash traceback into the log file (best effort)."""
+    global _faulthandler_file
+    if not sys.platform.startswith(("win", "darwin")) and sys.platform != "linux":
+        return False
+    try:
+        if log_path is not None:
+            path = Path(log_path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            handle = open(path, "a", encoding="utf-8")
+            faulthandler.enable(file=handle, all_threads=True)
+            _faulthandler_file = handle
+        else:
+            faulthandler.enable(all_threads=True)
+        return True
+    except Exception:
+        _logger.debug("无法启用 faulthandler", exc_info=True)
+        return False

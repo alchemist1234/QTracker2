@@ -1,0 +1,1 @@
+OpenCV license text distributed in OpenCV-3rd-party.txt (Apache License 2.0); see https://opencv.org/license/

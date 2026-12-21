@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Minimal hardened-runtime entitlements; add disable-library-validation only if
+         signed PySide6/PyAV libraries fail to load and document the reason. -->
+</dict>
+</plist>

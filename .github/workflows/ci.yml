@@ -16,8 +16,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
-      - run: uv sync
+      - run: uv sync --extra xlsx
       - run: uv run ruff check .
+      - run: uv run python scripts/update_translations.py --compile-only
       - run: uv run pytest -q
         env:
           QT_QPA_PLATFORM: offscreen
+      - run: uv run python app.py --smoke-test
+        env:
+          QT_QPA_PLATFORM: offscreen
+      - run: uv run python app.py --version

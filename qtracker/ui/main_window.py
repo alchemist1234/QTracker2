@@ -9,8 +9,8 @@ from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, Qt, QTimer
-from PySide6.QtGui import QAction, QColor, QIcon, QImage, QKeySequence, QPixmap
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QUrl, Qt, QTimer
+from PySide6.QtGui import QAction, QColor, QDesktopServices, QIcon, QImage, QKeySequence, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QAbstractSpinBox,
@@ -242,9 +242,10 @@ class MainWindow(QMainWindow):
         if shortcut_context is not None:
             action.setShortcutContext(shortcut_context)
         action.setCheckable(bool(checkable))
-        if tooltip:
-            action.setToolTip(tooltip)
-            action.setStatusTip(tooltip)
+        tip = tooltip or text
+        action.setToolTip(tip)
+        action.setStatusTip(tip)
+        action.setWhatsThis(tip)
         if icon:
             action.setIcon(QIcon(icon))
         if slot is not None:
@@ -289,6 +290,9 @@ class MainWindow(QMainWindow):
         self.action_preferences.setMenuRole(QAction.MenuRole.PreferencesRole)
         self.action_about = self._action(self.tr("关于 QTracker"), self.open_about)
         self.action_about.setMenuRole(QAction.MenuRole.AboutRole)
+        self.action_user_guide = self._action(self.tr("用户指南"), self.open_user_guide)
+        self.action_third_party = self._action(self.tr("第三方许可"), self.open_third_party)
+        self.action_open_logs = self._action(self.tr("打开日志目录"), self.open_logs)
         self.action_play = self._action(self.tr("播放/暂停"), self._toggle_playback, "Space")
         self.action_play.setShortcutContext(widget_ctx)
         self.action_play.setVisible(False)
@@ -333,8 +337,14 @@ class MainWindow(QMainWindow):
         for act in (self.action_results, self.action_export):
             self.menu_results.addAction(act)
         self.menu_help = bar.addMenu(self.tr("帮助"))
-        for act in (self.action_about,):
-            self.menu_help.addAction(act)
+        for act in (
+            self.action_user_guide,
+            self.action_open_logs,
+            self.action_third_party,
+            None,
+            self.action_about,
+        ):
+            self.menu_help.addAction(act) if act is not None else self.menu_help.addSeparator()
 
     def _build_toolbar(self) -> None:
         self.toolbar = QToolBar(self.tr("工具栏"), self)
@@ -1491,6 +1501,28 @@ class MainWindow(QMainWindow):
     def open_about(self) -> None:
         dialog = AboutDialog(self)
         dialog.exec()
+
+    def open_user_guide(self) -> None:
+        path = app_paths.user_guide_path()
+        if path is None:
+            QMessageBox.information(self, self.tr("用户指南"), self.tr("未找到用户指南文件"))
+            return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def open_third_party(self) -> None:
+        path = app_paths.third_party_notices_path()
+        if path is None:
+            QMessageBox.information(self, self.tr("第三方许可"), self.tr("未找到第三方许可文件"))
+            return
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
+    def open_logs(self) -> None:
+        directory = app_paths.logs_dir()
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(directory)))
 
     # ----- drag/drop & close --------------------------------------------
     def dragEnterEvent(self, event) -> None:  # noqa: N802

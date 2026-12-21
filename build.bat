@@ -1,1 +1,2 @@
-pyside6-deploy.exe -c .\pysidedeploy.spec -f
+@echo off
+uv run python scripts\build.py %*

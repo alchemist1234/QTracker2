@@ -57,10 +57,46 @@ def bundled_presets_dir() -> Path:
     return Path(__file__).resolve().parent / "resources" / "presets"
 
 
+def samples_dir() -> Path:
+    return Path(__file__).resolve().parent / "resources" / "samples"
+
+
 def bundled_sample_video() -> Path | None:
-    resources = Path(__file__).resolve().parent / "resources"
-    for name in ("sample.mp4", "sample.avi", "sample.webm", "example.mp4"):
-        candidate = resources / name
+    root = Path(__file__).resolve().parent / "resources"
+    candidates = [
+        root / "samples" / "sample.mp4",
+        root / "sample.mp4",
+        root / "sample.avi",
+        root / "sample.webm",
+        root / "example.mp4",
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def translations_dir() -> Path:
+    return Path(__file__).resolve().parent / "resources" / "translations"
+
+
+def user_guide_path() -> Path | None:
+    pkg = Path(__file__).resolve().parent
+    for candidate in (
+        pkg / "resources" / "docs" / "user-guide.md",
+        pkg.parent / "docs" / "user-guide.md",
+    ):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def third_party_notices_path() -> Path | None:
+    pkg = Path(__file__).resolve().parent
+    for candidate in (
+        pkg / "resources" / "THIRD_PARTY_NOTICES.md",
+        pkg.parent / "THIRD_PARTY_NOTICES.md",
+    ):
         if candidate.is_file():
             return candidate
     return None

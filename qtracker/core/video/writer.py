@@ -74,13 +74,19 @@ def resolve_video_codec(
     container_format = config["format"]
     if requested_codec and requested_codec != "auto":
         if not encoder_available(requested_codec):
-            raise ExportError(f"缺少可用编码器: {requested_codec}")
+            raise ExportError(
+                f"缺少可用编码器: {requested_codec}",
+                code="export_encoder_missing",
+                context={"codec": requested_codec},
+            )
         return ext, requested_codec, container_format, pixel_format_for_codec(requested_codec, config["pix_fmt"])
     for candidate in config["fallbacks"]:
         if encoder_available(candidate):
             return ext, candidate, container_format, pixel_format_for_codec(candidate, config["pix_fmt"])
     raise ExportError(
-        f"缺少可用编码器（{ext}），已尝试: {', '.join(config['fallbacks'])}"
+        f"缺少可用编码器（{ext}），已尝试: {', '.join(config['fallbacks'])}",
+        code="export_encoder_missing",
+        context={"extension": ext, "candidates": list(config["fallbacks"])},
     )
 
 

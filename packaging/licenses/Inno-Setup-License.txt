@@ -1,0 +1,5 @@
+Inno Setup License (summary — see https://jrsoftware.org/files/is/license.txt)
+Inno Setup is used at build time to produce the Windows installer and is not
+redistributed as part of the installed application. Its license permits free
+use, including commercial use, subject to the conditions in the upstream
+license text.

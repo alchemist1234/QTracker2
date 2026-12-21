@@ -16,7 +16,8 @@ def test_app_version_cli():
         timeout=30,
     )
     assert result.returncode == 0
-    assert "QTracker 3.4.0" in result.stdout
+    assert "QTracker 3.5.0" in result.stdout
+    assert "Qt " in result.stdout and "PySide6 " in result.stdout
 
 
 def test_new_app_startup_welcome_and_open_video_smoke(tmp_path):

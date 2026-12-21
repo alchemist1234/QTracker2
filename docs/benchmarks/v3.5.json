@@ -1,0 +1,402 @@
+{
+  "created_at": "2026-12-21 20:03:04",
+  "version": "3.5.0",
+  "build": {
+    "version": "3.5.0",
+    "build_sha": "unknown",
+    "build_time": "unknown",
+    "build_channel": "dev",
+    "qt_version": "6.9.3",
+    "pyside6_version": "6.9.3",
+    "python_version": "3.12.14",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "av_version": "13.1.0",
+    "ffmpeg_versions": {
+      "libavutil": [
+        59,
+        8,
+        100
+      ],
+      "libavcodec": [
+        61,
+        3,
+        100
+      ],
+      "libavformat": [
+        61,
+        1,
+        100
+      ],
+      "libavdevice": [
+        61,
+        1,
+        100
+      ],
+      "libavfilter": [
+        10,
+        1,
+        100
+      ],
+      "libswscale": [
+        8,
+        1,
+        100
+      ],
+      "libswresample": [
+        5,
+        1,
+        100
+      ]
+    }
+  },
+  "environment": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "processor": "Intel64 Family 6 Model 140 Stepping 1, GenuineIntel",
+    "cpu_count": 8,
+    "memory_total_gb": 31.7,
+    "python": "3.12.14",
+    "sample_video": "D:\\workspaces\\personal\\QTracker2\\qtracker\\resources\\samples\\sample.mp4",
+    "sample_video_bytes": 21022
+  },
+  "sources": {
+    "v3.0_baseline": "docs/benchmarks/v3.0-baseline.json",
+    "v3.2": "docs/benchmarks/v3.2.json",
+    "memory_scaling_note": "1000/2000 帧",
+    "v3.3": "docs/benchmarks/v3.3.json",
+    "v3.4": "docs/benchmarks/v3.4.json"
+  },
+  "metrics": {
+    "analysis": {
+      "provider": {
+        "open_source_s": 0.0126,
+        "first_frame_request_s": 0.0283,
+        "first_frame_total_s": 0.0413,
+        "frame_switch_cold_ms_median": 26.7,
+        "frame_switch_warm_ms_median": 0.04,
+        "sample_frames": 5,
+        "frame_shape": [
+          1080,
+          1920,
+          3
+        ],
+        "frame_failed_count": 0,
+        "signals_received": 9,
+        "cache_stats": {
+          "hits": 3,
+          "misses": 6,
+          "entries": 6,
+          "bytes": 37324800,
+          "evictions": 0
+        },
+        "rss_before_mb": 111.8,
+        "rss_after_mb": 218.1
+      },
+      "analysis": {
+        "analyze_total_s": 31.621,
+        "analyze_fps": 31.62,
+        "analyzed_frames": 1000,
+        "track_count": 100,
+        "observation_count": 100000,
+        "expected_particles": 100,
+        "rss_before_mb": 114.4,
+        "peak_rss_mb": 672.3,
+        "workers": null,
+        "params": {
+          "mode": "threshold",
+          "threshold": 128,
+          "min_area": 10,
+          "max_area": 500,
+          "subpixel": true
+        }
+      }
+    },
+    "render_export": {
+      "display_list_build": {
+        "single_color": {
+          "median_ms": 1.232,
+          "p95_ms": 3.198,
+          "min_ms": 1.006,
+          "primitives": 301
+        },
+        "speed_gradient": {
+          "median_ms": 8.301,
+          "p95_ms": 15.421,
+          "min_ms": 5.986,
+          "primitives": 301
+        }
+      },
+      "canvas_paint": {
+        "trails_30_default_tracks30": {
+          "median_ms": 13.82,
+          "p95_ms": 20.43,
+          "min_ms": 7.58,
+          "max_ms": 27.39,
+          "primitives": 601,
+          "tracks": 200,
+          "history_frames": 30,
+          "width": 1280,
+          "height": 720
+        },
+        "trails_30_default_tracks120": {
+          "median_ms": 8.9,
+          "p95_ms": 14.06,
+          "min_ms": 7.04,
+          "max_ms": 18.93,
+          "primitives": 601,
+          "tracks": 200,
+          "history_frames": 120,
+          "width": 1280,
+          "height": 720
+        },
+        "trails_all_tracks120": {
+          "median_ms": 20.98,
+          "p95_ms": 29.67,
+          "min_ms": 19.15,
+          "max_ms": 31.6,
+          "primitives": 601,
+          "tracks": 200,
+          "history_frames": 120,
+          "width": 1280,
+          "height": 720
+        },
+        "trails_30_speed_gradient": {
+          "median_ms": 11.36,
+          "p95_ms": 15.82,
+          "min_ms": 7.5,
+          "max_ms": 16.57,
+          "primitives": 601,
+          "tracks": 200,
+          "history_frames": 30,
+          "width": 1280,
+          "height": 720
+        }
+      },
+      "provider_apply": {
+        "meta": {
+          "width": 1920,
+          "height": 1080,
+          "frames": 30,
+          "fps": 30.0,
+          "codec": "h264"
+        },
+        "first_frame_request_s": 0.0203,
+        "open_source_s": 0.0074,
+        "cache_hit_signal_ms_median": 0.005,
+        "cold_switch_ms_median": 5.76,
+        "canvas_image_apply_ms_median": 3.55,
+        "canvas_apply_samples": 20
+      },
+      "playback": {
+        "1x": {
+          "speed": 1.0,
+          "duration_s": 0.997,
+          "emitted_frames": 29,
+          "measured_fps": 29.08,
+          "expected_fps": 30.0,
+          "dropped_frames_due_to_skipped_targets": 0,
+          "prefetch_clears": 1
+        },
+        "2x": {
+          "speed": 2.0,
+          "duration_s": 0.994,
+          "emitted_frames": 59,
+          "measured_fps": 59.33,
+          "expected_fps": 60.0,
+          "dropped_frames_due_to_skipped_targets": 0,
+          "prefetch_clears": 1
+        },
+        "0.5x": {
+          "speed": 0.5,
+          "duration_s": 1.005,
+          "emitted_frames": 15,
+          "measured_fps": 14.92,
+          "expected_fps": 15.0,
+          "dropped_frames_due_to_skipped_targets": 0,
+          "prefetch_clears": 1
+        },
+        "lag_drop_simulation": {
+          "tick_hz": 20,
+          "speed": 2.0,
+          "emitted_frames": 20,
+          "skipped_intermediate_frames": 38,
+          "note": "simulates main-thread/decoder lag receiving only latest target (drop, no queue)"
+        }
+      },
+      "export": {
+        "frames_written": 300,
+        "export_s": 0.992,
+        "throughput_fps": 302.57,
+        "result_elapsed_s": 0.98,
+        "state": "succeeded",
+        "event_loop_ticks": 192,
+        "event_loop_max_gap_ms": 28.91,
+        "event_loop_median_gap_ms": 5.02,
+        "timed_out": false,
+        "file_size_bytes": 60298
+      },
+      "export_cancel": {
+        "state": "cancelled",
+        "cancelled": true,
+        "cancel_latency_s": 0.015,
+        "cancel_latency_ok_le_0_5s": true,
+        "residue_part_file": false,
+        "final_file_exists": false,
+        "final_file_must_not_exist": true
+      },
+      "codec_probe": {
+        ".mp4": [
+          ".mp4",
+          "libx264",
+          "mp4",
+          "yuv420p"
+        ],
+        ".mov": [
+          ".mov",
+          "libx264",
+          "mov",
+          "yuv420p"
+        ],
+        ".avi": [
+          ".avi",
+          "mpeg4",
+          "avi",
+          "yuv420p"
+        ],
+        ".webm": [
+          ".webm",
+          "libvpx-vp9",
+          "webm",
+          "yuv420p"
+        ]
+      }
+    },
+    "workflow": {
+      "large_project": {
+        "tracks": 200,
+        "frames": 5000,
+        "observations": 1000000,
+        "save_s": 0.572,
+        "load_s": 0.48,
+        "file_size_mb": 12.4,
+        "rss_before_mb": 223.6,
+        "rss_after_mb": 336.3,
+        "peak_rss_mb": 349.7,
+        "save_le_2s": true,
+        "load_le_2s": true
+      },
+      "results_models": {
+        "observations": 1000000,
+        "compute_metrics_s": 1.478,
+        "model_set_metrics_ms": 1.5,
+        "model_row_count": 1000000,
+        "scope_100_tracks_ms": 6.26,
+        "scope_switch_avg_ms": 3.44,
+        "cells_5000x13_ms": 537.95,
+        "summary_set_metrics_ms": 0.06,
+        "particle_sort_ms": 0.71,
+        "rss_before_mb": 228.6,
+        "rss_after_mb": 307.8
+      },
+      "preview_open": {
+        "video": "480x270x5 blobs",
+        "open_to_first_frame_s": 0.016,
+        "preview_request_to_result_s": 0.162,
+        "preview_debounce_s": 0.15,
+        "preview_detections": 3,
+        "preview_elapsed_ms": 5.11,
+        "preview_within_300ms": true
+      },
+      "autosave": {
+        "observations": 1000000,
+        "snapshot_submit_ms": 44.88,
+        "autosave_total_s": 0.599,
+        "event_loop_max_gap_ms": 19.82,
+        "event_loop_median_gap_ms": 5.83,
+        "autosave_file_exists": true,
+        "ui_responsive_max_gap_le_100ms": true
+      }
+    },
+    "soak": {
+      "cycles": 3,
+      "rss_mb_samples": [
+        120.4,
+        121.2,
+        120.7
+      ],
+      "threads_samples": [
+        3,
+        3,
+        3
+      ],
+      "stable_start_rss_mb": 121.2,
+      "last_rss_mb": 120.7,
+      "growth_pct": -0.41,
+      "no_significant_leak": true,
+      "cycles_detail": [
+        {
+          "cycle": 1,
+          "tracks": 7,
+          "rss_mb": 120.4,
+          "threads": 3
+        },
+        {
+          "cycle": 2,
+          "tracks": 7,
+          "rss_mb": 121.2,
+          "threads": 3
+        },
+        {
+          "cycle": 3,
+          "tracks": 7,
+          "rss_mb": 120.7,
+          "threads": 3
+        }
+      ]
+    }
+  },
+  "baseline_v30": {
+    "load": {
+      "first_frame_s": 0.086,
+      "load_full_s": 0.2876,
+      "load_full_fps": 69.54,
+      "frame_count_loaded": 20,
+      "frames_base64_total_mb": 0.18,
+      "frame_switch_decode_ms_median": 5.8,
+      "rss_before_mb": 56.2,
+      "rss_after_load_mb": 61.7,
+      "peak_rss_after_load_mb": 64.6
+    },
+    "analysis": {
+      "analyze_total_s": 0.807,
+      "analyze_fps": 24.8,
+      "analyze_frames": 20,
+      "average_particles_per_frame": 3.0,
+      "peak_rss_after_analyze_mb": 69.8,
+      "video_fps": 10.0
+    },
+    "export": {
+      "export_frames": 10,
+      "export_total_s": 0.331,
+      "export_fps": 30.2,
+      "export_file_size_bytes": 19082,
+      "export_finished": true,
+      "export_error": null
+    }
+  },
+  "memory_scaling": [
+    {
+      "analyzed_frames": 1000,
+      "analyze_total_s": 31.621,
+      "observation_count": 100000,
+      "analyze_fps": 31.62,
+      "peak_rss_mb": 672.3
+    },
+    {
+      "analyzed_frames": 2000,
+      "analyze_total_s": 63.702,
+      "observation_count": 200000,
+      "analyze_fps": 31.4,
+      "peak_rss_mb": 740.6
+    }
+  ]
+}

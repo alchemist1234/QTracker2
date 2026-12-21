@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QObject, Qt, Signal
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication
 
@@ -75,3 +75,45 @@ def apply_theme(app: QApplication, mode: str = "system") -> str:
 
 def canvas_background_color(mode: str = "system") -> QColor:
     return CANVAS_BACKGROUND
+
+
+class SystemThemeWatcher(QObject):
+    """Re-apply theme when the OS colour scheme changes (system mode)."""
+
+    sig_theme_changed = Signal(str)
+
+    def __init__(self, app: QApplication, mode: str = "system", parent: QObject | None = None):
+        super().__init__(parent)
+        self._app = app
+        self._mode = str(mode or "system")
+        self._connected = False
+        try:
+            hints = app.styleHints()
+            if hasattr(hints, "colorSchemeChanged"):
+                hints.colorSchemeChanged.connect(self._on_system_changed)
+                self._connected = True
+        except Exception:
+            pass
+
+    def _on_system_changed(self, *_args) -> None:
+        if self._mode != "system":
+            return
+        try:
+            resolved = apply_theme(self._app, "system")
+            self.sig_theme_changed.emit(resolved)
+        except Exception:
+            pass
+
+
+def install_system_theme_watcher(app: QApplication, mode: str) -> SystemThemeWatcher | None:
+    if app is None:
+        return None
+    old = getattr(app, "_theme_watcher", None)
+    if old is not None:
+        try:
+            old.deleteLater()
+        except Exception:
+            pass
+    watcher = SystemThemeWatcher(app, mode)
+    setattr(app, "_theme_watcher", watcher)
+    return watcher

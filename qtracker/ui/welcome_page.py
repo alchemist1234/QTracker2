@@ -41,6 +41,8 @@ class WelcomePage(QWidget):
         self.sample_button = QPushButton(self.tr("示例视频"), self)
         self.sample_button.setEnabled(app_paths.bundled_sample_video() is not None)
         self.sample_button.setToolTip(self.tr("打开内置示例视频（如未打包示例视频则不可用）"))
+        for _btn in (self.open_video_button, self.open_project_button, self.sample_button):
+            _btn.setAccessibleName(_btn.text())
         for button in (self.open_video_button, self.open_project_button, self.sample_button):
             buttons.addWidget(button)
         buttons.addStretch(1)
@@ -58,6 +60,8 @@ class WelcomePage(QWidget):
         self.recovery_buttons = QHBoxLayout()
         self.recover_button = QPushButton(self.tr("恢复"), self)
         self.discard_recovery_button = QPushButton(self.tr("丢弃"), self)
+        self.recover_button.setAccessibleName(self.tr("恢复"))
+        self.discard_recovery_button.setAccessibleName(self.tr("丢弃"))
         self.recovery_buttons.addWidget(self.recover_button)
         self.recovery_buttons.addWidget(self.discard_recovery_button)
         self.recovery_buttons.addStretch(1)
