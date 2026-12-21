@@ -1,0 +1,1529 @@
+"""New main window shell for QTracker v3.4."""
+
+from __future__ import annotations
+
+import base64
+import logging
+import math
+from fractions import Fraction
+from pathlib import Path
+
+import numpy as np
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, Qt, QTimer
+from PySide6.QtGui import QAction, QColor, QIcon, QImage, QKeySequence, QPixmap
+from PySide6.QtWidgets import (
+    QApplication,
+    QAbstractSpinBox,
+    QComboBox,
+    QDockWidget,
+    QDoubleSpinBox,
+    QFileDialog,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QMenu,
+    QMessageBox,
+    QPlainTextEdit,
+    QProgressBar,
+    QPushButton,
+    QSpinBox,
+    QSplitter,
+    QStackedWidget,
+    QTableView,
+    QTextEdit,
+    QToolBar,
+    QVBoxLayout,
+    QWidget,
+)
+
+from qtracker import __version__
+from qtracker import app_paths
+from qtracker.core.models import Calibration, FrameRange, ROI
+from qtracker.core.params import AnalysisParams, DisplaySettings
+from qtracker.core.video.writer import resolve_video_codec
+from qtracker.engine.tasks import TaskSnapshot, TaskState
+from qtracker.ui.canvas import CanvasTool, CanvasWidget
+from qtracker.ui.controllers import DocumentController, DocumentMode
+from qtracker.ui.dialogs import AboutDialog, ExportWizard, PreferencesDialog, SourceLocateDialog
+from qtracker.ui.errors import error_title, user_message
+from qtracker.ui.panels import ParticleListPanel, ResultsDock, TaskCenter
+from qtracker.ui.panels.parameter_panel import ParameterPanel
+from qtracker.ui.playback import PlaybackController
+from qtracker.ui.theme import apply_theme
+from qtracker.ui.timeline import TimelineBar
+from qtracker.ui.welcome_page import WelcomePage
+from qtracker.ui.widgets import BusyOverlay, ToastWidget
+
+logger = logging.getLogger(__name__)
+try:
+    import resources_rc  # noqa: F401
+except Exception:
+    resources_rc = None
+
+VIDEO_FILTER = "视频文件 (*.mp4 *.avi *.mov *.mkv *.webm *.flv *.m4v);;所有文件 (*)"
+PROJECT_FILTER = "QTracker 项目 (*.qtrk);;所有文件 (*)"
+
+
+def _is_text_input(widget) -> bool:
+    if widget is None:
+        return False
+    if isinstance(widget, (QLineEdit, QTextEdit, QPlainTextEdit, QAbstractSpinBox, QComboBox)):
+        return True
+    if isinstance(widget, (QTableView,)):
+        return True
+    # QSpinBox internals are QLineEdit children; check focus ancestors too.
+    try:
+        parent = widget.parentWidget()
+        while parent is not None:
+            if isinstance(parent, (QAbstractSpinBox,)):
+                return True
+            parent = parent.parentWidget()
+    except Exception:
+        pass
+    return False
+
+
+class MainWindow(QMainWindow):
+    def __init__(
+        self,
+        controller: DocumentController | None = None,
+        parent: QWidget | None = None,
+        *,
+        app_settings=None,
+        settings_path=None,
+        task_manager=None,
+        frame_provider=None,
+    ):
+        super().__init__(parent)
+        self.setWindowTitle("QTracker")
+        try:
+            self.setWindowIcon(QIcon(":/icon/favicon"))
+        except Exception:
+            pass
+        self.setAcceptDrops(True)
+        self._syncing = False
+        self._results_user_closed = False
+        self._previous_tool_before_measure: CanvasTool | None = None
+        self._task_summary_task_id: str | None = None
+
+        if controller is None:
+            controller = DocumentController(
+                task_manager=task_manager,
+                frame_provider=frame_provider,
+                parent=self,
+                app_settings=app_settings,
+                app_settings_path=settings_path,
+                dialog_parent=self,
+            )
+        else:
+            controller.setParent(self)
+            if getattr(controller, "dialog_parent", None) is None:
+                controller.dialog_parent = self
+        self.controller = controller
+        self.document_controller = controller
+        self.task_manager = controller.task_manager
+        self.frame_provider = controller.frame_provider
+        self.app_settings = controller.app_settings
+        controller.set_thumbnail_provider(self._make_thumbnail_png)
+
+        self._build_central()
+        self._build_actions()
+        self._build_menus()
+        self._build_toolbar()
+        self._build_status_bar()
+        self._build_docks()
+        self._build_playback()
+        self.btn_play = self.timeline.play_button
+        self.timeline_slider = self.timeline.slider
+        self._connect_signals()
+        self._overlay = BusyOverlay(self.centralWidget())
+        self._overlay.hide()
+        self._apply_settings_state()
+        self._update_actions()
+        self._on_document_changed()
+
+    # ----- UI construction ----------------------------------------------
+    def _build_central(self) -> None:
+        self.stack = QStackedWidget(self)
+        self.setCentralWidget(self.stack)
+        self.welcome_page = WelcomePage(self)
+        self.stack.addWidget(self.welcome_page)
+
+        self.editor_page = QWidget(self)
+        editor_layout = QVBoxLayout(self.editor_page)
+        editor_layout.setContentsMargins(0, 0, 0, 0)
+        self.splitter = QSplitter(Qt.Orientation.Horizontal, self.editor_page)
+        editor_layout.addWidget(self.splitter)
+
+        self.particle_list = ParticleListPanel(self.splitter)
+        self.particle_list.setMinimumWidth(160)
+        self.splitter.addWidget(self.particle_list)
+
+        center = QWidget(self.splitter)
+        center_layout = QVBoxLayout(center)
+        center_layout.setContentsMargins(0, 0, 0, 0)
+        center_layout.setSpacing(2)
+        self.tool_options_bar = self._build_tool_options_bar(center)
+        center_layout.addWidget(self.tool_options_bar)
+        self.canvas = CanvasWidget(center)
+        center_layout.addWidget(self.canvas, 1)
+        self.timeline = TimelineBar(center)
+        center_layout.addWidget(self.timeline)
+        self.splitter.addWidget(center)
+        self.center_panel = center
+
+        self.parameter_panel = ParameterPanel(
+            self.splitter,
+            presets_dir=getattr(self.controller, "_presets_dir", None),
+            bundled_presets_dir=getattr(self.controller, "_bundled_presets_dir", None),
+        )
+        self.parameter_panel.setMinimumWidth(260)
+        self.splitter.addWidget(self.parameter_panel)
+        self.splitter.setStretchFactor(0, 0)
+        self.splitter.setStretchFactor(1, 1)
+        self.splitter.setStretchFactor(2, 0)
+        self.splitter.setSizes([260, 760, 340])
+        self.stack.addWidget(self.editor_page)
+
+    def _build_tool_options_bar(self, parent: QWidget) -> QWidget:
+        bar = QWidget(parent)
+        layout = QHBoxLayout(bar)
+        layout.setContentsMargins(4, 2, 4, 2)
+        self.tool_status_label = QLabel(self.tr("选择：点击选择粒子，拖拽框选或移动"), bar)
+        layout.addWidget(self.tool_status_label, 1)
+        self.tool_options_stack = QStackedWidget(bar)
+        layout.addWidget(self.tool_options_stack)
+        # page 0 select
+        p0 = QWidget(bar)
+        l0 = QHBoxLayout(p0)
+        l0.setContentsMargins(0, 0, 0, 0)
+        self.selection_count_label = QLabel(self.tr("已选 0 个"), p0)
+        l0.addWidget(self.selection_count_label)
+        self.tool_options_stack.addWidget(p0)
+        # page 1 add
+        p1 = QWidget(bar)
+        l1 = QHBoxLayout(p1)
+        l1.setContentsMargins(0, 0, 0, 0)
+        l1.addWidget(QLabel(self.tr("下一个编号"), p1))
+        self.next_particle_id_spin = QSpinBox(p1)
+        self.next_particle_id_spin.setRange(1, 2_147_483_647)
+        self.next_particle_id_spin.setValue(1)
+        l1.addWidget(self.next_particle_id_spin)
+        self.tool_options_stack.addWidget(p1)
+        # page 2 roi
+        p2 = QWidget(bar)
+        l2 = QHBoxLayout(p2)
+        l2.setContentsMargins(0, 0, 0, 0)
+        l2.addWidget(QLabel(self.tr("编辑目标"), p2))
+        self.roi_kind_combo = QComboBox(p2)
+        self.roi_kind_combo.addItem(self.tr("导出裁切"), "export")
+        self.roi_kind_combo.addItem(self.tr("分析区域"), "analysis")
+        l2.addWidget(self.roi_kind_combo)
+        self.roi_clear_button = QPushButton(self.tr("清除"), p2)
+        l2.addWidget(self.roi_clear_button)
+        self.tool_options_stack.addWidget(p2)
+        # page 3 measure
+        p3 = QWidget(bar)
+        l3 = QHBoxLayout(p3)
+        l3.setContentsMargins(0, 0, 0, 0)
+        l3.addWidget(QLabel(self.tr("测距：在图像上拖拽测量已知长度"), p3))
+        self.tool_options_stack.addWidget(p3)
+        self.next_particle_id_spin.valueChanged.connect(self._sync_canvas_tool_options)
+        self.roi_kind_combo.currentIndexChanged.connect(self._sync_canvas_tool_options)
+        self.roi_clear_button.clicked.connect(self._clear_current_roi)
+        return bar
+
+    def _action(self, text: str, slot=None, shortcut=None, *, icon=None, checkable=False, tooltip="", shortcut_context=None):
+        action = QAction(text, self)
+        if shortcut is not None:
+            action.setShortcut(shortcut if isinstance(shortcut, QKeySequence) else QKeySequence(shortcut))
+        if shortcut_context is not None:
+            action.setShortcutContext(shortcut_context)
+        action.setCheckable(bool(checkable))
+        if tooltip:
+            action.setToolTip(tooltip)
+            action.setStatusTip(tooltip)
+        if icon:
+            action.setIcon(QIcon(icon))
+        if slot is not None:
+            action.triggered.connect(slot)
+        return action
+
+    def _build_actions(self) -> None:
+        widget_ctx = Qt.ShortcutContext.WidgetShortcut
+        self.action_open_video = self._action(self.tr("打开视频…"), self.open_video_dialog, QKeySequence("Ctrl+O"), icon=":/icon/open_file")
+        self.action_open_project = self._action(self.tr("打开项目…"), self.open_project_dialog, QKeySequence("Ctrl+Shift+O"), icon=":/icon/open_file")
+        self.action_save = self._action(self.tr("保存"), self.save_document, QKeySequence.StandardKey.Save, icon=":/icon/export")
+        self.action_save_as = self._action(self.tr("另存为…"), self.save_document_as, QKeySequence.StandardKey.SaveAs)
+        self.action_export = self._action(self.tr("导出…"), self.open_export_wizard, QKeySequence("Ctrl+E"), icon=":/icon/export")
+        self.action_exit = self._action(self.tr("退出"), self.close, QKeySequence.StandardKey.Quit)
+        self.action_exit.setMenuRole(QAction.MenuRole.QuitRole)
+        self.action_undo = self._action(self.tr("撤销"), self.controller.undo, QKeySequence.StandardKey.Undo)
+        self.action_redo = self._action(self.tr("重做"), self.controller.redo, QKeySequence.StandardKey.Redo)
+        self.action_delete = self._action(self.tr("删除所选观测"), self._delete_selected_observations, "Delete", tooltip=self.tr("删除当前帧所选观测 (Delete)"))
+        self.action_delete.setShortcutContext(widget_ctx)
+        self.action_delete_tracks = self._action(self.tr("删除所选轨迹"), self._delete_selected_tracks, "Ctrl+Delete")
+        self.action_delete_tracks.setShortcutContext(widget_ctx)
+        self.action_select_all = self._action(self.tr("全选可见粒子"), self.select_all_visible, QKeySequence("Ctrl+A"))
+        self.action_deselect = self._action(self.tr("取消选择"), self.clear_selection, QKeySequence("Ctrl+Shift+A"))
+        self.action_tool_select = self._action(self.tr("选择/移动"), lambda: self._set_tool(CanvasTool.SELECT), "V", icon=":/icon/cursor", checkable=True, tooltip=self.tr("选择/移动 (V)"))
+        self.action_tool_add = self._action(self.tr("添加粒子"), lambda: self._set_tool(CanvasTool.ADD), "A", icon=":/icon/add", checkable=True, tooltip=self.tr("添加粒子 (A)"))
+        self.action_tool_roi = self._action(self.tr("ROI 区域"), lambda: self._set_tool(CanvasTool.ROI), "R", icon=":/icon/crop", checkable=True, tooltip=self.tr("ROI 区域 (R)"))
+        self.action_tool_measure = self._action(self.tr("测距校准"), lambda: self._set_tool(CanvasTool.MEASURE), "M", icon=":/icon/ray", checkable=True, tooltip=self.tr("测距校准 (M)"))
+        for act in (self.action_tool_select, self.action_tool_add, self.action_tool_roi, self.action_tool_measure):
+            act.setShortcutContext(widget_ctx)
+            act.setAutoRepeat(False)
+        self.action_tool_select.setChecked(True)
+        self.action_zoom_fit = self._action(self.tr("适配窗口"), self.canvas.fit_to_window, "F")
+        self.action_zoom_fit.setShortcutContext(widget_ctx)
+        self.action_zoom_100 = self._action(self.tr("100%"), self._zoom_100, "Ctrl+1")
+        self.action_zoom_in = self._action(self.tr("放大"), lambda: self.canvas.zoom_by(1.25, QPointF(self.canvas.width() / 2, self.canvas.height() / 2)), "Ctrl+=")
+        self.action_zoom_out = self._action(self.tr("缩小"), lambda: self.canvas.zoom_by(0.8, QPointF(self.canvas.width() / 2, self.canvas.height() / 2)), "Ctrl+-")
+        self.action_analyze = self._action(self.tr("开始分析"), self._on_analyze_action, "F5", icon=":/icon/analyze", tooltip=self.tr("开始分析 (F5)"))
+        self.action_cancel_analysis = self._action(self.tr("取消分析"), self.controller.cancel_analysis)
+        self.action_results = self._action(self.tr("结果"), self.toggle_results_dock, "Ctrl+R", icon=":/icon/result", checkable=True)
+        self.action_tasks = self._action(self.tr("任务中心"), self.toggle_task_center, "Ctrl+Shift+T")
+        self.action_preferences = self._action(self.tr("偏好设置…"), self.open_preferences, QKeySequence.StandardKey.Preferences)
+        self.action_preferences.setMenuRole(QAction.MenuRole.PreferencesRole)
+        self.action_about = self._action(self.tr("关于 QTracker"), self.open_about)
+        self.action_about.setMenuRole(QAction.MenuRole.AboutRole)
+        self.action_play = self._action(self.tr("播放/暂停"), self._toggle_playback, "Space")
+        self.action_play.setShortcutContext(widget_ctx)
+        self.action_play.setVisible(False)
+        self.actions = {
+            name: getattr(self, f"action_{name}")
+            for name in (
+                "open_video open_project save save_as export exit undo redo delete delete_tracks "
+                "select_all deselect tool_select tool_add tool_roi tool_measure zoom_fit zoom_100 "
+                "zoom_in zoom_out analyze cancel_analysis results tasks preferences about play"
+            ).split()
+        }
+
+    def _build_menus(self) -> None:
+        bar = self.menuBar()
+        self.menu_file = bar.addMenu(self.tr("文件"))
+        for act in (
+            self.action_open_video, self.action_open_project, None,
+            self.action_save, self.action_save_as, None,
+            self.action_export, None, self.action_preferences, None, self.action_exit,
+        ):
+            self.menu_file.addAction(act) if act is not None else self.menu_file.addSeparator()
+        self.menu_edit = bar.addMenu(self.tr("编辑"))
+        for act in (
+            self.action_undo, self.action_redo, None,
+            self.action_delete, self.action_delete_tracks, None,
+            self.action_select_all, self.action_deselect,
+        ):
+            self.menu_edit.addAction(act) if act is not None else self.menu_edit.addSeparator()
+        self.menu_view = bar.addMenu(self.tr("视图"))
+        for act in (
+            self.action_tool_select, self.action_tool_add, self.action_tool_roi, self.action_tool_measure, None,
+            self.action_zoom_fit, self.action_zoom_100, self.action_zoom_in, self.action_zoom_out, None,
+            self.action_results, self.action_tasks,
+        ):
+            self.menu_view.addAction(act) if act is not None else self.menu_view.addSeparator()
+        self.menu_analysis = bar.addMenu(self.tr("分析"))
+        for act in (
+            self.action_analyze, self.action_cancel_analysis,
+        ):
+            self.menu_analysis.addAction(act)
+        self.menu_results = bar.addMenu(self.tr("结果"))
+        for act in (self.action_results, self.action_export):
+            self.menu_results.addAction(act)
+        self.menu_help = bar.addMenu(self.tr("帮助"))
+        for act in (self.action_about,):
+            self.menu_help.addAction(act)
+
+    def _build_toolbar(self) -> None:
+        self.toolbar = QToolBar(self.tr("工具栏"), self)
+        self.toolbar.setObjectName("main_toolbar")
+        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.toolbar)
+        self.toolbar.addAction(self.action_open_video)
+        self.toolbar.addAction(self.action_open_project)
+        self.toolbar.addAction(self.action_save)
+        self.toolbar.addSeparator()
+        self.toolbar.addAction(self.action_undo)
+        self.toolbar.addAction(self.action_redo)
+        self.toolbar.addSeparator()
+        for act in (self.action_tool_select, self.action_tool_add, self.action_tool_roi, self.action_tool_measure):
+            self.toolbar.addAction(act)
+        self.toolbar.addSeparator()
+        self.toolbar.addAction(self.action_analyze)
+        self.toolbar.addAction(self.action_export)
+        self.toolbar.addAction(self.action_tasks)
+
+    def _build_status_bar(self) -> None:
+        self.status_message_label = QLabel(self.tr("就绪"), self)
+        self.coord_label = QLabel("", self)
+        self.unit_label = QLabel(self.tr("未校准"), self)
+        self.task_summary_widget = QWidget(self)
+        ts_layout = QHBoxLayout(self.task_summary_widget)
+        ts_layout.setContentsMargins(4, 0, 4, 0)
+        self.task_summary_label = QLabel("", self.task_summary_widget)
+        self.task_progress = QProgressBar(self.task_summary_widget)
+        self.task_progress.setRange(0, 100)
+        self.task_progress.setFixedWidth(90)
+        self.task_progress.setFixedHeight(14)
+        self.task_progress.setTextVisible(False)
+        self.task_cancel_button = QPushButton(self.tr("取消"), self.task_summary_widget)
+        self.task_cancel_button.setFixedHeight(18)
+        self.task_center_button = QPushButton(self.tr("任务"), self.task_summary_widget)
+        self.task_center_button.setFixedHeight(18)
+        ts_layout.addWidget(self.task_summary_label)
+        ts_layout.addWidget(self.task_progress)
+        ts_layout.addWidget(self.task_cancel_button)
+        ts_layout.addWidget(self.task_center_button)
+        self.task_summary_widget.setVisible(False)
+        status = self.statusBar()
+        status.addWidget(self.status_message_label, 1)
+        status.addPermanentWidget(self.coord_label)
+        status.addPermanentWidget(self.unit_label)
+        status.addPermanentWidget(self.task_summary_widget)
+        self.task_cancel_button.clicked.connect(self._cancel_summary_task)
+        self.task_center_button.clicked.connect(self.toggle_task_center)
+        self._update_task_summary()
+
+    def _build_docks(self) -> None:
+        self.results_dock = ResultsDock(self)
+        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.results_dock)
+        self.results_dock.hide()
+        self.results_dock.visibilityChanged.connect(self._on_results_visibility_changed)
+        self.task_center = TaskCenter(self.task_manager, self)
+        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.task_center)
+        self.task_center.hide()
+        self.toast_widget = ToastWidget(self)
+        self.toast_widget.hide()
+
+    def _build_playback(self) -> None:
+        self.playback = PlaybackController(
+            self.frame_provider,
+            lambda: self.controller.timebase,
+            self._playback_range,
+            self,
+        )
+        self.playback_controller = self.playback
+        self.playback.set_speed(1.0)
+
+    def _apply_settings_state(self) -> None:
+        settings = self.app_settings
+        self.parameter_panel.set_auto_preview(bool(getattr(settings, "auto_preview", True)))
+        if getattr(settings, "window_geometry", None):
+            try:
+                self.restoreGeometry(QByteArray.fromBase64(settings.window_geometry.encode("ascii")))
+            except Exception:
+                pass
+        if getattr(settings, "window_state", None):
+            try:
+                self.restoreState(QByteArray.fromBase64(settings.window_state.encode("ascii")))
+            except Exception:
+                pass
+
+    # ----- signal wiring -------------------------------------------------
+    def _connect_signals(self) -> None:
+        c = self.controller
+        c.sig_document_changed.connect(self._on_document_changed)
+        c.sig_dirty_changed.connect(self._update_dirty_ui)
+        c.sig_tracks_changed.connect(self._on_tracks_changed)
+        c.sig_frame_changed.connect(self._on_frame_changed)
+        c.sig_selection_changed.connect(self._on_selection_changed)
+        c.sig_filter_changed.connect(self._on_filter_changed_from_controller)
+        c.sig_display_changed.connect(self._on_display_changed)
+        c.sig_calibration_changed.connect(self._on_calibration_changed)
+        c.sig_params_changed.connect(self._on_params_changed)
+        c.sig_frame_range_changed.connect(self._on_frame_range_changed)
+        c.sig_roi_changed.connect(self._on_roi_changed)
+        c.sig_undo_state_changed.connect(self._on_undo_state_changed)
+        c.sig_busy_changed.connect(self._on_busy_changed)
+        c.sig_toast.connect(self._on_toast)
+        c.sig_error.connect(self._on_error)
+        c.sig_meta_changed.connect(self._on_meta_changed)
+        c.sig_frame_ready.connect(self._on_frame_ready)
+        c.sig_frame_failed.connect(self._on_frame_failed)
+        c.sig_preview_ready.connect(self._on_preview_ready)
+        c.sig_preview_failed.connect(self._on_preview_failed)
+        c.sig_preview_cleared.connect(self._on_preview_cleared)
+        c.sig_preview_busy.connect(self._on_preview_busy)
+        c.sig_metrics_updated.connect(self._on_metrics_updated)
+        c.sig_metrics_calculating_changed.connect(self._on_metrics_calculating)
+        c.sig_analysis_state_changed.connect(self._on_analysis_state_changed)
+        c.sig_analysis_finished.connect(self._on_analysis_finished)
+        c.sig_export_finished.connect(self._on_export_finished)
+        c.metrics_controller.sig_metrics_stale.connect(self._on_metrics_stale)
+        c.source_locate_handler = self._handle_source_locate
+
+        # canvas
+        self.canvas.sig_selection_changed.connect(self._on_canvas_selection)
+        self.canvas.sig_move_requested.connect(self._on_canvas_move)
+        self.canvas.sig_frame_image_clicked_add.connect(self._on_canvas_add)
+        self.canvas.sig_roi_changed.connect(self._on_canvas_roi_changed)
+        self.canvas.sig_measure_finished.connect(self._on_canvas_measure_finished)
+        self.canvas.sig_context_action.connect(self._on_context_action)
+        self.canvas.sig_cursor_moved.connect(self._on_cursor_moved)
+        self.canvas.installEventFilter(self)
+
+        # panels
+        self.particle_list.sig_selection_changed.connect(self.controller.set_selection)
+        self.particle_list.sig_filter_changed.connect(self._on_particle_filter_changed)
+        self.particle_list.sig_context_action.connect(self._on_context_action)
+        self.particle_list.sig_track_activated.connect(lambda tid: self.controller.set_selection([tid]))
+        self.parameter_panel.sig_params_changed.connect(self._on_panel_params_changed)
+        self.parameter_panel.sig_frame_range_changed.connect(self._on_panel_frame_range_changed)
+        self.parameter_panel.sig_roi_requested.connect(self._on_roi_tool_requested)
+        self.parameter_panel.sig_roi_clear_requested.connect(lambda kind: self.controller.set_analysis_roi(None))
+        self.parameter_panel.sig_analysis_requested.connect(self._on_analyze_action)
+        self.parameter_panel.sig_cancel_requested.connect(self.controller.cancel_analysis)
+        self.parameter_panel.sig_preview_toggled.connect(self._on_preview_toggled)
+        self.parameter_panel.display_panel.sig_display_changed.connect(self.controller.set_display)
+        self.parameter_panel.calibration_panel.sig_calibration_changed.connect(self.controller.set_calibration)
+        self.parameter_panel.calibration_panel.sig_measure_requested.connect(self._start_measure_tool)
+        self.parameter_panel.sig_error.connect(lambda msg: self._set_status(msg))
+
+        # timeline / playback
+        self.timeline.sig_frame_requested.connect(self.controller.set_frame)
+        self.timeline.sig_play_toggled.connect(self._toggle_playback)
+        self.timeline.sig_speed_changed.connect(self._on_speed_changed)
+        self.timeline.sig_loop_changed.connect(self._on_loop_changed)
+        self.timeline.sig_slider_pressed.connect(self.playback.pause)
+        self.playback.sig_frame_changed.connect(self.controller.set_current_frame_from_playback)
+        self.playback.sig_playing_changed.connect(self.timeline.set_playing)
+
+        # results
+        self.results_dock.sig_export_requested.connect(self._on_results_export_requested)
+        self.results_dock.sig_track_activated.connect(self._on_results_track_activated)
+        self.results_dock.calibration_button.clicked.connect(
+            lambda: self.parameter_panel.tabs.setCurrentIndex(2)
+        )
+        # welcome
+        self.welcome_page.sig_open_video.connect(self.open_video_dialog)
+        self.welcome_page.sig_open_project.connect(self.open_project_dialog)
+        self.welcome_page.sig_open_sample.connect(self._open_sample_video)
+        self.welcome_page.sig_open_recent.connect(self._open_recent)
+        self.welcome_page.sig_recover.connect(self._recover_autosave)
+        self.welcome_page.sig_discard_recovery.connect(self._discard_recovery)
+        # task manager status
+        self.task_manager.sig_task_added.connect(self._on_task_signal)
+        self.task_manager.sig_task_updated.connect(self._on_task_signal)
+        self.task_manager.sig_task_finished.connect(self._on_task_signal)
+
+    # ----- helpers / state sync -----------------------------------------
+    def _make_thumbnail_png(self) -> bytes | None:
+        image = self.canvas.image()
+        if image is None or image.isNull():
+            return None
+        try:
+            scaled = image.scaled(320, 180, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            byte_array = QByteArray()
+            buffer = QBuffer(byte_array)
+            buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+            scaled.save(buffer, "PNG")
+            buffer.close()
+            return bytes(byte_array)
+        except Exception:
+            return None
+
+    def _playback_range(self) -> FrameRange | None:
+        doc = self.controller.document
+        if doc is None or self.controller.is_read_only:
+            return None
+        count = doc.data.source_meta.frame_count
+        if not count or count <= 0:
+            return None
+        if doc.data.frame_range is not None:
+            try:
+                return doc.data.frame_range.clamp(int(count))
+            except Exception:
+                return FrameRange(0, int(count))
+        return FrameRange(0, int(count))
+
+    def _set_status(self, text: str, timeout_ms: int = 4000) -> None:
+        self.status_message_label.setText(text)
+        if timeout_ms > 0:
+            timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.timeout.connect(self._restore_status)
+            timer.timeout.connect(timer.deleteLater)
+            timer.start(timeout_ms)
+
+    def _restore_status(self) -> None:
+        if self.controller.is_analyzing:
+            self.status_message_label.setText(self.tr("正在分析…"))
+        elif self.task_manager.active():
+            self.status_message_label.setText(self.tr("后台任务运行中…"))
+        else:
+            self.status_message_label.setText(self.tr("就绪"))
+
+    def _on_toast(self, level: str, message: str) -> None:
+        self.toast_widget.show_toast(level, message)
+        self.toast_widget.setGeometry(max(10, self.width() - 460), max(40, self.height() - 160), 440, 130)
+        self.toast_widget.show()
+        self.status_message_label.setText(message)
+
+    def _on_error(self, title: str, message: str) -> None:
+        logger.error("%s: %s", title, message)
+        self.status_message_label.setText(f"{title}：{message}")
+        detail = f"{message}\n\n{self.tr('日志目录')}：{app_paths.logs_dir()}"
+        QMessageBox.warning(self, title, detail)
+
+    def _on_busy_changed(self, busy: bool) -> None:
+        if busy:
+            self._overlay.setGeometry(self.centralWidget().rect())
+            self._overlay.show_overlay(self.tr("正在保存项目…"))
+        else:
+            self._overlay.hide_overlay()
+
+    def _on_task_signal(self, _snapshot) -> None:
+        self._update_task_summary()
+
+    def _update_task_summary(self) -> None:
+        active = self.task_manager.active()
+        visible_kinds = {"analysis", "export_video", "export_data", "index", "autosave"}
+        shown = [t for t in active if t.kind in visible_kinds]
+        if not shown:
+            self.task_summary_widget.setVisible(False)
+            self._task_summary_task_id = None
+            self._restore_status()
+            return
+        latest = shown[-1]
+        self._task_summary_task_id = latest.id
+        self.task_summary_widget.setVisible(True)
+        prefix = f"{latest.title}"
+        if len(shown) > 1:
+            prefix += self.tr("（{n} 个任务）").format(n=len(shown))
+        self.task_summary_label.setText(prefix)
+        progress = latest.progress if latest.progress is not None else 0.0
+        self.task_progress.setValue(int(max(0.0, min(1.0, progress)) * 100))
+        self.task_progress.setVisible(latest.kind != "index" or latest.progress is not None)
+        self.status_message_label.setText(latest.message or latest.title)
+
+    def _cancel_summary_task(self) -> None:
+        tid = self._task_summary_task_id
+        if tid:
+            self.task_manager.cancel(tid)
+        if self.controller.analysis_task_id:
+            self.controller.cancel_analysis()
+
+    # ----- title / actions ----------------------------------------------
+    def _update_dirty_ui(self, *_args) -> None:
+        self._update_title()
+        self._update_actions()
+
+    def _update_title(self, *_args) -> None:
+        doc = self.controller.document
+        if doc is None:
+            self.setWindowTitle("QTracker")
+            return
+        if doc.path is not None:
+            name = doc.path.name
+        elif doc.data.source_path is not None:
+            name = Path(doc.data.source_path).name
+        else:
+            name = self.tr("未命名项目")
+        if self.controller.dirty:
+            name += "*"
+        if self.controller.is_read_only:
+            name += self.tr(" [只读]")
+        self.setWindowTitle(f"{name} — QTracker")
+
+    def _update_actions(self, *_args) -> None:
+        c = self.controller
+        doc = c.document
+        has_doc = doc is not None
+        editable = has_doc and not c.is_read_only
+        not_analyzing = not c.is_analyzing
+        selection_count = len(c.selection)
+        self.action_save.setEnabled(has_doc and c.dirty)
+        self.action_save_as.setEnabled(has_doc)
+        self.action_export.setEnabled(editable and c.meta_ready)
+        self.action_undo.setEnabled(has_doc and not c.is_read_only and not c.is_analyzing and c.can_undo)
+        self.action_redo.setEnabled(has_doc and not c.is_read_only and not c.is_analyzing and c.can_redo)
+        self.action_delete.setEnabled(editable and not_analyzing and selection_count > 0)
+        self.action_delete_tracks.setEnabled(editable and not_analyzing and selection_count > 0)
+        self.action_select_all.setEnabled(editable)
+        self.action_deselect.setEnabled(editable and selection_count > 0)
+        for act in (self.action_tool_select, self.action_tool_add, self.action_tool_roi, self.action_tool_measure):
+            act.setEnabled(editable and not c.is_analyzing)
+        self.action_zoom_fit.setEnabled(has_doc)
+        self.action_zoom_100.setEnabled(has_doc)
+        self.action_zoom_in.setEnabled(has_doc)
+        self.action_zoom_out.setEnabled(has_doc)
+        self.action_analyze.setEnabled(editable and c.meta_ready and (c.is_analyzing or not_analyzing))
+        self.action_analyze.setText(self.tr("取消分析") if c.is_analyzing else self.tr("开始分析"))
+        self.action_cancel_analysis.setEnabled(c.is_analyzing)
+        self.action_results.setEnabled(has_doc)
+        self.action_tasks.setEnabled(True)
+        self.selection_count_label.setText(self.tr("已选 {n} 个").format(n=selection_count))
+        self.unit_label.setText(
+            self.tr("比例尺 {v:.4g} px/µm").format(v=doc.data.calibration.px_per_um)
+            if has_doc and doc.data.calibration.px_per_um
+            else self.tr("未校准")
+        )
+
+    def _on_undo_state_changed(self, *_args) -> None:
+        self._update_actions()
+
+    def _on_analysis_state_changed(self, running: bool) -> None:
+        self._update_actions()
+        self.parameter_panel.set_analysis_running(running)
+        if running:
+            self.status_message_label.setText(self.tr("正在分析…"))
+
+    def _on_export_finished(self, _kind: str, _result) -> None:
+        self._update_actions()
+
+    # ----- document / video flow ----------------------------------------
+    def _on_document_changed(self) -> None:
+        doc = self.controller.document
+        self.playback.pause()
+        self.canvas.clear_preview_result()
+        if doc is None:
+            self.stack.setCurrentIndex(0)
+            self.canvas.set_image(None)
+            self.canvas.set_display_list(None)
+            self.particle_list.set_track_set(None)
+            self.results_dock.set_metrics(None)
+            self.timeline.set_frame_count(0)
+            self.parameter_panel.set_params(AnalysisParams())
+            self._refresh_welcome()
+            self._update_title()
+            self._update_actions()
+            return
+        self.stack.setCurrentIndex(1)
+        self.particle_list.filter_edit.blockSignals(True)
+        self.particle_list.filter_edit.clear()
+        self.particle_list.filter_edit.blockSignals(False)
+        self.particle_list.filter_hint.setText("")
+        meta = doc.data.source_meta
+        self.canvas.set_frame_size(meta.width, meta.height)
+        self.canvas.set_image(None)
+        self.canvas.set_display_list(self.controller.display_list())
+        self.canvas.set_overlay_state(
+            rois={"analysis": doc.data.analysis_roi, "export": doc.data.export_roi}
+        )
+        self.canvas.clear_measure()
+        self.canvas.set_selection(self.controller.selection)
+        if not self.controller.is_read_only:
+            self.canvas._fit_mode = True
+            self.canvas.fit_to_window()
+        self.timeline.set_frame_count(self.controller.frame_count)
+        self.timeline.set_current_frame(self.controller.current_frame)
+        self.timeline.set_frame_range(doc.data.frame_range)
+        self.timeline.set_current_frame(self.controller.current_frame)
+        self.parameter_panel.set_meta(meta)
+        self.parameter_panel.set_params(
+            doc.data.params,
+            frame_range=doc.data.frame_range,
+            analysis_roi=doc.data.analysis_roi,
+        )
+        self.parameter_panel.set_analysis_roi(doc.data.analysis_roi)
+        self.parameter_panel.set_frame_range_from_controller(doc.data.frame_range, meta)
+        self.parameter_panel.display_panel.set_display(doc.data.display)
+        self.parameter_panel.display_panel.set_calibration(doc.data.calibration)
+        self.parameter_panel.calibration_panel.set_meta(meta, self.controller.timebase)
+        self.parameter_panel.calibration_panel.set_calibration(doc.data.calibration)
+        self.particle_list.set_track_set(doc.data.tracks, metrics=self.controller.metrics_controller.metrics)
+        self.particle_list.set_particle_colors(doc.data.display.particle_colors)
+        self.particle_list.set_selection(self.controller.selection)
+        self.results_dock.set_metrics(self.controller.metrics_controller.metrics)
+        self.results_dock.set_calibration_state(doc.data.calibration.px_per_um is not None)
+        self.results_dock.set_selection(self.controller.selection)
+        self.results_dock.set_filter_ids(self.controller.filter_ids)
+        self.next_particle_id_spin.setValue(self.controller.next_particle_id())
+        self._sync_canvas_tool_options()
+        self._update_title()
+        self._update_actions()
+        self._update_analysis_range()
+        self._set_status(self.tr("已打开：{p}").format(p=doc.data.source_path or doc.path or doc.data.source_meta.width))
+
+    def _refresh_welcome(self) -> None:
+        settings = self.app_settings
+        self.welcome_page.set_recent_entries(settings.recent_projects, settings.recent_videos)
+        recoveries = self.controller.scan_recovery_files()
+        self.welcome_page.set_recoveries(recoveries)
+
+    def open_path(self, path: str | Path) -> bool:
+        path = Path(path)
+        if not path.is_file():
+            self._on_error(self.tr("打开失败"), self.tr("文件不存在：{p}").format(p=path))
+            return False
+        if not self.controller.maybe_save():
+            return False
+        if path.suffix.lower() == ".qtrk":
+            ok = self.controller.open_project(path)
+        else:
+            ok = self.controller.open_video(path)
+            if ok:
+                self.parameter_panel.set_current_preset_slug(
+                    getattr(self.app_settings, "default_preset", "default")
+                )
+        if ok:
+            self._set_status(self.tr("已打开：{p}").format(p=path.name))
+        return bool(ok)
+
+    def open_video_dialog(self) -> None:
+        if not self.controller.maybe_save():
+            return
+        start_dir = getattr(self.app_settings, "last_open_dir", None) or str(Path.cwd())
+        path, _ = QFileDialog.getOpenFileName(self, self.tr("打开视频"), start_dir, VIDEO_FILTER)
+        if not path:
+            return
+        self.app_settings.last_open_dir = str(Path(path).parent)
+        if self.controller.open_video(path):
+            self.parameter_panel.set_current_preset_slug(
+                getattr(self.app_settings, "default_preset", "default")
+            )
+            self._set_status(self.tr("已打开视频：{p}").format(p=Path(path).name))
+            self._persist_settings()
+
+    def open_project_dialog(self) -> None:
+        if not self.controller.maybe_save():
+            return
+        start_dir = getattr(self.app_settings, "last_open_dir", None) or str(Path.cwd())
+        path, _ = QFileDialog.getOpenFileName(self, self.tr("打开项目"), start_dir, PROJECT_FILTER)
+        if not path:
+            return
+        self.app_settings.last_open_dir = str(Path(path).parent)
+        if self.controller.open_project(path):
+            self._set_status(self.tr("已打开项目：{p}").format(p=Path(path).name))
+            self._persist_settings()
+
+    def _open_sample_video(self) -> None:
+        sample = app_paths.bundled_sample_video()
+        if sample is None:
+            self._on_toast("info", self.tr("当前构建未包含示例视频"))
+            return
+        self.open_path(sample)
+
+    def _open_recent(self, kind: str, path: str) -> None:
+        if not self.controller.maybe_save():
+            return
+        if kind == "project":
+            self.controller.open_project(path)
+        else:
+            if self.controller.open_video(path):
+                self.parameter_panel.set_current_preset_slug(
+                    getattr(self.app_settings, "default_preset", "default")
+                )
+
+    def _recover_autosave(self, path: str) -> None:
+        if not self.controller.maybe_save():
+            return
+        self.controller.open_project(path)
+
+    def _discard_recovery(self, path: str) -> None:
+        self.controller.discard_recovery(path)
+        self._refresh_welcome()
+
+    def save_document(self) -> None:
+        if self.controller.save():
+            self._persist_settings()
+
+    def save_document_as(self) -> None:
+        if self.controller.save_as(None):
+            self._persist_settings()
+
+    def _persist_settings(self) -> None:
+        if hasattr(self.controller, "_save_app_settings"):
+            self.controller._save_app_settings()
+
+    def _handle_source_locate(self, loaded) -> tuple[str, Path | None] | None:
+        from PySide6.QtWidgets import QDialog as _QDialog
+        dialog = SourceLocateDialog(loaded, self)
+        if dialog.exec() == _QDialog.DialogCode.Accepted:
+            return dialog.result_action()
+        return ("cancel", None)
+
+    # ----- frame / metadata / display sync ------------------------------
+    def _on_meta_changed(self) -> None:
+        doc = self.controller.document
+        if doc is None:
+            return
+        self.timeline.set_frame_count(self.controller.frame_count)
+        self.timeline.set_current_frame(self.controller.current_frame)
+        self.parameter_panel.set_meta(doc.data.source_meta)
+        self.parameter_panel.calibration_panel.set_meta(doc.data.source_meta, self.controller.timebase)
+        self.timeline.set_frame_range(doc.data.frame_range)
+        self._update_actions()
+        self._update_analysis_range()
+
+    def _on_frame_changed(self, frame: int) -> None:
+        self.timeline.set_current_frame(frame)
+        self.canvas.set_display_list(self.controller.display_list())
+        self._update_actions()
+
+    def _on_frame_ready(self, index: int, generation: int, rgb) -> None:
+        if self.controller.document is None:
+            return
+        array = np.ascontiguousarray(rgb)
+        if array.ndim != 3 or array.shape[2] < 3:
+            return
+        rgb_array = np.ascontiguousarray(array[:, :, :3])
+        h, w = rgb_array.shape[:2]
+        image = QImage(rgb_array.data, w, h, 3 * w, QImage.Format.Format_RGB888).copy()
+        self.canvas.set_image(image, frame_index=int(index))
+        self.canvas.set_display_list(self.controller.display_list())
+
+    def _on_frame_failed(self, index: int, generation: int, message: str) -> None:
+        self.playback.pause()
+        self.canvas.set_image(None)
+        self._on_toast("error", self.tr("帧 {f} 加载失败：{m}").format(f=index + 1, m=message))
+
+    def _on_tracks_changed(self) -> None:
+        doc = self.controller.document
+        if doc is None:
+            return
+        metrics = self.controller.metrics_controller.metrics
+        self.particle_list.set_track_set(doc.data.tracks, metrics=metrics)
+        self.particle_list.set_selection(self.controller.selection)
+        self.canvas.set_display_list(self.controller.display_list())
+        self.canvas.set_overlay_state(
+            rois={"analysis": doc.data.analysis_roi, "export": doc.data.export_roi}
+        )
+        self.next_particle_id_spin.setValue(self.controller.next_particle_id())
+        self._sync_canvas_tool_options()
+        self._update_analysis_range()
+        self._update_actions()
+        self._update_title()
+
+    def _update_analysis_range(self) -> None:
+        doc = self.controller.document
+        if doc is None or len(doc.data.tracks) == 0:
+            return
+        frames = [int(f) for track in doc.data.tracks for f in track.frames]
+        if frames:
+            self.timeline.set_analyzed_range(min(frames), max(frames))
+
+    def _on_selection_changed(self, ids) -> None:
+        self.canvas.set_selection(ids)
+        self.particle_list.set_selection(ids)
+        self.results_dock.set_selection(ids)
+        self._update_actions()
+
+    def _on_filter_changed_from_controller(self, ids) -> None:
+        # Keep particle list filter UI and canvas filter consistent.
+        self.canvas.set_display_list(self.controller.display_list())
+        self.results_dock.set_filter_ids(ids)
+        if ids is not None:
+            text = " ".join(str(i) for i in sorted(ids))
+            if self.particle_list.filter_edit.text().strip() != text:
+                self.particle_list.filter_edit.blockSignals(True)
+                self.particle_list.filter_edit.setText(text)
+                self.particle_list.filter_edit.blockSignals(False)
+            self.particle_list.filter_hint.setText("")
+            self.particle_list.model.set_filter_ids(ids)
+            self.particle_list._update_stats()
+        else:
+            self.particle_list.model.set_filter_ids(None)
+            self.particle_list._update_stats()
+
+    def _on_particle_filter_changed(self, ids) -> None:
+        self.controller.set_filter_ids(ids)
+
+    def _on_display_changed(self) -> None:
+        doc = self.controller.document
+        if doc is None:
+            return
+        self.canvas.set_display_list(self.controller.display_list())
+        self.parameter_panel.display_panel.set_display(doc.data.display)
+        self.particle_list.set_particle_colors(doc.data.display.particle_colors)
+        self.results_dock.chart_widget.set_particle_colors(doc.data.display.particle_colors)
+
+    def _on_calibration_changed(self) -> None:
+        doc = self.controller.document
+        if doc is None:
+            return
+        self.canvas.set_display_list(self.controller.display_list())
+        self.parameter_panel.calibration_panel.set_meta(doc.data.source_meta, self.controller.timebase)
+        self.parameter_panel.calibration_panel.set_calibration(doc.data.calibration)
+        self.parameter_panel.display_panel.set_calibration(doc.data.calibration)
+        self.results_dock.set_calibration_state(doc.data.calibration.px_per_um is not None)
+        self._update_actions()
+
+    def _on_params_changed(self) -> None:
+        doc = self.controller.document
+        if doc is None:
+            return
+        try:
+            panel_params = self.parameter_panel.params()
+        except Exception:
+            panel_params = None
+        if panel_params != doc.data.params:
+            self.parameter_panel.set_params(
+                doc.data.params,
+                frame_range=doc.data.frame_range,
+                analysis_roi=doc.data.analysis_roi,
+            )
+            self.parameter_panel.set_analysis_roi(doc.data.analysis_roi)
+
+    def _on_frame_range_changed(self) -> None:
+        doc = self.controller.document
+        if doc is None:
+            return
+        self.timeline.set_frame_range(doc.data.frame_range)
+        if self.parameter_panel.start_frame_spin.value() != (
+            (doc.data.frame_range.start + 1) if doc.data.frame_range else 1
+        ) or self.parameter_panel.end_frame_spin.value() != (
+            doc.data.frame_range.end if doc.data.frame_range else (doc.data.source_meta.frame_count or 1)
+        ):
+            self.parameter_panel.set_frame_range_from_controller(doc.data.frame_range, doc.data.source_meta)
+        self._update_actions()
+
+    def _on_roi_changed(self) -> None:
+        doc = self.controller.document
+        if doc is None:
+            return
+        self.canvas.set_overlay_state(
+            rois={"analysis": doc.data.analysis_roi, "export": doc.data.export_roi}
+        )
+        self.parameter_panel.set_analysis_roi(doc.data.analysis_roi)
+        self._update_actions()
+
+    def _on_panel_params_changed(self, params) -> None:
+        self.controller.set_params(params)
+
+    def _on_panel_frame_range_changed(self, frame_range) -> None:
+        self.controller.set_frame_range(frame_range)
+
+    def _on_preview_toggled(self, enabled: bool) -> None:
+        self.app_settings.auto_preview = bool(enabled)
+        self._persist_settings()
+        if enabled:
+            self.controller.request_preview()
+        else:
+            self.controller.preview_controller.cancel()
+
+    def _on_roi_tool_requested(self, kind: str) -> None:
+        idx = self.roi_kind_combo.findData(kind)
+        if idx >= 0:
+            self.roi_kind_combo.setCurrentIndex(idx)
+        self._set_tool(CanvasTool.ROI)
+
+    def _start_measure_tool(self) -> None:
+        self._previous_tool_before_measure = self.canvas.current_tool()
+        self._set_tool(CanvasTool.MEASURE)
+
+    def _clear_current_roi(self) -> None:
+        kind = self.roi_kind_combo.currentData() or "export"
+        if kind == "analysis":
+            self.controller.set_analysis_roi(None)
+        else:
+            self.controller.set_export_roi(None)
+
+    # ----- preview / metrics / analysis ---------------------------------
+    def _on_preview_ready(self, preview) -> None:
+        try:
+            detections = preview.detections
+            points = list(zip(detections.xs.tolist(), detections.ys.tolist()))
+            roi = preview.roi
+            self.canvas.set_preview_result(preview.mask, roi, points)
+            count = len(points)
+            self.parameter_panel.set_preview_status(
+                self.tr("预览：{n} 个检测 · {ms:.1f} ms").format(n=count, ms=preview.elapsed_ms)
+            )
+        except Exception as exc:
+            logger.warning("显示预览失败: %s", exc)
+            self.parameter_panel.set_preview_status(self.tr("预览失败：{e}").format(e=exc))
+
+    def _on_preview_failed(self, message: str) -> None:
+        self.parameter_panel.set_preview_status(self.tr("预览失败：{m}").format(m=message))
+
+    def _on_preview_cleared(self) -> None:
+        self.canvas.clear_preview_result()
+        self.parameter_panel.set_preview_status(self.tr("预览：未生成"))
+
+    def _on_preview_busy(self, busy: bool) -> None:
+        if busy:
+            self.parameter_panel.set_preview_status(self.tr("预览：计算中…"))
+
+    def _on_metrics_updated(self, metrics) -> None:
+        doc = self.controller.document
+        self.particle_list.set_metrics(metrics)
+        self.results_dock.set_metrics(metrics)
+        self.results_dock.set_selection(self.controller.selection)
+        self.results_dock.set_filter_ids(self.controller.filter_ids)
+        if doc is not None:
+            self.results_dock.set_calibration_state(doc.data.calibration.px_per_um is not None)
+
+    def _on_metrics_calculating(self, calculating: bool) -> None:
+        self.results_dock.set_calculating(calculating)
+
+    def _on_metrics_stale(self, _metrics) -> None:
+        self.results_dock.set_stale(True)
+
+    def _on_analyze_action(self) -> None:
+        if self.controller.is_analyzing:
+            self.controller.cancel_analysis()
+            return
+        if not self.controller.document:
+            return
+        if not self.controller.start_analysis():
+            self._update_actions()
+
+    def _on_analysis_finished(self, success: bool, message: str) -> None:
+        self._update_actions()
+        if success:
+            if not self._results_user_closed:
+                self.results_dock.show()
+                self.action_results.setChecked(True)
+            self._update_analysis_range()
+
+    def _on_results_visibility_changed(self, visible: bool) -> None:
+        if not visible:
+            self._results_user_closed = True
+        self.action_results.blockSignals(True)
+        self.action_results.setChecked(bool(visible))
+        self.action_results.blockSignals(False)
+
+    def _on_results_track_activated(self, tid: int) -> None:
+        self.controller.set_selection([tid])
+
+    def toggle_results_dock(self) -> None:
+        visible = not self.results_dock.isVisible()
+        if visible:
+            self._results_user_closed = False
+        self.results_dock.setVisible(visible)
+        self.action_results.setChecked(visible)
+
+    def toggle_task_center(self) -> None:
+        self.task_center.setVisible(not self.task_center.isVisible())
+        if self.task_center.isVisible():
+            self.task_center.refresh()
+
+    # ----- export --------------------------------------------------------
+    def open_export_wizard(self, initial_scope_ids=None, initial_type=None) -> None:
+        if self.controller.document is None:
+            self._on_toast("info", self.tr("请先打开视频或项目"))
+            return
+        wizard = ExportWizard(
+            self.controller,
+            self,
+            initial_type=initial_type,
+            initial_scope_ids=initial_scope_ids,
+            filter_ids=self.controller.filter_ids,
+        )
+        wizard.sig_export_submitted.connect(lambda kind: self._on_toast("info", self.tr("已提交{kind}导出任务").format(kind=kind)))
+        wizard.exec()
+
+    def export_video(self) -> None:
+        self.open_export_wizard()
+
+    def _on_results_export_requested(self, scope_ids) -> None:
+        default_fmt = getattr(self.app_settings.export_defaults, "data_format", "csv")
+        self.open_export_wizard(initial_scope_ids=scope_ids, initial_type=default_fmt)
+
+    # ----- canvas / tools ------------------------------------------------
+    def _set_tool(self, tool: CanvasTool) -> None:
+        if self.controller.document is not None and (
+            self.controller.is_read_only or self.controller.is_analyzing
+        ):
+            return
+        self.canvas.set_tool(tool)
+        self.action_tool_select.setChecked(tool == CanvasTool.SELECT)
+        self.action_tool_add.setChecked(tool == CanvasTool.ADD)
+        self.action_tool_roi.setChecked(tool == CanvasTool.ROI)
+        self.action_tool_measure.setChecked(tool == CanvasTool.MEASURE)
+        page = {
+            CanvasTool.SELECT: 0,
+            CanvasTool.ADD: 1,
+            CanvasTool.ROI: 2,
+            CanvasTool.MEASURE: 3,
+        }.get(tool, 0)
+        self.tool_options_stack.setCurrentIndex(page)
+        texts = {
+            CanvasTool.SELECT: self.tr("选择：点击选择粒子，拖拽框选或移动"),
+            CanvasTool.ADD: self.tr("添加粒子：点击图像放置，编号可在右侧修改"),
+            CanvasTool.ROI: self.tr("ROI：拖拽创建，拖动/手柄调整，Esc 或右键清除"),
+            CanvasTool.MEASURE: self.tr("测距：在图像上拖拽测量已知长度"),
+        }
+        self.tool_status_label.setText(texts.get(tool, ""))
+        self._sync_canvas_tool_options()
+        self.canvas.setFocus()
+
+    def _sync_canvas_tool_options(self, *_args) -> None:
+        self.canvas.set_tool_options(
+            next_particle_id=int(self.next_particle_id_spin.value()),
+            roi_kind=self.roi_kind_combo.currentData() or "export",
+        )
+
+    def _on_tool_changed_external(self, tool: CanvasTool) -> None:
+        self._set_tool(tool)
+
+    def _on_canvas_selection(self, ids) -> None:
+        self.controller.set_selection(ids)
+
+    def _on_canvas_move(self, delta_by_id: dict) -> None:
+        self.controller.move_selected(self.controller.current_frame, delta_by_id)
+
+    def _on_canvas_add(self, x: float, y: float) -> None:
+        track_id = int(self.next_particle_id_spin.value())
+        new_id = self.controller.add_observation(self.controller.current_frame, x, y, track_id)
+        if new_id is not None:
+            existing = set(self.controller.document.data.tracks.ids()) if self.controller.document else set()
+            next_id = max(track_id + 1, self.controller.next_particle_id())
+            while next_id in existing:
+                next_id += 1
+            self.next_particle_id_spin.setValue(next_id)
+            self._sync_canvas_tool_options()
+            self._set_status(self.tr("已添加粒子 {id}").format(id=new_id))
+
+    def _on_canvas_roi_changed(self, kind: str, roi, finished: bool) -> None:
+        if kind == "analysis":
+            self.controller.set_analysis_roi(roi)
+        else:
+            self.controller.set_export_roi(roi)
+        self.canvas.set_overlay_state(
+            rois={
+                "analysis": self.controller.document.data.analysis_roi if self.controller.document else None,
+                "export": self.controller.document.data.export_roi if self.controller.document else None,
+            }
+        )
+
+    def _on_canvas_measure_finished(self, x1: float, y1: float, x2: float, y2: float) -> None:
+        length_px = math.hypot(x2 - x1, y2 - y1)
+        if length_px <= 0:
+            return
+        value, ok = QInputDialog.getDouble(
+            self, self.tr("测距校准比例尺"), self.tr("实际长度 (µm)："), 1.0, 1e-6, 1e9, 4
+        )
+        if not ok or value <= 0:
+            if self._previous_tool_before_measure is not None:
+                self._set_tool(self._previous_tool_before_measure)
+            return
+        px_per_um = length_px / value
+        current = self.controller.document.data.calibration if self.controller.document else Calibration()
+        self.controller.set_calibration(
+            Calibration(px_per_um=px_per_um, fps_override=current.fps_override, note=current.note)
+        )
+        self._set_status(
+            self.tr("比例尺已更新：{v:.4f} px/µm").format(v=px_per_um)
+        )
+        if self._previous_tool_before_measure is not None:
+            self._set_tool(self._previous_tool_before_measure)
+            self._previous_tool_before_measure = None
+
+    def _on_cursor_moved(self, x: float, y: float, in_image: bool) -> None:
+        doc = self.controller.document
+        if not in_image:
+            self.coord_label.setText("")
+            return
+        scale = doc.data.calibration.px_per_um if doc is not None else None
+        if scale:
+            self.coord_label.setText(f"{x:.1f}, {y:.1f} px  ({x/scale:.2f}, {y/scale:.2f}) µm")
+        else:
+            self.coord_label.setText(f"{x:.2f}, {y:.2f} px")
+
+    def _delete_selected_observations(self) -> None:
+        self.controller.delete_selected_observations(self.controller.current_frame)
+
+    def _delete_selected_tracks(self) -> None:
+        self.controller.delete_selected_tracks()
+
+    def select_all_visible(self) -> None:
+        doc = self.controller.document
+        if doc is None:
+            return
+        ids = self.controller.display_list()
+        from qtracker.core.render import DrawPoint
+        if ids is None:
+            return
+        visible = {p.track_id for p in ids.primitives if isinstance(p, DrawPoint)}
+        self.controller.set_selection(visible)
+
+    def clear_selection(self) -> None:
+        self.controller.set_selection(frozenset())
+
+    def _zoom_100(self) -> None:
+        self.canvas.set_zoom(1.0, QPointF(self.canvas.width() / 2.0, self.canvas.height() / 2.0))
+
+    def _zoom_to_selection(self) -> None:
+        doc = self.controller.document
+        if doc is None:
+            return
+        dl = self.controller.display_list()
+        if dl is None:
+            return
+        from qtracker.core.render import DrawPoint
+        selected = set(self.controller.selection)
+        points = [(p.x, p.y) for p in dl.primitives if isinstance(p, DrawPoint) and p.track_id in selected]
+        if not points:
+            return
+        xs = [p[0] for p in points]
+        ys = [p[1] for p in points]
+        margin = 20.0
+        x0, x1 = min(xs) - margin, max(xs) + margin
+        y0, y1 = min(ys) - margin, max(ys) + margin
+        width = self.canvas.width()
+        height = self.canvas.height()
+        if width <= 0 or height <= 0:
+            return
+        scale = min(width / max(1.0, x1 - x0), height / max(1.0, y1 - y0))
+        min_scale, max_scale = self.canvas._zoom_limits()
+        scale = min(max(scale, min_scale), max_scale)
+        cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+        self.canvas._scale = scale
+        self.canvas._offset = QPointF(width / 2.0 - cx * scale, height / 2.0 - cy * scale)
+        self.canvas._fit_mode = False
+        self.canvas.update()
+
+    def _on_context_action(self, action: str, payload: dict) -> None:
+        c = self.controller
+        doc = c.document
+        if doc is None:
+            return
+        selection = frozenset(payload.get("selection", c.selection) or ())
+        hit_id = payload.get("track_id")
+        current = c.current_frame
+        if action == "delete_observations":
+            ids = set(selection)
+            if not ids and hit_id is not None:
+                ids = {int(hit_id)}
+            if ids:
+                c.set_selection(ids)
+                c.delete_selected_observations(current)
+        elif action == "delete_tracks":
+            ids = set(selection)
+            if not ids and hit_id is not None:
+                ids = {int(hit_id)}
+            if ids:
+                c.set_selection(ids)
+                c.delete_selected_tracks()
+        elif action == "merge_selected":
+            c.merge_selected()
+        elif action == "split_track":
+            tid = hit_id if hit_id is not None else (next(iter(selection)) if len(selection) == 1 else None)
+            if tid is not None:
+                c.split_track(int(tid), current)
+        elif action == "relabel_track":
+            tid = hit_id if hit_id is not None else (next(iter(selection)) if len(selection) == 1 else None)
+            if tid is not None:
+                new_id, ok = QInputDialog.getInt(
+                    self, self.tr("重命名/改编号"), self.tr("新粒子编号"), c.next_particle_id(), 1, 2_147_483_647, 1
+                )
+                if ok:
+                    c.relabel_track(int(tid), int(new_id))
+        elif action == "interpolate_gap":
+            tid = hit_id if hit_id is not None else (next(iter(selection)) if len(selection) == 1 else None)
+            if tid is not None:
+                track = doc.data.tracks.get(int(tid))
+                if track is None:
+                    return
+                before = [int(f) for f in track.frames.tolist() if int(f) < current]
+                after = [int(f) for f in track.frames.tolist() if int(f) >= current]
+                if before and after:
+                    c.interpolate_gap(int(tid), max(before), min(after))
+                else:
+                    self._on_toast("info", self.tr("当前帧两侧缺少观测，无法补齐缺口"))
+        elif action == "zoom_to_selection":
+            if selection:
+                c.set_selection(selection)
+            self._zoom_to_selection()
+        elif action == "add_with_id":
+            x, y = payload.get("image_pos", (0.0, 0.0))
+            new_id, ok = QInputDialog.getInt(
+                self, self.tr("添加粒子"), self.tr("粒子编号"), c.next_particle_id(), 1, 2_147_483_647, 1
+            )
+            if ok:
+                c.add_observation(current, x, y, int(new_id))
+        elif action == "add_observation_at":
+            x, y = payload.get("image_pos", (0.0, 0.0))
+            c.add_observation(current, x, y, int(self.next_particle_id_spin.value()))
+        elif action == "toggle_track_visibility":
+            tid = hit_id if hit_id is not None else (next(iter(selection)) if len(selection) == 1 else None)
+            if tid is not None:
+                all_ids = set(doc.data.tracks.ids())
+                cur = c.filter_ids
+                if cur is None:
+                    new_filter = frozenset(all_ids - {int(tid)})
+                elif int(tid) in cur:
+                    new_filter = cur - {int(tid)}
+                else:
+                    new_filter = cur | {int(tid)}
+                if new_filter == frozenset(all_ids):
+                    new_filter = None
+                c.set_filter_ids(new_filter)
+        elif action == "clear_roi":
+            kind = payload.get("roi_kind", self.roi_kind_combo.currentData() or "export")
+            if kind == "analysis":
+                c.set_analysis_roi(None)
+            else:
+                c.set_export_roi(None)
+        elif action == "clear_measure":
+            self.canvas.clear_measure()
+        self._update_actions()
+
+    # ----- playback / timeline ------------------------------------------
+    def _toggle_playback(self) -> None:
+        doc = self.controller.document
+        if doc is None or self.controller.is_read_only:
+            return
+        if self.playback.playing:
+            self.playback.pause()
+            return
+        if self._playback_range() is None:
+            return
+        self.playback.play()
+
+    def _on_speed_changed(self, speed: float) -> None:
+        try:
+            self.playback.set_speed(float(speed))
+        except ValueError:
+            pass
+
+    def _on_loop_changed(self, enabled: bool) -> None:
+        self.playback.set_loop(bool(enabled), self._playback_range())
+
+    def _step_frame(self, delta: int) -> None:
+        doc = self.controller.document
+        if doc is None:
+            return
+        count = self.controller.frame_count
+        if count <= 0:
+            return
+        target = max(0, min(self.controller.current_frame + delta, count - 1))
+        if self.controller.is_read_only:
+            self.controller.set_current_frame_from_playback(target)
+        else:
+            self.controller.set_frame(target)
+
+    def _go_frame(self, frame: int) -> None:
+        doc = self.controller.document
+        if doc is None:
+            return
+        count = self.controller.frame_count
+        if count <= 0:
+            return
+        target = max(0, min(int(frame), count - 1))
+        if self.controller.is_read_only:
+            self.controller.set_current_frame_from_playback(target)
+        else:
+            self.controller.set_frame(target)
+
+    # ----- event filters / shortcuts ------------------------------------
+    def eventFilter(self, obj, event):  # noqa: N802
+        if event.type() == event.Type.KeyPress and obj is self.canvas:
+            focus = QApplication.focusWidget()
+            if not _is_text_input(focus):
+                if self._handle_shortcut_key(event):
+                    return True
+        return super().eventFilter(obj, event)
+
+    def _handle_shortcut_key(self, event) -> bool:
+        key = event.key()
+        mods = event.modifiers()
+        ctrl = bool(mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.MetaModifier))
+        shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
+        if key == Qt.Key.Key_Space:
+            self._toggle_playback()
+            return True
+        if key in (Qt.Key.Key_Left, Qt.Key.Key_Right):
+            if self.canvas.hasFocus() and self.canvas.selection():
+                return False
+            step = 10 if shift else 1
+            self._step_frame(-step if key == Qt.Key.Key_Left else step)
+            return True
+        if key == Qt.Key.Key_Home:
+            self._go_frame(self._playback_range().start if self._playback_range() else 0)
+            return True
+        if key == Qt.Key.Key_End:
+            r = self._playback_range()
+            self._go_frame((r.end - 1) if r else self.controller.frame_count - 1)
+            return True
+        if key == Qt.Key.Key_V:
+            self._set_tool(CanvasTool.SELECT)
+            return True
+        if key == Qt.Key.Key_A:
+            self._set_tool(CanvasTool.ADD)
+            return True
+        if key == Qt.Key.Key_R:
+            self._set_tool(CanvasTool.ROI)
+            return True
+        if key == Qt.Key.Key_M:
+            self._set_tool(CanvasTool.MEASURE)
+            return True
+        if key == Qt.Key.Key_F and not ctrl:
+            self.canvas.fit_to_window()
+            return True
+        if key in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace):
+            if ctrl:
+                self._delete_selected_tracks()
+            else:
+                self._delete_selected_observations()
+            return True
+        return False
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        focus = QApplication.focusWidget()
+        if not _is_text_input(focus) and self._handle_shortcut_key(event):
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    # ----- welcome / recent / recovery ----------------------------------
+    def _refresh_welcome_if_visible(self) -> None:
+        if self.stack.currentIndex() == 0:
+            self._refresh_welcome()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._refresh_welcome_if_visible()
+
+    # ----- preferences / about / dialogs --------------------------------
+    def open_preferences(self) -> None:
+        from qtracker.core.config import list_presets
+        dialog = PreferencesDialog(self)
+        try:
+            presets = list_presets(app_paths.presets_dir(), app_paths.bundled_presets_dir())
+        except Exception:
+            presets = []
+        dialog.load_settings(self.app_settings, presets)
+        if dialog.exec():
+            new_settings = dialog.build_settings()
+            self.controller.reload_app_settings(new_settings)
+            self.app_settings = new_settings
+            self._persist_settings()
+            app = QApplication.instance()
+            if app is not None:
+                apply_theme(app, new_settings.theme)
+            self.parameter_panel.set_auto_preview(bool(new_settings.auto_preview))
+            self._set_status(self.tr("偏好设置已保存"))
+
+    def open_about(self) -> None:
+        dialog = AboutDialog(self)
+        dialog.exec()
+
+    # ----- drag/drop & close --------------------------------------------
+    def dragEnterEvent(self, event) -> None:  # noqa: N802
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dropEvent(self, event) -> None:  # noqa: N802
+        urls = [u.toLocalFile() for u in event.mimeData().urls() if u.isLocalFile()]
+        if not urls:
+            return
+        if len(urls) > 1:
+            self._on_toast("info", self.tr("仅支持单文档，已打开第一个文件"))
+        self.open_path(urls[0])
+        event.acceptProposedAction()
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        if not self.controller.maybe_save():
+            event.ignore()
+            return
+        try:
+            self.app_settings.window_geometry = bytes(self.saveGeometry().toBase64()).decode("ascii")
+            self.app_settings.window_state = bytes(self.saveState().toBase64()).decode("ascii")
+            self._persist_settings()
+        except Exception:
+            logger.debug("保存窗口几何失败", exc_info=True)
+        try:
+            self.playback.shutdown()
+        except Exception:
+            pass
+        try:
+            self.controller.shutdown()
+        except Exception:
+            logger.exception("关闭控制器失败")
+        super().closeEvent(event)

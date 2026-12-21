@@ -1,5 +1,18 @@
 # Changelog
 
+## v3.4 (feature-v3)
+
+- 新增 `qtracker.app` 与新版 `MainWindow`：欢迎页、编辑器壳（左粒子列表/中自绘画布+时间线/右分析·显示·校准面板）、结果停靠面板、任务中心、状态栏任务摘要、Toast 通知、浅/深/系统主题、偏好设置、拖放与命令行打开；删除整个旧 `src/` 应用代码与旧导出/结果窗口。
+- 新增配置与迁移：`qtracker.app_paths`（`QStandardPaths` 路径）、`settings.json`、首次启动旧 `config.ini` → `legacy-v2.qpreset` 预设 + `config.ini.v2.bak` 备份 + 迁移提示；内置/用户预设保存/删除/导入/导出。
+- 新增无 Qt 的 `core/project/document.py`（`Document`/顶层参数合并/快照复制）与 `TrackSet.copy()/subset()`；`core/io/export.py` 支持 CSV（UTF-8-SIG、动态单位列、NaN 空值）、JSON（schema_version=1/units/calibration/可选 summary）、XLSX（可选 `openpyxl`，缺失时清晰错误）及原子临时文件/取消清理。
+- 新增 `ui/commands.py` 全套 `QUndoCommand`（添加/移动、删除观测/轨迹、合并、拆分、重命名、补齐缺口、重新分析 `ReplaceTracksCommand`），保证撤销/重做往返与 `next_id` 单调不复用。
+- 新增 `DocumentController`：文档生命周期、撤销栈与 dirty 规则（参数/显示/校准/ROI/帧范围非撤销标脏）、`maybe_save`/保存/另存/自动保存/崩溃恢复、最近项目/视频、只读源缺失流程、源重定位校验、分析与预览任务协调、导出快照与默认值记忆；`PreviewController` 150 ms 防抖/取消/过期丢弃；`MetricsController` 后台计算/令牌校验；`ExportController` 视频/数据后台导出与通知。
+- 新增粒子列表/指标明细/轨迹汇总模型、速度曲线图、颜色与渐变编辑器、时间线滑块、参数/显示/校准页、结果面板、任务中心、导出向导与源定位/偏好/关于/保存预设对话框；`TaskManager` 支持 `replace_existing`、历史快照 `tasks_snapshot()/history()`（最近 20 条）与 `remove_finished()`；`FrameProvider` 增加 `clear()`/`set_cache_budget()`/`sig_meta_indexed`。
+- 画布增量：`set_preview_result` 预览掩膜/青色检测点、无源只读时在深色底绘制轨迹、分析 ROI 青色虚线/导出 ROI 绿色实线、右键补齐缺口/在光标处添加观测；ADD 工具支持可编辑编号并在添加后自动跳到未使用编号。
+- 新 UI 用户可见文案使用 `tr()`（为 v3.5 提取准备）；`ui/errors.py` 将 core 异常映射为本地化消息。
+- 新增 `tools/bench/bench_v34.py` 与 `docs/benchmarks/v3.4.{md,json}`：100 万观测大项目保存约 0.57 s、打开约 0.48 s（≤2 s 目标）、预览包含防抖约 0.16 s（≤0.3 s 目标）、自动保存后台写入期间主线程事件循环最大间隔约 20 ms。
+- 测试：重写并新增 core document/io export/commands/controllers/migration/新主窗口全流程与启动冒烟测试；`src/` 相关旧测试移除。
+
 ## v3.3 (feature-v3)
 
 - 新增 `qtracker.core.render`：纯数据 `DisplayList` 图元（点/轨迹/标签/矩形/线/比例尺）、`build_display_list`

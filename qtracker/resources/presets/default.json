@@ -17,7 +17,7 @@
       "background_kernel": 51,
       "opening_size": 0,
       "closing_size": 0,
-      "min_area": 30.0,
+      "min_area": 10.0,
       "max_area": 3000.0,
       "split_enabled": false,
       "split_radius": 10.0,

@@ -1,0 +1,59 @@
+{
+  "created_at": "2026-12-21 18:54:01",
+  "version": "3.4.0",
+  "environment": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "processor": "Intel64 Family 6 Model 140 Stepping 1, GenuineIntel",
+    "cpu_count": 8,
+    "memory_total_gb": 31.7,
+    "python": "3.12.14",
+    "pyside6": "6.9.3",
+    "numpy": "2.5.5"
+  },
+  "metrics": {
+    "large_project": {
+      "tracks": 200,
+      "frames": 5000,
+      "observations": 1000000,
+      "save_s": 0.572,
+      "load_s": 0.48,
+      "file_size_mb": 12.4,
+      "rss_before_mb": 223.6,
+      "rss_after_mb": 336.3,
+      "peak_rss_mb": 349.7,
+      "save_le_2s": true,
+      "load_le_2s": true
+    },
+    "results_models": {
+      "observations": 1000000,
+      "compute_metrics_s": 1.478,
+      "model_set_metrics_ms": 1.5,
+      "model_row_count": 1000000,
+      "scope_100_tracks_ms": 6.26,
+      "scope_switch_avg_ms": 3.44,
+      "cells_5000x13_ms": 537.95,
+      "summary_set_metrics_ms": 0.06,
+      "particle_sort_ms": 0.71,
+      "rss_before_mb": 228.6,
+      "rss_after_mb": 307.8
+    },
+    "preview_open": {
+      "video": "480x270x5 blobs",
+      "open_to_first_frame_s": 0.016,
+      "preview_request_to_result_s": 0.162,
+      "preview_debounce_s": 0.15,
+      "preview_detections": 3,
+      "preview_elapsed_ms": 5.11,
+      "preview_within_300ms": true
+    },
+    "autosave": {
+      "observations": 1000000,
+      "snapshot_submit_ms": 44.88,
+      "autosave_total_s": 0.599,
+      "event_loop_max_gap_ms": 19.82,
+      "event_loop_median_gap_ms": 5.83,
+      "autosave_file_exists": true,
+      "ui_responsive_max_gap_le_100ms": true
+    }
+  }
+}

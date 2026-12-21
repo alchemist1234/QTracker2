@@ -1,7 +1,7 @@
 import logging
 import sys
 
-from src.util.logging_setup import log_unhandled_exception, setup_logging
+from qtracker.logging_setup import log_unhandled_exception, setup_logging
 
 
 def test_setup_logging_writes_rotating_file(tmp_path):

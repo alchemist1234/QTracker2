@@ -1,1 +1,1 @@
-"""UI layer package."""
+"""Qt widgets, controllers, panels and dialogs."""

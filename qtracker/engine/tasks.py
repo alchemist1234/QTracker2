@@ -89,10 +89,13 @@ class TaskManager(QObject):
     sig_task_finished = Signal(object)
     _sig_dispatch = Signal(object)
 
-    def __init__(self, parent: QObject | None = None, max_workers: int = 3):
+    def __init__(
+        self, parent: QObject | None = None, max_workers: int = 3, history_limit: int = 20
+    ):
         super().__init__(parent)
         if max_workers <= 0:
             raise ValueError("max_workers 必须 >= 1")
+        self._history_limit = max(1, int(history_limit))
         self._lock = threading.RLock()
         self._condition = threading.Condition(self._lock)
         self._tasks: dict[str, _TaskRecord] = {}
@@ -111,11 +114,13 @@ class TaskManager(QObject):
         fn: Callable[[TaskContext], Any],
         *,
         exclusive_key: str | None = None,
+        replace_existing: bool = False,
         on_success: Callable[[Any], None] | None = None,
         on_finish: Callable[[TaskSnapshot], None] | None = None,
     ) -> str:
         if not callable(fn):
             raise TypeError("任务函数必须可调用")
+        conflicting_ids: list[str] = []
         with self._lock:
             if self._shutdown:
                 raise RuntimeError("TaskManager 已关闭")
@@ -124,10 +129,18 @@ class TaskManager(QObject):
                     if (
                         record.exclusive_key == exclusive_key
                         and record.snapshot.state in _ACTIVE_STATES
+                        and not record.finalized
                     ):
-                        raise TaskConflictError(
-                            f"已有使用 exclusive_key={exclusive_key!r} 的任务正在运行"
-                        )
+                        if not replace_existing:
+                            raise TaskConflictError(
+                                f"已有使用 exclusive_key={exclusive_key!r} 的任务正在运行"
+                            )
+                        conflicting_ids.append(record.snapshot.id)
+        for conflicting_id in conflicting_ids:
+            self.cancel(conflicting_id)
+        with self._lock:
+            if self._shutdown:
+                raise RuntimeError("TaskManager 已关闭")
             task_id = f"task-{next(self._counter)}"
             now = time.time()
             snapshot = TaskSnapshot(
@@ -222,6 +235,48 @@ class TaskManager(QObject):
             ]
         return sorted(snapshots, key=lambda s: s.started_at)
 
+    def tasks_snapshot(self) -> list[TaskSnapshot]:
+        """Return active task snapshots followed by recent finished tasks (newest first)."""
+        with self._lock:
+            active = [
+                record.snapshot
+                for record in self._tasks.values()
+                if not record.finalized and record.snapshot.state in _ACTIVE_STATES
+            ]
+            finished = [
+                record.snapshot
+                for record in self._tasks.values()
+                if record.finalized
+                or record.snapshot.state in _FINAL_STATES
+            ]
+        active.sort(key=lambda s: s.started_at)
+        finished.sort(key=lambda s: (s.finished_at or 0.0), reverse=True)
+        return active + finished[: self._history_limit]
+
+    def history(self, limit: int | None = None) -> list[TaskSnapshot]:
+        snapshots = self.tasks_snapshot()
+        if limit is None:
+            return snapshots
+        active = [s for s in snapshots if s.state in _ACTIVE_STATES]
+        finished = [s for s in snapshots if s.state not in _ACTIVE_STATES]
+        return active + finished[: max(0, int(limit))]
+
+    def recent_tasks(self, limit: int = 20) -> list[TaskSnapshot]:
+        return self.history(limit)
+
+    def remove_finished(self) -> int:
+        removed = 0
+        with self._lock:
+            finished_ids = [
+                task_id
+                for task_id, record in self._tasks.items()
+                if record.finalized or record.snapshot.state in _FINAL_STATES
+            ]
+            for task_id in finished_ids:
+                self._tasks.pop(task_id, None)
+                removed += 1
+        return removed
+
     def shutdown(self) -> None:
         self.cancel_all(wait_ms=100)
         with self._lock:
@@ -257,14 +312,27 @@ class TaskManager(QObject):
                     logger.exception("任务结束回调执行失败: %s", snapshot.id)
 
     def _run_task(self, task_id: str) -> None:
-        with self._lock:
-            record = self._tasks.get(task_id)
-            if record is None or record.finalized:
-                return
-            if record.cancel_event.is_set():
-                should_cancel = True
-            else:
-                should_cancel = False
+        should_cancel = False
+        context = None
+        while True:
+            with self._lock:
+                record = self._tasks.get(task_id)
+                if record is None or record.finalized:
+                    return
+                if record.cancel_event.is_set():
+                    should_cancel = True
+                    break
+                if record.exclusive_key is not None:
+                    conflict = any(
+                        other is not record
+                        and other.exclusive_key == record.exclusive_key
+                        and not other.finalized
+                        and other.snapshot.state in _ACTIVE_STATES
+                        for other in self._tasks.values()
+                    )
+                    if conflict:
+                        self._condition.wait(0.05)
+                        continue
                 record.snapshot = replace(
                     record.snapshot,
                     state=TaskState.RUNNING,
@@ -274,6 +342,7 @@ class TaskManager(QObject):
                 record.last_emit_monotonic = time.monotonic()
                 self._dispatch(("update", record.snapshot))
                 context = TaskContext(self, task_id, record.cancel_event)
+                break
         if should_cancel:
             self._finalize_task(task_id, TaskState.CANCELLED)
             return

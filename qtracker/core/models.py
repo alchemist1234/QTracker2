@@ -214,13 +214,19 @@ class Track:
                 raise CoreValidationError(f"轨迹 {self.id} 含非法观测来源值")
 
     def copy(self) -> "Track":
-        return Track(
-            self.id,
-            self.frames.copy(),
-            self.xs.copy(),
-            self.ys.copy(),
-            self.sources.copy(),
-        )
+        # Fast structural copy: arrays are copied and made read-only like a
+        # freshly constructed Track, without re-running full validation.
+        cloned = Track.__new__(Track)
+        cloned.id = self.id
+        cloned.frames = np.ascontiguousarray(self.frames.copy(), dtype=np.int32)
+        cloned.xs = np.ascontiguousarray(self.xs.copy(), dtype=np.float32)
+        cloned.ys = np.ascontiguousarray(self.ys.copy(), dtype=np.float32)
+        cloned.sources = np.ascontiguousarray(self.sources.copy(), dtype=np.uint8)
+        cloned.frames.setflags(write=False)
+        cloned.xs.setflags(write=False)
+        cloned.ys.setflags(write=False)
+        cloned.sources.setflags(write=False)
+        return cloned
 
     def get(self, frame: int) -> tuple[float, float] | None:
         if len(self.frames) == 0:
@@ -499,6 +505,37 @@ class TrackSet:
         self._tracks.clear()
         self._frame_index.clear()
         self.revision += 1
+
+
+    # ----- copy / subset -------------------------------------------------
+    def copy(self) -> "TrackSet":
+        """Return an independent deep copy preserving IDs, next_id and revision."""
+        cloned = TrackSet()
+        cloned._tracks = {tid: track.copy() for tid, track in self._tracks.items()}
+        cloned._frame_index = {frame: list(entries) for frame, entries in self._frame_index.items()}
+        cloned.next_id = self.next_id
+        cloned.revision = self.revision
+        return cloned
+
+    def subset(self, ids: Iterable[int]) -> "TrackSet":
+        """Return a new TrackSet containing only the requested existing IDs."""
+        requested: list[int] = []
+        seen: set[int] = set()
+        for raw in ids:
+            try:
+                tid = int(raw)
+            except (TypeError, ValueError):
+                continue
+            if tid in seen:
+                continue
+            seen.add(tid)
+            if tid in self._tracks:
+                requested.append(tid)
+        requested.sort()
+        tracks = [self._tracks[tid].copy() for tid in requested]
+        result = TrackSet.from_tracks(tracks, next_id=max(self.next_id, (max(requested) + 1) if requested else 1))
+        result.revision = self.revision
+        return result
 
     def validate(self) -> None:
         total = 0

@@ -1,0 +1,77 @@
+"""Light/dark/system theme application using Fusion style and palettes."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QPalette
+from PySide6.QtWidgets import QApplication
+
+SEMANTIC_COLORS = {
+    "accent": "#3d8bfd",
+    "success": "#2da44e",
+    "warning": "#c98a00",
+    "danger": "#d1242f",
+    "canvas_bg": "#202020",
+}
+CANVAS_BACKGROUND = QColor("#202020")
+
+
+def _is_dark_system(app: QApplication) -> bool:
+    try:
+        hints = app.styleHints()
+        scheme = hints.colorScheme()
+        if hasattr(scheme, "name"):
+            return "Dark" in scheme.name
+        return int(scheme) == 2
+    except Exception:
+        return False
+
+
+def _light_palette() -> QPalette:
+    palette = QPalette()
+    palette.setColor(QPalette.ColorRole.Window, QColor(245, 245, 247))
+    palette.setColor(QPalette.ColorRole.WindowText, QColor(24, 24, 27))
+    palette.setColor(QPalette.ColorRole.Base, QColor(255, 255, 255))
+    palette.setColor(QPalette.ColorRole.AlternateBase, QColor(238, 238, 242))
+    palette.setColor(QPalette.ColorRole.Text, QColor(24, 24, 27))
+    palette.setColor(QPalette.ColorRole.Button, QColor(236, 236, 240))
+    palette.setColor(QPalette.ColorRole.ButtonText, QColor(24, 24, 27))
+    palette.setColor(QPalette.ColorRole.Highlight, QColor(61, 139, 253))
+    palette.setColor(QPalette.ColorRole.HighlightedText, QColor(255, 255, 255))
+    palette.setColor(QPalette.ColorRole.ToolTipBase, QColor(255, 255, 220))
+    palette.setColor(QPalette.ColorRole.ToolTipText, QColor(0, 0, 0))
+    return palette
+
+
+def _dark_palette() -> QPalette:
+    palette = QPalette()
+    palette.setColor(QPalette.ColorRole.Window, QColor(37, 37, 40))
+    palette.setColor(QPalette.ColorRole.WindowText, QColor(235, 235, 238))
+    palette.setColor(QPalette.ColorRole.Base, QColor(27, 27, 30))
+    palette.setColor(QPalette.ColorRole.AlternateBase, QColor(45, 45, 50))
+    palette.setColor(QPalette.ColorRole.Text, QColor(235, 235, 238))
+    palette.setColor(QPalette.ColorRole.Button, QColor(52, 52, 58))
+    palette.setColor(QPalette.ColorRole.ButtonText, QColor(235, 235, 238))
+    palette.setColor(QPalette.ColorRole.Highlight, QColor(61, 139, 253))
+    palette.setColor(QPalette.ColorRole.HighlightedText, QColor(255, 255, 255))
+    palette.setColor(QPalette.ColorRole.ToolTipBase, QColor(45, 45, 52))
+    palette.setColor(QPalette.ColorRole.ToolTipText, QColor(235, 235, 238))
+    return palette
+
+
+def apply_theme(app: QApplication, mode: str = "system") -> str:
+    """Apply theme and return the resolved mode ('light' or 'dark')."""
+    if app is None:
+        return "light"
+    mode = str(mode or "system")
+    dark = mode == "dark" or (mode == "system" and _is_dark_system(app))
+    try:
+        app.setStyle("Fusion")
+    except Exception:
+        pass
+    app.setPalette(_dark_palette() if dark else _light_palette())
+    return "dark" if dark else "light"
+
+
+def canvas_background_color(mode: str = "system") -> QColor:
+    return CANVAS_BACKGROUND

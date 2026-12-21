@@ -35,8 +35,11 @@ class AppSettings(_Model):
     theme: Literal["system", "light", "dark"] = "system"
     cache_budget_mb: int = Field(default=384, ge=64, le=8192)
     auto_analyze_on_open: bool = False
+    auto_preview: bool = True
     autosave_interval_s: int = Field(default=120, ge=30)
+    default_preset: str = "default"
     log_level: Literal["INFO", "DEBUG", "WARNING"] = "INFO"
+    pending_migration_notice: str = ""
     recent_projects: list[RecentEntry] = Field(default_factory=list, max_length=10)
     recent_videos: list[RecentEntry] = Field(default_factory=list, max_length=10)
     last_open_dir: str | None = None

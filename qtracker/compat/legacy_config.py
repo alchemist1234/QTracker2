@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import logging
+from contextlib import contextmanager
 from dataclasses import dataclass, field
+import sys
+import types
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +46,36 @@ _FRAME_LABEL_POS = {
     3: "right_bottom",
 }
 
+
+
+
+@contextmanager
+def _legacy_pickle_compat():
+    """Temporarily alias old ``src.model.models.GradientColor`` for legacy QSettings pickles."""
+    created: list[str] = []
+    module_name = "src.model.models"
+    try:
+        if module_name not in sys.modules:
+            for name in ("src", "src.model", module_name):
+                if name not in sys.modules:
+                    module = types.ModuleType(name)
+                    if name == "src":
+                        module.__path__ = []  # type: ignore[attr-defined]
+                    if name == "src.model":
+                        module.__path__ = []  # type: ignore[attr-defined]
+                    sys.modules[name] = module
+                    created.append(name)
+            @dataclass
+            class GradientColor:
+                pos: float = 0.0
+                color: QColor | None = None
+            GradientColor.__name__ = "GradientColor"
+            GradientColor.__qualname__ = "GradientColor"
+            setattr(sys.modules[module_name], "GradientColor", GradientColor)
+        yield
+    finally:
+        for name in reversed(created):
+            sys.modules.pop(name, None)
 
 class _Reader:
     def __init__(self, settings: QSettings):
@@ -442,42 +475,115 @@ def import_legacy_config(legacy_path: str | Path) -> LegacyImportResult:
         return _default_result([f"旧配置文件不存在: {path}"])
 
     warnings: list[str] = []
+    with _legacy_pickle_compat():
+        try:
+            settings = QSettings(str(path), QSettings.Format.IniFormat)
+            settings.setFallbacksEnabled(False)
+            reader = _Reader(settings)
+            warnings.extend(_ignored_key_warnings(reader))
+        except Exception as exc:
+            logger.warning("读取旧配置失败: %s", exc)
+            return _default_result([f"读取旧配置文件失败: {path} ({exc})"])
+
+        try:
+            analysis = _build_analysis(reader, warnings)
+        except Exception as exc:
+            logger.warning("迁移旧分析参数失败: %s", exc)
+            warnings.append(f"旧分析参数迁移失败，已使用默认分析参数: {exc}")
+            analysis = AnalysisParams(detection=DetectionParams(mode=DetectionMode.GRADIENT))
+
+        try:
+            display = _build_display(reader, warnings)
+        except Exception as exc:
+            logger.warning("迁移旧显示设置失败: %s", exc)
+            warnings.append(f"旧显示设置迁移失败，已使用默认显示设置: {exc}")
+            display = DisplaySettings(trail_mode="all")
+
+        scale_raw = reader.value("analyze/scale", 0)
+        scale = _to_float(scale_raw, 0.0)
+        if scale > 0:
+            calibration = Calibration(px_per_um=scale)
+        else:
+            calibration = Calibration()
+            if scale < 0:
+                warnings.append("旧参数 scale 无效（为负），已忽略")
+
+        return LegacyImportResult(
+            analysis=analysis,
+            display=display,
+            warnings=warnings,
+            source_keys=dict(reader.raw),
+            calibration=calibration,
+        )
+
+
+from dataclasses import dataclass as _dataclass
+
+
+@_dataclass
+class LegacyStartupResult:
+    migrated: bool
+    warnings: list[str]
+    preset_path: Path | None = None
+    settings_path: Path | None = None
+    backup_path: Path | None = None
+    legacy_path: Path | None = None
+
+
+def first_run_migration(
+    settings_path: str | Path,
+    presets_dir: str | Path,
+    legacy_candidates: list[str | Path] | None = None,
+    *,
+    bundled_presets_dir: str | Path | None = None,
+) -> LegacyStartupResult:
+    """First-run migration: import legacy INI as legacy-v2 preset + AppSettings."""
+    from qtracker import app_paths
+    from qtracker.core.config import AppSettings, Preset, save_app_settings, save_preset
+
+    settings_path = Path(settings_path)
+    if settings_path.exists():
+        return LegacyStartupResult(False, [])
+    candidates = [Path(p) for p in (legacy_candidates or app_paths.legacy_config_candidates())]
+    legacy_path = next((p for p in candidates if p.is_file()), None)
+    if legacy_path is None:
+        save_app_settings(settings_path, AppSettings())
+        return LegacyStartupResult(False, [], settings_path=settings_path)
+    result = import_legacy_config(legacy_path)
+    preset = Preset(
+        name="旧版配置（v2 迁移）",
+        description=f"从旧配置文件 {legacy_path.name} 自动迁移",
+        analysis=result.analysis,
+        display=result.display,
+    )
     try:
-        settings = QSettings(str(path), QSettings.Format.IniFormat)
-        settings.setFallbacksEnabled(False)
-        reader = _Reader(settings)
-        warnings.extend(_ignored_key_warnings(reader))
+        preset_path = save_preset(presets_dir, "legacy-v2", preset)
     except Exception as exc:
-        logger.warning("读取旧配置失败: %s", exc)
-        return _default_result([f"读取旧配置文件失败: {path} ({exc})"])
-
+        logger.warning("写入 legacy-v2 预设失败: %s", exc)
+        preset_path = None
+    warnings = list(result.warnings)
+    settings = AppSettings(
+        schema_version=1,
+        auto_analyze_on_open=True,
+        auto_preview=True,
+        default_preset="legacy-v2",
+        pending_migration_notice="\n".join(warnings),
+    )
+    save_app_settings(settings_path, settings)
+    backup_path = legacy_path.with_name(legacy_path.name + ".v2.bak")
+    backup_ok = False
     try:
-        analysis = _build_analysis(reader, warnings)
-    except Exception as exc:
-        logger.warning("迁移旧分析参数失败: %s", exc)
-        warnings.append(f"旧分析参数迁移失败，已使用默认分析参数: {exc}")
-        analysis = AnalysisParams(detection=DetectionParams(mode=DetectionMode.GRADIENT))
-
-    try:
-        display = _build_display(reader, warnings)
-    except Exception as exc:
-        logger.warning("迁移旧显示设置失败: %s", exc)
-        warnings.append(f"旧显示设置迁移失败，已使用默认显示设置: {exc}")
-        display = DisplaySettings(trail_mode="all")
-
-    scale_raw = reader.value("analyze/scale", 0)
-    scale = _to_float(scale_raw, 0.0)
-    if scale > 0:
-        calibration = Calibration(px_per_um=scale)
-    else:
-        calibration = Calibration()
-        if scale < 0:
-            warnings.append("旧参数 scale 无效（为负），已忽略")
-
-    return LegacyImportResult(
-        analysis=analysis,
-        display=display,
+        import shutil
+        if not backup_path.exists():
+            shutil.copyfile(legacy_path, backup_path)
+        backup_ok = True
+    except OSError as exc:
+        logger.warning("备份旧配置失败: %s", exc)
+    return LegacyStartupResult(
+        migrated=True,
         warnings=warnings,
-        source_keys=dict(reader.raw),
-        calibration=calibration,
+        preset_path=preset_path,
+        settings_path=settings_path,
+        backup_path=backup_path if backup_ok else None,
+        legacy_path=legacy_path,
     )

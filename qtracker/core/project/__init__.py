@@ -1,5 +1,6 @@
 """Project storage package."""
 
+from qtracker.core.project.document import Document
 from qtracker.core.project.model import (
     LoadedProject,
     ProjectData,
@@ -16,15 +17,20 @@ from qtracker.core.project.schema import (
 )
 from qtracker.core.project.store import (
     MIGRATIONS,
+    AutosaveInfo,
     autosave_path,
     load_project,
     migrate_json_schema,
+    remove_autosave,
     save_project,
+    scan_autosaves,
     write_autosave,
 )
 
 __all__ = [
+    "AutosaveInfo",
     "CURRENT_PROJECT_SCHEMA_VERSION",
+    "Document",
     "LoadedProject",
     "MIGRATIONS",
     "ProjectData",
@@ -37,6 +43,8 @@ __all__ = [
     "load_project",
     "locate_source",
     "migrate_json_schema",
+    "remove_autosave",
+    "scan_autosaves",
     "save_project",
     "source_fingerprint",
     "write_autosave",

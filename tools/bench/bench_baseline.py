@@ -36,7 +36,6 @@ from PySide6.QtCore import QBuffer, QByteArray, QRectF
 from PySide6.QtGui import QImage, QPixmap, QPainter, QColor
 from PySide6.QtWidgets import QApplication, QGraphicsScene, QGraphicsPixmapItem, QGraphicsEllipseItem
 
-from src.settings.settings import Settings
 from tests.fixtures.legacy_gradient_reference import legacy_detect_centers
 from tests.fixtures.video_factory import make_video
 
@@ -154,29 +153,51 @@ def _measure_load(video_path: Path, sample_frames: int) -> dict:
     }
 
 
-def _measure_analysis(video_path: Path, settings: Settings, analysis_fps: float | None = None) -> dict:
-    from src.settings.default_settings import SettingKey
+class _LegacySettings:
+    """Minimal INI reader for legacy v2 keys (used by the v3.0 baseline script)."""
 
+    def __init__(self, path: str):
+        from PySide6.QtCore import QSettings
+        self._settings = QSettings(path, QSettings.Format.IniFormat)
+
+    def value(self, key: str, default=None):
+        return self._settings.value(key, default)
+
+    def int_value(self, key: str, default: int = 0) -> int:
+        try:
+            return int(self.value(key, default))
+        except Exception:
+            return default
+
+    def boolean_value(self, key: str, default: bool = False) -> bool:
+        value = self.value(key, default)
+        if isinstance(value, str):
+            return value.lower() == "true"
+        return bool(value)
+
+
+def _measure_analysis(video_path: Path, settings, analysis_fps: float | None = None) -> dict:
     def read_int(key, default):
         try:
-            return int(settings.int_value(key))
+            v = settings.value(key, default)
+            return int(v) if v is not None else default
         except Exception:
             return default
 
     legacy_params = dict(
-        median_blur=read_int(SettingKey.median_blur, 1),
-        gaussian_blur=read_int(SettingKey.gaussian_blur, 3),
-        opening_size=read_int(SettingKey.opening_size, 1),
-        closing_size=read_int(SettingKey.closing_size, 1),
-        apply_hist_eq=bool(settings.boolean_value(SettingKey.apply_hist_eq)),
-        adaptive_hist_limit=read_int(SettingKey.adaptive_hist_limit, 0),
-        bilateral_size=read_int(SettingKey.bilateral_size, 6),
-        bilateral_color=read_int(SettingKey.bilateral_color, 75),
-        bilateral_space=read_int(SettingKey.bilateral_space, 75),
-        min_area=read_int(SettingKey.minimum_area_for_detection, 30),
-        max_area=read_int(SettingKey.maximum_area_for_detection, 3000),
-        derivative_order=read_int(SettingKey.derivative_order, 1),
-        kernel_size=read_int(SettingKey.kernel_size, 5),
+        median_blur=read_int("analyze/median_blur", 1),
+        gaussian_blur=read_int("analyze/gaussian_blur", 3),
+        opening_size=read_int("analyze/opening_size", 1),
+        closing_size=read_int("analyze/closing_size", 1),
+        apply_hist_eq=bool(settings.boolean_value("analyze/apply_hist_eq", False)),
+        adaptive_hist_limit=read_int("analyze/adaptive_hist_limit", 0),
+        bilateral_size=read_int("analyze/bilateral_size", 6),
+        bilateral_color=read_int("analyze/bilateral_color", 75),
+        bilateral_space=read_int("analyze/bilateral_space", 75),
+        min_area=read_int("analyze/minimum_area_for_detection", 30),
+        max_area=read_int("analyze/maximum_area_for_detection", 3000),
+        derivative_order=read_int("analyze/derivative_order", 1),
+        kernel_size=read_int("analyze/kernel_size", 5),
     )
     process = psutil.Process()
     start = time.perf_counter()
@@ -209,7 +230,7 @@ def _measure_analysis(video_path: Path, settings: Settings, analysis_fps: float 
 
 def _measure_export(
     video_path: Path,
-    settings: Settings,
+    settings,
     frames_base64: dict[int, bytes],
     particles: int,
     max_frames: int,
@@ -301,7 +322,7 @@ def _markdown_report(result: dict) -> str:
         f"| 全量加载耗时 | {m['load']['load_full_s']} s（{m['load']['load_full_fps']} 帧/秒） | 解码 + 逐帧 JPEG q=100 + Base64 |",
         f"| 全量帧 Base64 占用 | {m['load']['frames_base64_total_mb']} MB | 仅 Base64 字符串字节数，不含解码临时与 QImage |",
         f"| 加载前后进程内存 | {m['load']['rss_before_mb']} → {m['load']['rss_after_load_mb']} MB（峰值 {m['load']['peak_rss_after_load_mb']} MB） | 进程 RSS |",
-        f"| 帧切换解码耗时（Base64→JPEG→QPixmap） | {m['load']['frame_switch_decode_ms_median']} ms（中位数） | 不含 QGraphicsItem 全量重建（旧 `VideoScene.change_display` 另有图元开销） |",
+        f"| 帧切换解码耗时（Base64→JPEG→QPixmap） | {m['load']['frame_switch_decode_ms_median']} ms（中位数） | 不含 QGraphicsItem 全量重建（旧场景另有图元开销） |",
         f"| 全片分析耗时 | {m['analysis']['analyze_total_s']} s（{m['analysis']['analyze_fps']} 帧/秒） | 旧 `Analyzer.analyze` 默认参数；平均每帧检出 {m['analysis']['average_particles_per_frame']} 个轮廓 |",
         f"| 分析后峰值进程内存 | {m['analysis']['peak_rss_after_analyze_mb']} MB | 进程 RSS 峰值（见样本局限） |",
     ]
@@ -309,7 +330,7 @@ def _markdown_report(result: dict) -> str:
         export = m["export"]
         lines.extend(
             [
-                f"| 旧场景导出吞吐 | {export['export_fps']} 帧/秒（{export['export_frames']} 帧，{export['export_total_s']} s） | 主线程同步 `VideoScene.export`，含 QGraphicsScene 渲染与 {result['args']['particles']} 个模拟粒子 |",
+                f"| 旧场景导出吞吐 | {export['export_fps']} 帧/秒（{export['export_frames']} 帧，{export['export_total_s']} s） | 主线程同步旧场景导出，含 QGraphicsScene 渲染与 {result['args']['particles']} 个模拟粒子 |",
                 f"| 导出文件大小 | {export['export_file_size_bytes']} bytes | AVI/XVID 临时文件 |",
             ]
         )
@@ -371,7 +392,7 @@ def main(argv=None) -> int:
 
         video_size_mb = round(video_path.stat().st_size / (1024 * 1024), 2) if video_path.exists() else None
 
-        settings = Settings(str(args.config) if args.config else str(temp_dir / "bench_config.ini"))
+        settings = _LegacySettings(str(args.config) if args.config else str(temp_dir / "bench_config.ini"))
         if args.video is not None:
             cap = cv2.VideoCapture(str(video_path))
             video_width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))

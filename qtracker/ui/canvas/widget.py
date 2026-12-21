@@ -116,6 +116,7 @@ class CanvasWidget(QWidget):
         self._measure_drag: dict | None = None
         self._preview_mask: QImage | None = None
         self._preview_mask_roi: ROI | None = None
+        self._preview_points: list[tuple[float, float]] = []
         self._context_menu: QMenu | None = None
         self._context_menu_guard_until = 0.0
         self._update_cursor()
@@ -262,10 +263,43 @@ class CanvasWidget(QWidget):
         self._measure_drag = None
         self.update()
 
+    def set_preview_result(self, mask=None, roi: ROI | None = None, points=None) -> None:
+        """Show parameter preview mask and detected points (not part of export)."""
+        if mask is None:
+            self._preview_mask = None
+            self._preview_mask_roi = roi
+        else:
+            self.set_preview_mask(mask, roi)
+        self._preview_points = []
+        if points is not None:
+            if hasattr(points, "xs") and hasattr(points, "ys"):
+                try:
+                    points = list(zip(points.xs.tolist(), points.ys.tolist()))
+                except Exception:
+                    points = []
+            elif isinstance(points, np.ndarray):
+                points = points.tolist()
+            for item in points:
+                try:
+                    if hasattr(item, "x") and hasattr(item, "y"):
+                        self._preview_points.append((float(item.x), float(item.y)))
+                    elif isinstance(item, (tuple, list)) and len(item) >= 2:
+                        self._preview_points.append((float(item[0]), float(item[1])))
+                except Exception:
+                    continue
+        self.update()
+
+    def clear_preview_result(self) -> None:
+        self._preview_mask = None
+        self._preview_mask_roi = None
+        self._preview_points = []
+        self.update()
+
     def set_preview_mask(self, mask: np.ndarray | None, roi: ROI | None = None) -> None:
         self._preview_mask_roi = roi
         if mask is None:
             self._preview_mask = None
+            self._preview_points = []
             self.update()
             return
         array = np.asarray(mask)
@@ -394,7 +428,9 @@ class CanvasWidget(QWidget):
         painter = QPainter(self)
         try:
             painter.fillRect(self.rect(), QColor(32, 32, 32))
-            if self._image is not None and self._pixmap_cache is not None:
+            has_image = self._image is not None and self._pixmap_cache is not None
+            dl = self._drag_preview_dl if self._drag_preview_dl is not None else self._display_list
+            if has_image:
                 image_rect_view = QRectF(
                     self._offset.x(),
                     self._offset.y(),
@@ -412,7 +448,6 @@ class CanvasWidget(QWidget):
                     QRectF(0.0, 0.0, float(pixmap.width()), float(pixmap.height())),
                 )
                 painter.restore()
-
                 if self._preview_mask is not None:
                     painter.save()
                     painter.setRenderHint(
@@ -438,8 +473,10 @@ class CanvasWidget(QWidget):
                         ),
                     )
                     painter.restore()
-
-                dl = self._drag_preview_dl if self._drag_preview_dl is not None else self._display_list
+            elif self._image_width <= 0 or self._image_height <= 0:
+                if dl is not None and dl.image_width > 0 and dl.image_height > 0:
+                    self._set_frame_size(dl.image_width, dl.image_height, refit=self._fit_mode)
+            if self._image_width > 0 and self._image_height > 0 and (dl is not None or has_image):
                 if dl is not None:
                     transform = QTransform()
                     transform.translate(self._offset.x(), self._offset.y())
@@ -451,7 +488,27 @@ class CanvasWidget(QWidget):
                         clip=QRectF(0.0, 0.0, float(self._image_width), float(self._image_height)),
                         resolved_fonts=self._resolved_fonts,
                     )
-
+                if self._preview_points:
+                    painter.save()
+                    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+                    painter.setClipRect(
+                        QRectF(
+                            self._offset.x(), self._offset.y(),
+                            self._image_width * self._scale, self._image_height * self._scale,
+                        )
+                    )
+                    pen = QPen(QColor("#00E5FF"), 1.5)
+                    painter.setPen(pen)
+                    painter.setBrush(Qt.BrushStyle.NoBrush)
+                    for px, py in self._preview_points:
+                        vx = self._offset.x() + px * self._scale
+                        vy = self._offset.y() + py * self._scale
+                        painter.drawEllipse(QPointF(vx, vy), 5.0, 5.0)
+                        painter.drawLine(QPointF(vx - 7.0, vy), QPointF(vx - 2.0, vy))
+                        painter.drawLine(QPointF(vx + 2.0, vy), QPointF(vx + 7.0, vy))
+                        painter.drawLine(QPointF(vx, vy - 7.0), QPointF(vx, vy - 2.0))
+                        painter.drawLine(QPointF(vx, vy + 2.0), QPointF(vx, vy + 7.0))
+                    painter.restore()
                 self._paint_overlays(painter)
             else:
                 self._paint_empty_hint(painter)
@@ -485,7 +542,7 @@ class CanvasWidget(QWidget):
                 path.addRect(QRectF(self.rect()))
                 path.addRect(rect)
                 painter.fillPath(path, QColor(0, 0, 0, 80))
-            color = QColor("#22CC4A") if kind == "export" else QColor("#FFA500")
+            color = QColor("#22CC4A") if kind == "export" else QColor("#00C8FF")
             pen = QPen(color)
             pen.setWidthF(2.0)
             if kind == "analysis":
@@ -1122,6 +1179,11 @@ class CanvasWidget(QWidget):
                 {"track_id": int(single_id)},
             )
             add_action(
+                "补齐缺口",
+                "interpolate_gap",
+                {"track_id": int(single_id)},
+            )
+            add_action(
                 "重命名/改编号",
                 "relabel_track",
                 {"track_id": int(single_id)},
@@ -1139,6 +1201,12 @@ class CanvasWidget(QWidget):
         add_action(
             "指定编号添加…",
             "add_with_id",
+            {"image_pos": (float(image_pt.x()), float(image_pt.y()))},
+            enabled=in_image and self._image_width > 0 and self._image_height > 0,
+        )
+        add_action(
+            "在光标处添加观测",
+            "add_observation_at",
             {"image_pos": (float(image_pt.x()), float(image_pt.y()))},
             enabled=in_image and self._image_width > 0 and self._image_height > 0,
         )

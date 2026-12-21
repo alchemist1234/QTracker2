@@ -1,0 +1,158 @@
+"""Particle list panel with filtering, multi-selection and context actions."""
+
+from __future__ import annotations
+
+from PySide6.QtCore import QPoint, Qt, Signal
+from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QLabel, QLineEdit, QMenu, QTableView, QVBoxLayout, QWidget
+
+from qtracker.core.util import split_indexes_text
+from qtracker.ui.models import ParticleListModel
+
+
+class ParticleListPanel(QWidget):
+    sig_selection_changed = Signal(object)
+    sig_filter_changed = Signal(object)
+    sig_context_action = Signal(str, object)
+    sig_track_activated = Signal(int)
+
+    def __init__(self, parent: QWidget | None = None):
+        super().__init__(parent)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(4, 4, 4, 4)
+        top = QHBoxLayout()
+        self.filter_edit = QLineEdit(self)
+        self.filter_edit.setPlaceholderText(self.tr("筛选粒子，如 1-5 10,15"))
+        self.filter_edit.setClearButtonEnabled(True)
+        self.filter_hint = QLabel("", self)
+        self.filter_hint.setStyleSheet("color: #b26a00;")
+        top.addWidget(self.filter_edit, 1)
+        layout.addLayout(top)
+        layout.addWidget(self.filter_hint)
+        self.table_view = QTableView(self)
+        self.model = ParticleListModel(self)
+        self.table_view.setModel(self.model)
+        self.table_view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table_view.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.table_view.setSortingEnabled(True)
+        self.table_view.verticalHeader().setVisible(False)
+        self.table_view.horizontalHeader().setStretchLastSection(True)
+        self.table_view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        layout.addWidget(self.table_view, 1)
+        self.stats_label = QLabel(self.tr("显示 0 / 总 0 条轨迹"), self)
+        layout.addWidget(self.stats_label)
+        self._syncing_selection = False
+        self._selection: frozenset[int] = frozenset()
+        self.filter_edit.textChanged.connect(self._on_filter_text)
+        self.table_view.selectionModel().selectionChanged.connect(self._on_view_selection)
+        self.table_view.doubleClicked.connect(self._on_double_clicked)
+        self.table_view.customContextMenuRequested.connect(self._show_context_menu)
+
+    # ----- state setters -------------------------------------------------
+    def set_track_set(self, track_set, metrics=None) -> None:
+        self.model.set_track_set(track_set, filter_ids=self._current_filter(), metrics=metrics)
+        self._update_stats()
+
+    def set_metrics(self, metrics) -> None:
+        self.model.set_metrics(metrics)
+        self._update_stats()
+
+    def set_particle_colors(self, colors) -> None:
+        self.model.set_particle_colors(colors)
+
+    def set_selection(self, ids) -> None:
+        new_selection = frozenset(int(i) for i in (ids or ()))
+        self._selection = new_selection
+        self._syncing_selection = True
+        try:
+            selection_model = self.table_view.selectionModel()
+            selection_model.clearSelection()
+            from PySide6.QtCore import QItemSelectionModel
+            for tid in new_selection:
+                row = self.model.row_for_track_id(tid)
+                if row >= 0:
+                    index = self.model.index(row, 0)
+                    selection_model.select(index, QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows)
+        finally:
+            self._syncing_selection = False
+
+    def selected_ids(self) -> frozenset[int]:
+        rows = {idx.row() for idx in self.table_view.selectionModel().selectedRows()}
+        ids = set()
+        for row in rows:
+            tid = self.model.track_id_at(row)
+            if tid is not None:
+                ids.add(tid)
+        return frozenset(ids)
+
+    def set_filter_ids(self, ids) -> None:
+        if ids is None:
+            self.model.set_filter_ids(None)
+        else:
+            values = frozenset(int(i) for i in ids)
+            self.model.set_filter_ids(values or None)
+        self._update_stats()
+
+    def _current_filter(self):
+        text = self.filter_edit.text().strip()
+        if not text:
+            return None
+        ids = split_indexes_text(text)
+        return ids or None
+
+    def _update_stats(self) -> None:
+        total = 0
+        if self.model.track_set is not None:
+            total = len(self.model.track_set.ids())
+        shown = self.model.rowCount()
+        self.stats_label.setText(self.tr("显示 {shown} / 总 {total} 条轨迹").format(shown=shown, total=total))
+
+    # ----- slots ---------------------------------------------------------
+    def _on_filter_text(self, text: str) -> None:
+        stripped = text.strip()
+        if not stripped:
+            self.filter_hint.setText("")
+            self.model.set_filter_ids(None)
+            self.sig_filter_changed.emit(None)
+        else:
+            ids = split_indexes_text(stripped)
+            if not ids:
+                self.filter_hint.setText(self.tr("未识别到编号，已显示全部"))
+                self.model.set_filter_ids(None)
+                self.sig_filter_changed.emit(None)
+            else:
+                self.filter_hint.setText("")
+                self.model.set_filter_ids(ids)
+                self.sig_filter_changed.emit(frozenset(ids))
+        self._update_stats()
+
+    def _on_view_selection(self, *_args) -> None:
+        if self._syncing_selection:
+            return
+        ids = self.selected_ids()
+        if ids != self._selection:
+            self._selection = ids
+            self.sig_selection_changed.emit(ids)
+
+    def _on_double_clicked(self, index) -> None:
+        tid = self.model.track_id_at(index.row()) if index.isValid() else None
+        if tid is not None:
+            self.sig_track_activated.emit(int(tid))
+
+    def _show_context_menu(self, pos: QPoint) -> None:
+        index = self.table_view.indexAt(pos)
+        tid = self.model.track_id_at(index.row()) if index.isValid() else None
+        ids = self.selected_ids()
+        if tid is not None and tid not in ids:
+            ids = frozenset({tid})
+        payload = {"selection": ids, "track_id": tid, "source": "particle_list"}
+        menu = QMenu(self)
+        def add(label, name, enabled=True):
+            action = menu.addAction(label)
+            action.setEnabled(enabled)
+            action.triggered.connect(lambda _=False, n=name: self.sig_context_action.emit(n, payload))
+            return action
+        add(self.tr("删除轨迹"), "delete_tracks", bool(ids))
+        add(self.tr("合并所选粒子"), "merge_selected", len(ids) >= 2)
+        add(self.tr("重命名/改编号"), "relabel_track", bool(ids))
+        add(self.tr("缩放到所选"), "zoom_to_selection", bool(ids))
+        menu.popup(self.table_view.viewport().mapToGlobal(pos))

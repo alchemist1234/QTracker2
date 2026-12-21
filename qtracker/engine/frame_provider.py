@@ -28,6 +28,7 @@ class FrameProvider(QObject):
     sig_frame_ready = Signal(int, int, object)  # frame_index, generation, ndarray
     sig_frame_failed = Signal(int, int, str)  # frame_index, generation, message
     sig_meta_updated = Signal(object, object)  # VideoMeta, VideoIndex
+    sig_meta_indexed = Signal(object, object)  # VideoMeta, VideoIndex (alias)
     sig_source_changed = Signal(int)  # generation
 
     def __init__(
@@ -39,6 +40,7 @@ class FrameProvider(QObject):
         parent: QObject | None = None,
     ):
         super().__init__(parent)
+        self._cache_mb = int(cache_mb)
         self._cache = cache if cache is not None else FrameCache(cache_mb * 1024 * 1024)
         self._source_factory = source_factory
         self._task_manager = task_manager
@@ -88,6 +90,42 @@ class FrameProvider(QObject):
 
     def get_cached(self, frame_index: int) -> np.ndarray | None:
         return self._cache.get(int(frame_index))
+
+    def set_cache_budget(self, cache_mb: int) -> None:
+        mb = int(cache_mb)
+        if mb < 1:
+            raise ValueError(f"缓存预算必须 >=1 MB: {cache_mb}")
+        self._cache_mb = mb
+        self._cache.set_budget(mb * 1024 * 1024)
+
+    @property
+    def cache_budget_mb(self) -> int:
+        return self._cache_mb
+
+    def clear(self) -> None:
+        """Drop the current source/decoded frames and cancel its index task."""
+        with self._condition:
+            self._generation += 1
+            generation = self._generation
+            old_index_task = self._index_task_id
+            self._index_task_id = None
+            self._path = None
+            self._meta = None
+            self._index = None
+            self._urgent = None
+            self._prefetch.clear()
+            self._discard_source = True
+            self._cache.invalidate()
+            self._condition.notify_all()
+            deadline = time.monotonic() + 0.5
+            while self._worker_source is not None and time.monotonic() < deadline:
+                self._condition.wait(0.02)
+        if old_index_task is not None and self._task_manager is not None:
+            try:
+                self._task_manager.cancel(old_index_task)
+            except Exception:
+                pass
+        self.sig_source_changed.emit(generation)
 
     # ----- source / index ------------------------------------------------
     def open_source(self, path: str | Path) -> VideoMeta:
@@ -182,6 +220,7 @@ class FrameProvider(QObject):
                 pass
             self._index_task_id = None
         self.sig_meta_updated.emit(self._meta, index)
+        self.sig_meta_indexed.emit(self._meta, index)
 
     # ----- frame requests ------------------------------------------------
     def _validate_index(self, index: int, meta: VideoMeta | None) -> str | None:
@@ -308,6 +347,7 @@ class FrameProvider(QObject):
                     if self._discard_source:
                         self._discard_source = False
                         self._close_worker_source()
+                        self._condition.notify_all()
                         continue
                     if self._urgent is not None:
                         index, generation = self._urgent

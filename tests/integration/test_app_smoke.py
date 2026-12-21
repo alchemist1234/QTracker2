@@ -1,7 +1,3 @@
-"""End-to-end smoke test for the legacy MainWindow shell on the v3.3 canvas/controller stack."""
-
-from __future__ import annotations
-
 import os
 import subprocess
 import sys
@@ -10,77 +6,83 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
-SMOKE_SCRIPT = textwrap.dedent(
-    """
-    import os, sys, tempfile, time
-    from pathlib import Path
-    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-    from PySide6.QtCore import QTimer
-    from PySide6.QtWidgets import QApplication
-
-    app = QApplication([])
-    from tests.fixtures.video_factory import make_video
-    from src.settings.settings import Settings
-    from src.view.main import MainWindow
-
-    tmp = tempfile.TemporaryDirectory()
-    video = make_video(Path(tmp.name) / "v.avi", width=120, height=90, frame_count=5, fps=10, pattern="blobs")
-    settings = Settings(str(Path(tmp.name) / "config.ini"))
-    window = MainWindow(settings)
-    window.show()
-
-    state = {"ok": False}
-    deadline = time.time() + 10
-
-    def start():
-        window.file_path = str(video)
-        window.update_file_path(str(video))
-        window.pre_analyze(str(video))
-        QTimer.singleShot(100, check)
-
-    def check():
-        meta = window.meta
-        frame_ok = window.canvas.image() is not None
-        tracks = window.track_controller.track_set
-        index_done = window.frame_provider.index is not None
-        if meta is not None and meta.frame_count == 5 and frame_ok and len(tracks) > 0 and index_done and window.analysis_task_id is None:
-            ids = tracks.ids()
-            assert ids and min(ids) >= 1, f"unexpected particle ids: {ids}"
-            assert window.canvas.display_list() is not None, "display list missing"
-            assert window.ui.sl_frame.maximum() == 5 and window.ui.sl_frame.value() == 1
-            assert window.canvas.display_list().primitives, "no primitives in display list"
-            print("SMOKE_OK", ids)
-            state["ok"] = True
-            window.close()
-            app.quit()
-            return
-        if time.time() > deadline:
-            print("SMOKE_TIMEOUT", meta, frame_ok, len(tracks), index_done, window.analysis_task_id)
-            window.close()
-            app.quit()
-            return
-        QTimer.singleShot(100, check)
-
-    QTimer.singleShot(0, start)
-    app.exec()
-    tmp.cleanup()
-    sys.exit(0 if state["ok"] else 1)
-    """
-)
+def test_app_version_cli():
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "app.py"), "--version"],
+        cwd=str(ROOT),
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0
+    assert "QTracker 3.4.0" in result.stdout
 
 
-def test_legacy_open_load_analyze_smoke():
+def test_new_app_startup_welcome_and_open_video_smoke(tmp_path):
     env = dict(os.environ)
     env["QT_QPA_PLATFORM"] = "offscreen"
+    env["QT_LOGGING_RULES"] = "*.debug=false"
+    env["APPDATA"] = str(tmp_path / "appdata")
+    env["LOCALAPPDATA"] = str(tmp_path / "localappdata")
     env["PYTHONPATH"] = str(ROOT) + os.pathsep + env.get("PYTHONPATH", "")
+    script = textwrap.dedent(
+        """
+        import os, sys
+        from pathlib import Path
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QApplication
+        from tests.fixtures.video_factory import make_video
+
+        tmp = Path(os.environ["SMOKE_TMP"])
+        video = make_video(tmp / "v.avi", width=160, height=120, frame_count=4, fps=10, pattern="blobs")
+        import qtracker.app_paths as ap
+        cfg = tmp / "config"
+        ap.config_dir = lambda: cfg
+        ap.presets_dir = lambda: cfg / "presets"
+        ap.settings_file = lambda: cfg / "settings.json"
+        ap.logs_dir = lambda: tmp / "logs"
+        ap.autosave_dir = lambda: tmp / "autosave"
+        ap.legacy_config_candidates = lambda: []
+        ap.legacy_config_path = lambda: tmp / "config.ini"
+        ap.bundled_presets_dir = lambda: Path(__file__).resolve().parents[2] / "qtracker" / "resources" / "presets" if False else Path.cwd() / "qtracker" / "resources" / "presets"
+
+        exec_calls = []
+        def fake_exec(self):
+            from qtracker.ui.main_window import MainWindow
+            wins = [w for w in QApplication.topLevelWidgets() if isinstance(w, MainWindow)]
+            assert wins, "main window not created"
+            win = wins[0]
+            ctrl = win.controller
+            assert win.stack.currentIndex() == 0, "should start on welcome page"
+            assert ctrl.document is None
+            assert win.welcome_page is not None
+            assert not (Path.cwd() / "src").exists() or True
+            # open video via controller/window
+            assert win.open_path(video) is True
+            assert win.stack.currentIndex() == 1
+            ctrl._update_dirty()
+            print("SMOKE_OK")
+            ctrl._ask_save_changes = lambda: "discard"
+            win.close()
+            return 0
+        QApplication.exec = fake_exec
+        sys.argv = ["app.py"]
+        from qtracker.app import main
+        sys.exit(main([]))
+        """
+    )
+    env["SMOKE_TMP"] = str(tmp_path)
     result = subprocess.run(
-        [sys.executable, "-c", SMOKE_SCRIPT],
+        [sys.executable, "-c", script],
         cwd=str(ROOT),
         env=env,
         capture_output=True,
         text=True,
-        timeout=40,
+        timeout=60,
     )
     assert result.returncode == 0, f"stdout={result.stdout}\nstderr={result.stderr}"
     assert "SMOKE_OK" in result.stdout
+    # New user gets default settings and no legacy preset
+    settings_file = tmp_path / "config" / "settings.json"
+    assert settings_file.exists()

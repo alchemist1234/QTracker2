@@ -7,9 +7,11 @@ import hashlib
 import json
 import os
 import re
+import logging
 import tempfile
 import time
 import zipfile
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -49,6 +51,7 @@ PROJECT_FILE_JSON = "project.json"
 PROJECT_FILE_TRACKS = "tracks.npz"
 PROJECT_FILE_THUMBNAIL = "thumbnail.png"
 EMPTY_FINGERPRINT = "sha256:" + "0" * 64
+logger = logging.getLogger(__name__)
 MIGRATIONS: dict[int, Callable[[dict], dict]] = {}
 
 
@@ -461,3 +464,49 @@ def write_autosave(
         ui_state=ui_state,
     )
     return target
+
+
+@dataclass(frozen=True)
+class AutosaveInfo:
+    path: Path
+    updated_at: str
+    source_filename: str
+    source_path: str | None
+    app_version: str
+
+
+def scan_autosaves(autosave_dir: str | Path) -> list[AutosaveInfo]:
+    """List readable autosave .qtrk files with manifest metadata (newest first)."""
+    directory = Path(autosave_dir)
+    if not directory.is_dir():
+        return []
+    results: list[AutosaveInfo] = []
+    for path in sorted(directory.glob("*.qtrk")):
+        try:
+            with zipfile.ZipFile(path) as archive:
+                raw = json.loads(archive.read(PROJECT_FILE_JSON).decode("utf-8"))
+            source = raw.get("source", {}) if isinstance(raw, dict) else {}
+            results.append(
+                AutosaveInfo(
+                    path=path,
+                    updated_at=str(raw.get("updated_at", "")) if isinstance(raw, dict) else "",
+                    source_filename=str(source.get("filename", "")) if isinstance(source, dict) else "",
+                    source_path=source.get("absolute_path") if isinstance(source, dict) else None,
+                    app_version=str(raw.get("app_version", "")) if isinstance(raw, dict) else "",
+                )
+            )
+        except Exception as exc:
+            logger.warning("跳过无法读取的自动保存文件: %s (%s)", path, exc)
+    results.sort(key=lambda info: info.updated_at, reverse=True)
+    return results
+
+
+def remove_autosave(path: str | Path) -> bool:
+    target = Path(path)
+    try:
+        if target.is_file():
+            target.unlink()
+            return True
+    except OSError as exc:
+        logger.warning("无法删除自动保存文件: %s (%s)", path, exc)
+    return False
