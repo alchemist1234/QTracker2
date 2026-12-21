@@ -86,14 +86,15 @@ class SystemThemeWatcher(QObject):
         super().__init__(parent)
         self._app = app
         self._mode = str(mode or "system")
-        self._connected = False
         try:
             hints = app.styleHints()
             if hasattr(hints, "colorSchemeChanged"):
                 hints.colorSchemeChanged.connect(self._on_system_changed)
-                self._connected = True
         except Exception:
             pass
+
+    def set_mode(self, mode: str) -> None:
+        self._mode = str(mode or "system")
 
     def _on_system_changed(self, *_args) -> None:
         if self._mode != "system":
@@ -111,9 +112,13 @@ def install_system_theme_watcher(app: QApplication, mode: str) -> SystemThemeWat
     old = getattr(app, "_theme_watcher", None)
     if old is not None:
         try:
-            old.deleteLater()
+            old.set_mode(mode)
+            return old
         except Exception:
-            pass
+            try:
+                old.deleteLater()
+            except Exception:
+                pass
     watcher = SystemThemeWatcher(app, mode)
     setattr(app, "_theme_watcher", watcher)
     return watcher

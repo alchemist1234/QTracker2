@@ -47,11 +47,10 @@ from qtracker.engine.tasks import TaskSnapshot, TaskState
 from qtracker.ui.canvas import CanvasTool, CanvasWidget
 from qtracker.ui.controllers import DocumentController, DocumentMode
 from qtracker.ui.dialogs import AboutDialog, ExportWizard, PreferencesDialog, SourceLocateDialog
-from qtracker.ui.errors import error_title, user_message
 from qtracker.ui.panels import ParticleListPanel, ResultsDock, TaskCenter
 from qtracker.ui.panels.parameter_panel import ParameterPanel
 from qtracker.ui.playback import PlaybackController
-from qtracker.ui.theme import apply_theme
+from qtracker.ui.theme import apply_theme, install_system_theme_watcher
 from qtracker.ui.timeline import TimelineBar
 from qtracker.ui.welcome_page import WelcomePage
 from qtracker.ui.widgets import BusyOverlay, ToastWidget
@@ -573,7 +572,8 @@ class MainWindow(QMainWindow):
     def _on_error(self, title: str, message: str) -> None:
         logger.error("%s: %s", title, message)
         self.status_message_label.setText(f"{title}：{message}")
-        detail = f"{message}\n\n{self.tr('日志目录')}：{app_paths.logs_dir()}"
+        log_dir_label = self.tr("日志目录")
+        detail = f"{message}\n\n{log_dir_label}：{app_paths.logs_dir()}"
         QMessageBox.warning(self, title, detail)
 
     def _on_busy_changed(self, busy: bool) -> None:
@@ -1495,6 +1495,7 @@ class MainWindow(QMainWindow):
             app = QApplication.instance()
             if app is not None:
                 apply_theme(app, new_settings.theme)
+                install_system_theme_watcher(app, new_settings.theme)
             self.parameter_panel.set_auto_preview(bool(new_settings.auto_preview))
             self._set_status(self.tr("偏好设置已保存"))
 

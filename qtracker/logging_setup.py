@@ -115,13 +115,21 @@ _faulthandler_file = None
 
 
 def enable_faulthandler(log_path: str | Path | None = None) -> bool:
-    """Enable faulthandler crash traceback into the log file (best effort)."""
+    """Enable faulthandler crash traceback into a dedicated non-rotating log file (best effort)."""
     global _faulthandler_file
     if not sys.platform.startswith(("win", "darwin")) and sys.platform != "linux":
         return False
+    handle = None
     try:
+        if _faulthandler_file is not None:
+            try:
+                faulthandler.disable()
+                _faulthandler_file.close()
+            except Exception:
+                pass
+            _faulthandler_file = None
         if log_path is not None:
-            path = Path(log_path)
+            path = Path(log_path).with_name("qtracker-fatal.log")
             path.parent.mkdir(parents=True, exist_ok=True)
             handle = open(path, "a", encoding="utf-8")
             faulthandler.enable(file=handle, all_threads=True)
@@ -130,5 +138,10 @@ def enable_faulthandler(log_path: str | Path | None = None) -> bool:
             faulthandler.enable(all_threads=True)
         return True
     except Exception:
+        if handle is not None:
+            try:
+                handle.close()
+            except Exception:
+                pass
         _logger.debug("无法启用 faulthandler", exc_info=True)
         return False

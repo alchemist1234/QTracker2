@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
+import os
 import signal
 import sys
 import threading
 import time
-from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path
 
@@ -28,7 +29,7 @@ from qtracker.core.params import AnalysisParams, DisplaySettings
 from qtracker.core.project import ProjectData, load_project, save_project
 from qtracker.core.timebase import TimeBase
 from qtracker.core.util import split_indexes_text
-from qtracker.engine.analysis_runner import run_analysis, run_preview
+from qtracker.engine.analysis_runner import run_analysis
 from qtracker.core.video.source import create_source
 
 BUNDLED_PRESETS = Path(__file__).resolve().parent / "resources" / "presets"
@@ -66,11 +67,25 @@ class CliTask:
 
 def _preset_dirs() -> list[Path]:
     dirs = [BUNDLED_PRESETS]
+    seen = {BUNDLED_PRESETS}
+
+    def add(path: Path) -> None:
+        if path not in seen:
+            seen.add(path)
+            dirs.append(path)
+
     for env_name in ("LOCALAPPDATA", "APPDATA"):
-        value = __import__("os").environ.get(env_name)
+        value = os.environ.get(env_name)
         if value:
-            dirs.append(Path(value) / "QTracker" / "QTracker" / "presets")
-            dirs.append(Path(value) / "QTracker" / "presets")
+            add(Path(value) / "QTracker" / "QTracker" / "presets")
+            add(Path(value) / "QTracker" / "presets")
+    home = Path.home()
+    if sys.platform == "darwin":
+        config = home / "Library" / "Preferences"
+    else:
+        config = Path(os.environ.get("XDG_CONFIG_HOME") or (home / ".config"))
+    add(config / "QTracker" / "QTracker" / "presets")
+    add(config / "QTracker" / "presets")
     return dirs
 
 
@@ -94,8 +109,11 @@ def _parse_roi(text: str) -> ROI:
     if len(parts) != 4:
         raise CliArgumentError("ROI 格式应为 x,y,w,h")
     try:
-        x, y, w, h = (int(float(p)) for p in parts)
-    except ValueError as exc:
+        values = [float(p) for p in parts]
+        if not all(math.isfinite(value) for value in values):
+            raise ValueError("非有限数值")
+        x, y, w, h = (int(value) for value in values)
+    except (ValueError, OverflowError) as exc:
         raise CliArgumentError(f"ROI 数值无效: {text}") from exc
     try:
         return ROI(x, y, w, h)
@@ -138,8 +156,8 @@ def _source_meta(video: Path) -> VideoMeta:
     from qtracker.engine.source_factory import ensure_frame_count
     source = create_source(video)
     try:
-        meta = source.meta
         total = ensure_frame_count(source)
+        meta = source.meta
         return VideoMeta(
             width=meta.width,
             height=meta.height,
@@ -190,10 +208,10 @@ def cmd_analyze(args) -> int:
     if args.roi:
         updates["roi"] = _parse_roi(args.roi)
     if args.scale is not None:
-        if args.scale <= 0:
-            raise CliArgumentError("--scale 必须大于 0")
-    if args.fps is not None and args.fps <= 0:
-        raise CliArgumentError("--fps 必须大于 0")
+        if not math.isfinite(args.scale) or args.scale <= 0:
+            raise CliArgumentError("--scale 必须为大于 0 的有限数值")
+    if args.fps is not None and (not math.isfinite(args.fps) or args.fps <= 0):
+        raise CliArgumentError("--fps 必须为大于 0 的有限数值")
     meta = _source_meta(video)
     if args.frames:
         updates["frame_range"] = _parse_frames(args.frames, meta.frame_count or 0)

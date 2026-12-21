@@ -100,7 +100,8 @@ class TaskCenter(QDockWidget):
             if snapshot.error:
                 try:
                     from qtracker import app_paths
-                    item.setToolTip(f"{snapshot.error}\n{self.tr('日志目录')}：{app_paths.logs_dir()}")
+                    log_dir_label = self.tr("日志目录")
+                    item.setToolTip(f"{snapshot.error}\n{log_dir_label}：{app_paths.logs_dir()}")
                 except Exception:
                     item.setToolTip(str(snapshot.error))
             item.setData(Qt.ItemDataRole.UserRole, snapshot.id)

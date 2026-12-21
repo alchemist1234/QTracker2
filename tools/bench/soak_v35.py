@@ -17,7 +17,6 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import sys
 import psutil
 from PySide6.QtCore import QEventLoop, QTimer
 from PySide6.QtWidgets import QApplication
@@ -48,15 +47,19 @@ def run_soak(cycles: int = 3, export_every: int = 1) -> dict:
         presets_dir=tmp / "presets",
         save_settings=False,
     )
+    if cycles < 1:
+        raise SystemExit("cycles must be >= 1")
     rss_samples = []
     thread_samples = []
     results = []
+    ready: list[int] = []
+    ctrl.sig_frame_ready.connect(lambda idx, g, a: ready.append(idx))
     try:
         for i in range(cycles):
-            ready = []
-            ctrl.sig_frame_ready.connect(lambda idx, g, a: ready.append(idx))
+            ready.clear()
             t0 = time.perf_counter()
-            ok = ctrl.open_video(sample)
+            if not ctrl.open_video(sample):
+                raise RuntimeError(f"soak: failed to open sample video: {sample}")
             while 0 not in ready and time.perf_counter() - t0 < 5:
                 _pump(5)
             if ctrl.start_analysis():
@@ -66,10 +69,14 @@ def run_soak(cycles: int = 3, export_every: int = 1) -> dict:
             tracks = len(ctrl.document.data.tracks) if ctrl.document else 0
             if export_every and (i + 1) % export_every == 0:
                 out = tmp / f"cycle_{i}.csv"
-                ctrl.submit_data_export(None, "csv", False, out)
+                task_id = ctrl.submit_data_export(None, "csv", False, out)
+                if task_id is None:
+                    raise RuntimeError("soak: failed to submit data export")
                 t2 = time.perf_counter()
                 while ctrl.export_controller.active_data_task_id is not None and time.perf_counter() - t2 < 10:
                     _pump(10)
+                if not out.is_file():
+                    raise RuntimeError(f"soak: export output missing: {out}")
             ctrl.close_document()
             _pump(20)
             gc.collect()

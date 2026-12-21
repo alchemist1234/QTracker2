@@ -11,8 +11,9 @@ if [[ -z "$IDENTITY" ]]; then
   exit 1
 fi
 
+MAIN_EXE="$APP/Contents/MacOS/QTracker"
 echo "Signing nested Mach-O binaries ..."
-find "$APP" -type f \( -name '*.dylib' -o -name '*.so' -o -perm -111 \) ! -path '*/Contents/MacOS/*' | while read -r bin; do
+find "$APP" -type f \( -name '*.dylib' -o -name '*.so' -o -perm -111 \) ! -path "$MAIN_EXE" | while read -r bin; do
   if file "$bin" | grep -q "Mach-O"; then
     codesign --force --timestamp --options runtime --sign "$IDENTITY" --entitlements "$ENTITLEMENTS" "$bin"
   fi
@@ -33,7 +34,7 @@ else
   TARGET="$APP"
 fi
 
-if [[ -n "${MACOS_NOTARY_APPLE_ID:-}" && -n "${MACOS_NOTARY_TEAM_ID:-}" && -n "${MACOS_NOTARY_PASSWORD:-}" ]]; then
+if [[ -n "${MACOS_NOTARY_PROFILE:-}" ]] || [[ -n "${MACOS_NOTARY_APPLE_ID:-}" && -n "${MACOS_NOTARY_TEAM_ID:-}" && -n "${MACOS_NOTARY_PASSWORD:-}" ]]; then
   echo "Submitting for notarization ..."
   if [[ -n "${MACOS_NOTARY_PROFILE:-}" ]]; then
     xcrun notarytool submit "$TARGET" --keychain-profile "$MACOS_NOTARY_PROFILE" --wait
@@ -49,7 +50,7 @@ if [[ -n "${MACOS_NOTARY_APPLE_ID:-}" && -n "${MACOS_NOTARY_TEAM_ID:-}" && -n "$
     spctl -a -t open --context context:primary-signature -v "$TARGET" || true
   else
     xcrun stapler validate "$APP"
-    spctl -a -vvv -t install "$ARCH_APP" 2>/dev/null || spctl -a -vvv -t install "$APP" || true
+    spctl -a -vvv -t install "$APP" || true
   fi
 else
   echo "WARNING: notarization credentials not set; skipped notarization (unsigned/adhoc artifact for internal testing)" >&2

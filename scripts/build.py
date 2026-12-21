@@ -69,6 +69,9 @@ def build_command(output_dir: Path, *, version: str = __version__) -> list[str]:
         "--nofollow-import-to=IPython",
         "--nofollow-import-to=tests",
         f"--include-data-dir={ROOT / 'qtracker' / 'resources'}=qtracker/resources",
+        f"--include-data-file={ROOT / 'resources' / 'favicon.ico'}=resources/favicon.ico",
+        f"--include-data-file={ROOT / 'resources' / 'icons' / 'about.png'}=resources/icons/about.png",
+        f"--include-data-file={ROOT / 'resources' / 'icons' / 'cursor-default.png'}=resources/icons/cursor-default.png",
         f"--include-data-dir={ROOT / 'translations'}=translations",
         f"--include-data-file={ROOT / 'THIRD_PARTY_NOTICES.md'}=THIRD_PARTY_NOTICES.md",
         f"--include-data-file={ROOT / 'LICENSE'}=LICENSE",
@@ -187,10 +190,15 @@ def main(argv=None) -> int:
     if proc.returncode != 0:
         return proc.returncode
     system = platform.system()
+    expected_suffix = ".app" if system == "Darwin" else ".dist"
     built = output_dir / ("QTracker.app" if system == "Darwin" else "QTracker.dist")
     if not built.exists():
-        candidates = list(output_dir.glob("*QTracker*"))
-        built = candidates[0] if candidates else built
+        candidates = sorted(
+            p for p in output_dir.glob("QTracker*")
+            if p.is_dir() and p.suffix == expected_suffix
+        )
+        if len(candidates) == 1:
+            built = candidates[0]
     if system == "Darwin":
         target = output_dir / "QTracker.app"
         if built.exists() and built != target and built.is_dir():
@@ -206,6 +214,9 @@ def main(argv=None) -> int:
                 shutil.rmtree(target, ignore_errors=True)
             built.rename(target)
             built = target
+    if not built.exists():
+        sys.stderr.write(f"Build output not found after Nuitka run: {built}\n")
+        return 1
     print(f"Build finished: {built}")
     return 0
 

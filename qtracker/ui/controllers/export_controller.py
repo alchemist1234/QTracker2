@@ -9,10 +9,12 @@ from PySide6.QtCore import QObject, Signal
 
 from qtracker.core.config import ExportDefaults
 from qtracker.core.config.store import save_app_settings
+from qtracker.core.errors import QTrackerError
 from qtracker.core.io.export import DataExportFormat, DataExportOptions, export_metrics_data
 from qtracker.core.video.writer import VideoExportOptions
 from qtracker.engine import export_runner
 from qtracker.engine.tasks import TaskConflictError, TaskManager, TaskSnapshot, TaskState
+from qtracker.ui.errors import user_message
 
 logger = logging.getLogger(__name__)
 
@@ -134,7 +136,8 @@ class ExportController(QObject):
             return None
         except Exception as exc:
             logger.exception("提交视频导出失败")
-            self.sig_export_failed.emit("video", str(exc))
+            message = user_message(exc) if isinstance(exc, QTrackerError) else str(exc)
+            self.sig_export_failed.emit("video", message)
             return None
         self._video_task_id = task_id
         self._titles[task_id] = title
@@ -215,7 +218,8 @@ class ExportController(QObject):
             return None
         except Exception as exc:
             logger.exception("提交数据导出失败")
-            self.sig_export_failed.emit("data", str(exc))
+            message = user_message(exc) if isinstance(exc, QTrackerError) else str(exc)
+            self.sig_export_failed.emit("data", message)
             return None
         self._data_task_id = task_id
         self._remember_data_defaults(options)
