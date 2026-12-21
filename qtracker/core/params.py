@@ -193,6 +193,8 @@ class DisplaySettings(_Model):
     frame_label_size_pt: float = Field(default=18, gt=0)
     frame_label_font: str = ""
     frame_label_pos: Literal["left_top", "left_bottom", "right_top", "right_bottom"] = "left_top"
+    scale_bar_color: str = "#FFFFFF"
+    scale_bar_font_size_pt: float = Field(default=10, gt=0)
     trail_mode: Literal["last_n_frames", "all"] = "last_n_frames"
     trail_n_frames: int = Field(default=30, ge=1)
 
@@ -200,6 +202,11 @@ class DisplaySettings(_Model):
     @classmethod
     def _check_color_lists(cls, values: list[str], info) -> list[str]:
         return _validate_color_list(values, info.field_name)
+
+    @field_validator("scale_bar_color")
+    @classmethod
+    def _check_scale_bar_color(cls, value: str) -> str:
+        return _validate_color(value, "scale_bar_color")
 
     @field_validator("speed_gradient")
     @classmethod

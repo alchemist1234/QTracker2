@@ -33,7 +33,7 @@
     <item>
      <layout class="QHBoxLayout" name="hbl_video">
       <item>
-       <widget class="VideoView" name="gv_video"/>
+       <widget class="QWidget" name="video_container"/>
       </item>
      </layout>
     </item>
@@ -299,13 +299,6 @@
    </property>
   </action>
  </widget>
- <customwidgets>
-  <customwidget>
-   <class>VideoView</class>
-   <extends>QGraphicsView</extends>
-   <header>src.view.video_view</header>
-  </customwidget>
- </customwidgets>
  <resources>
   <include location="../../resources.qrc"/>
  </resources>

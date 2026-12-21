@@ -4,7 +4,7 @@ from PySide6.QtCore import Signal, QSize, QModelIndex, Slot
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QDialog, QListWidgetItem, QColorDialog
 
-from src.view.custom_widget import ColorLabel, ColorItem
+from src.view.color_widgets import ColorLabel, ColorItem
 from src.ui.color_editor_ui import Ui_dialog_color_editor
 from src.util.common_util import random_color
 

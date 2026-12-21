@@ -1,0 +1,15 @@
+"""Canvas tool identifiers."""
+
+from __future__ import annotations
+
+from enum import Enum
+
+
+class CanvasTool(str, Enum):
+    SELECT = "select"
+    ADD = "add"
+    ROI = "roi"
+    MEASURE = "measure"
+
+
+__all__ = ["CanvasTool"]

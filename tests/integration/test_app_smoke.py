@@ -1,4 +1,4 @@
-"""End-to-end smoke test for the v3.2 legacy UI loading + analysis flow (offscreen)."""
+"""End-to-end smoke test for the legacy MainWindow shell on the v3.3 canvas/controller stack."""
 
 from __future__ import annotations
 
@@ -41,22 +41,22 @@ SMOKE_SCRIPT = textwrap.dedent(
 
     def check():
         meta = window.meta
-        frame_ok = not window.scene.current_frame_item.pixmap().isNull()
-        particles = window.scene.data_helper.has_particles()
-        analysis_done = window.analysis_task_id is None and window.scene.data_helper.analyze_result == {}
+        frame_ok = window.canvas.image() is not None
+        tracks = window.track_controller.track_set
         index_done = window.frame_provider.index is not None
-        if meta is not None and meta.frame_count == 5 and frame_ok and particles and index_done and window.analysis_task_id is None:
-            ids = window.scene.data_helper.particle_positions.get_all_particle_ids()
+        if meta is not None and meta.frame_count == 5 and frame_ok and len(tracks) > 0 and index_done and window.analysis_task_id is None:
+            ids = tracks.ids()
             assert ids and min(ids) >= 1, f"unexpected particle ids: {ids}"
-            assert window.scene.particle_items, "scene particle items missing"
+            assert window.canvas.display_list() is not None, "display list missing"
             assert window.ui.sl_frame.maximum() == 5 and window.ui.sl_frame.value() == 1
+            assert window.canvas.display_list().primitives, "no primitives in display list"
             print("SMOKE_OK", ids)
             state["ok"] = True
             window.close()
             app.quit()
             return
         if time.time() > deadline:
-            print("SMOKE_TIMEOUT", meta, frame_ok, particles, index_done, window.analysis_task_id)
+            print("SMOKE_TIMEOUT", meta, frame_ok, len(tracks), index_done, window.analysis_task_id)
             window.close()
             app.quit()
             return

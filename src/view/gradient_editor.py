@@ -5,7 +5,7 @@ from PySide6.QtGui import QColor, QResizeEvent
 from PySide6.QtWidgets import QDialog, QListWidgetItem, QColorDialog, QInputDialog, QMessageBox
 
 from src.model.models import GradientColor
-from src.view.custom_widget import GradientLabel, GradientItem
+from src.view.color_widgets import GradientLabel, GradientItem
 from src.ui.gradient_editor_ui import Ui_dialog_gradient_editor
 from src.util.common_util import random_color
 

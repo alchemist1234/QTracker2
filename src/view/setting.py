@@ -8,7 +8,7 @@ from src.model.models import GradientColor
 from src.ui.settings_ui import Ui_Dialog
 from src.settings.settings import Settings
 from src.settings.default_settings import SettingKey
-from src.view.custom_widget import ColorLabel, GradientLabel
+from src.view.color_widgets import ColorLabel, GradientLabel
 from src.view.color_editor import ColorEditor
 from src.view.gradient_editor import GradientEditor
 

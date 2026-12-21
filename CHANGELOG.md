@@ -1,5 +1,30 @@
 # Changelog
 
+## v3.3 (feature-v3)
+
+- 新增 `qtracker.core.render`：纯数据 `DisplayList` 图元（点/轨迹/标签/矩形/线/比例尺）、`build_display_list`
+  （30 帧窗口/all、速度渐变、筛选/选中、1-based 帧号、比例尺）、布局与颜色渐变辅助；`DisplaySettings` 增补
+  `scale_bar_color`/`scale_bar_font_size_pt`（schema_version=1 往返测试）。
+- 新增 `qtracker.render.qpainter_backend`：屏幕与离屏导出共用 QPainter 后端（只依赖 QtGui，可工作线程运行），
+  字体回退链/解析缓存、选中光晕、轨迹批量绘制与路径缓存、文字测量缓存、裁切/缩放离屏渲染与像素对齐测试。
+- 新增 `qtracker.ui.canvas` 自绘画布：缩放/平移（滚轮锚点、空格/中键拖拽、F 适配）、点选/Ctrl 多选/框选、
+  拖拽移动（Shift 约束、越界钳制）、方向键微调、添加粒子、ROI 创建/移动/8 手柄缩放/清除、测距、右键菜单、
+  预览掩膜接口；QImage→QPixmap 换帧缓存与 `QPolygonF` 轨迹缓存。
+- 新增 `qtracker.ui.playback.PlaybackController`：真实时间播放时钟、倍速/步进/循环、丢帧不排队、
+  FrameProvider 请求/预取与取消；`TrackController` 过渡控制器统一持有 TrackSet/选中/帧/ROI/显示/校准并缓存 DisplayList。
+- 新增 `qtracker.core.video.writer` + `qtracker.engine.export_runner`：PyAV 编码、编码器探测/质量档位、
+  MP4/MOV/AVI/WebM 导出（替代旧 AVI/FLV/OGV）、裁切/缩放/偶数尺寸、叠加层离屏渲染、后台任务进度/取消/原子落盘；
+  `ExportVideoDialog` 最小导出对话框。
+- 旧 MainWindow 壳接入新画布/控制器/播放/导出：工具栏按钮映射新工具，筛选框、结果对话框（改用 core metrics）、
+  测距校准、ROI 裁切、显示设置桥接（`qtracker.compat.display_bridge`）全部接通。
+- 退役并删除 `VideoScene`、`VideoView`、`DataHelper`、`ParticlePositions`、QGraphicsItem 粒子/轨迹/裁切类、
+  `src/worker.py` 与旧同步导出/播放计时器；颜色/渐变控件拆分到 `src/view/color_widgets.py`。
+- 新增 `tools/bench/bench_v33.py` 与 `docs/benchmarks/v3.3.{md,json}`：1080p/200 粒子/30 帧轨迹画布重绘中位
+  13.82 ms（≤16 ms 目标），导出 303 帧/秒，取消 15 ms 且无 `.part` 残留，主线程事件循环中位间隔 5 ms。
+- 行为变化：导出格式改为 MP4/MOV/AVI/WebM；添加粒子改为点击直接添加（默认 max+1，指定编号走右键菜单）；
+  裁切改为 ROI 工具有手柄可移动缩放；粒子/轨迹/标记由统一渲染后端绘制，按钮/字体细节略有差异；旧界面显示桥接
+  轨迹回溯为 `all` 保持视觉一致。
+
 ## v3.2 (feature-v3)
 
 - 新增 `qtracker.core.detection`（阈值/Otsu/自适应/旧梯度模式、ROI、形态学、亚像素质心、粒子分裂、预览掩膜）。

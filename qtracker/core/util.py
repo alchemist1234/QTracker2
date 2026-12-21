@@ -13,6 +13,35 @@ def is_valid_hex_color(value: str) -> bool:
     return isinstance(value, str) and bool(COLOR_PATTERN.match(value))
 
 
+def hex_to_rgba(value: str) -> tuple[int, int, int, int]:
+    """Parse #RRGGBB or #AARRGGBB into (r, g, b, a)."""
+    if not is_valid_hex_color(value):
+        raise ValueError(f"无效的颜色格式: {value!r}")
+    text = value[1:]
+    if len(text) == 6:
+        return int(text[0:2], 16), int(text[2:4], 16), int(text[4:6], 16), 255
+    return int(text[2:4], 16), int(text[4:6], 16), int(text[6:8], 16), int(text[0:2], 16)
+
+
+def rgba_to_hex(r: int, g: int, b: int, a: int = 255) -> str:
+    r = max(0, min(255, int(round(r))))
+    g = max(0, min(255, int(round(g))))
+    b = max(0, min(255, int(round(b))))
+    a = max(0, min(255, int(round(a))))
+    if a == 255:
+        return f"#{r:02X}{g:02X}{b:02X}"
+    return f"#{a:02X}{r:02X}{g:02X}{b:02X}"
+
+
+def hex_to_rgb(value: str) -> tuple[int, int, int]:
+    r, g, b, _ = hex_to_rgba(value)
+    return r, g, b
+
+
+def rgb_to_hex(r: int, g: int, b: int) -> str:
+    return rgba_to_hex(r, g, b, 255)
+
+
 def normalize_hex_color(value: str) -> str:
     """Validate and normalize a ``#RRGGBB``/``#AARRGGBB`` color to uppercase."""
     if not is_valid_hex_color(value):

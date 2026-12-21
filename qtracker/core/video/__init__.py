@@ -14,17 +14,37 @@ from qtracker.core.video.source import (
     VideoSource,
     create_source,
 )
+from qtracker.core.video.writer import (
+    ExportOptions,
+    ExportResult,
+    PyAVVideoWriter,
+    VideoExportOptions,
+    VideoWriter,
+    compute_output_size,
+    encoder_available,
+    quality_options,
+    resolve_video_codec,
+)
 
 __all__ = [
     "CacheStats",
+    "ExportOptions",
+    "ExportResult",
     "Frame",
     "FrameCache",
     "ProgressCallback",
     "PyAVSource",
+    "PyAVVideoWriter",
+    "VideoExportOptions",
     "VideoIndex",
     "VideoSource",
+    "VideoWriter",
     "apply_rotation",
+    "compute_output_size",
     "create_source",
     "detect_rotation",
+    "encoder_available",
     "normalize_rotation",
+    "quality_options",
+    "resolve_video_codec",
 ]

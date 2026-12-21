@@ -54,3 +54,7 @@ class SourceMissingError(ProjectError):
 
 class ConfigError(QTrackerError):
     """Application settings or preset error."""
+
+
+class ExportError(QTrackerError):
+    """Video/data export failure (unsupported codec, bad options, IO error)."""
