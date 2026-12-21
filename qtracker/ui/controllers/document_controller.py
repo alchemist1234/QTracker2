@@ -54,6 +54,7 @@ from qtracker.ui.commands import (
 from qtracker.ui.controllers.export_controller import ExportController
 from qtracker.ui.controllers.metrics_controller import MetricsController
 from qtracker.ui.controllers.preview_controller import PreviewController
+from qtracker.ui.errors import error_title, user_message
 
 logger = logging.getLogger(__name__)
 
@@ -227,6 +228,12 @@ class DocumentController(QObject):
         self.autosave_timer.timeout.connect(self._autosave_tick)
         self.autosave_timer.start()
 
+    def _emit_error(self, title: str, exc: BaseException) -> None:
+        if isinstance(exc, QTrackerError):
+            self.sig_error.emit(error_title(exc), user_message(exc))
+            return
+        self.sig_error.emit(title, str(exc))
+
     # ----- settings / helpers -------------------------------------------
     def set_thumbnail_provider(self, provider: Callable[[], bytes | None] | None) -> None:
         self._thumbnail_provider = provider
@@ -349,7 +356,7 @@ class DocumentController(QObject):
             params.validate_for_meta(doc.data.source_meta)
         except Exception as exc:
             self.preview_controller.cancel()
-            self.sig_preview_failed.emit(str(exc))
+            self.sig_preview_failed.emit(user_message(exc) if isinstance(exc, QTrackerError) else str(exc))
             return
         token = (id(doc), self.current_frame, doc.revision, self.timebase.fps if self.timebase else None)
         self.preview_controller.request_preview(
@@ -477,7 +484,7 @@ class DocumentController(QObject):
         self._update_dirty()
 
     def _on_undo_stack_error(self, title: str, exc: Exception) -> None:
-        self.sig_error.emit(title, str(exc))
+        self._emit_error(title, exc)
 
     # ----- recent / recovery --------------------------------------------
     def _update_recent(self, kind: str, path: Path) -> None:
@@ -607,7 +614,7 @@ class DocumentController(QObject):
             meta = self.frame_provider.open_source(path)
         except Exception as exc:
             logger.exception("打开视频失败: %s", path)
-            self.sig_error.emit("打开失败", f"无法打开视频：{exc}")
+            self._emit_error("打开失败", exc)
             return False
         preset = self._default_preset()
         data = ProjectData(
@@ -693,7 +700,7 @@ class DocumentController(QObject):
             loaded = load_project(load_path, extra_search_dirs=extra_search_dirs)
         except Exception as exc:
             logger.exception("打开项目失败: %s", load_path)
-            self.sig_error.emit("打开项目失败", str(exc))
+            self._emit_error("打开项目失败", exc)
             return False
 
         try:
@@ -781,7 +788,7 @@ class DocumentController(QObject):
                 try:
                     actual_meta = self.frame_provider.open_source(candidate)
                 except Exception as exc:
-                    self.sig_error.emit("重新定位失败", f"无法打开视频：{exc}")
+                    self._emit_error("重新定位失败", exc)
                     return False
                 if (
                     actual_meta.width != data.source_meta.width
@@ -940,7 +947,7 @@ class DocumentController(QObject):
             )
         except Exception as exc:
             logger.exception("保存项目失败: %s", path)
-            self.sig_error.emit("保存失败", f"无法保存项目：{exc}")
+            self._emit_error("保存失败", exc)
             return False
         finally:
             self.sig_busy_changed.emit(False)
@@ -1173,7 +1180,7 @@ class DocumentController(QObject):
         try:
             target = int(frame)
         except (TypeError, ValueError) as exc:
-            self.sig_error.emit("帧切换失败", str(exc))
+            self._emit_error("帧切换失败", exc)
             return
         count = self.frame_count
         if count > 0:
@@ -1215,7 +1222,7 @@ class DocumentController(QObject):
         try:
             raw = frozenset(int(i) for i in (ids or ()))
         except (TypeError, ValueError) as exc:
-            self.sig_error.emit("选择失败", str(exc))
+            self._emit_error("选择失败", exc)
             return
         if doc is not None:
             valid_ids = set(doc.data.tracks.ids())
@@ -1234,7 +1241,7 @@ class DocumentController(QObject):
             try:
                 values = frozenset(int(i) for i in ids)
             except (TypeError, ValueError) as exc:
-                self.sig_error.emit("筛选失败", str(exc))
+                self._emit_error("筛选失败", exc)
                 return
             new_filter = values or None
         if new_filter == self.filter_ids:
@@ -1287,7 +1294,7 @@ class DocumentController(QObject):
             if doc.data.source_meta.frame_count is not None:
                 normalized.validate_for_meta(doc.data.source_meta)
         except Exception as exc:
-            self.sig_error.emit("参数无效", str(exc))
+            self._emit_error("参数无效", exc)
             return
         if normalized == doc.data.params:
             return
@@ -1368,7 +1375,7 @@ class DocumentController(QObject):
             return True
         except Exception as exc:
             logger.warning("执行编辑命令失败: %s", exc)
-            self.sig_error.emit(title, str(exc))
+            self._emit_error(title, exc)
             return False
 
     def next_particle_id(self) -> int:
@@ -1392,7 +1399,7 @@ class DocumentController(QObject):
             y = float(y)
             target_id = self.next_particle_id() if track_id is None else int(track_id)
         except (TypeError, ValueError) as exc:
-            self.sig_error.emit("添加粒子失败", str(exc))
+            self._emit_error("添加粒子失败", exc)
             return None
         if target_id < 1:
             self.sig_error.emit("添加粒子失败", f"粒子 ID 必须 >=1: {target_id}")
@@ -1427,7 +1434,7 @@ class DocumentController(QObject):
             try:
                 dx, dy = float(delta[0]), float(delta[1])
             except Exception as exc:
-                self.sig_error.emit("移动失败", str(exc))
+                self._emit_error("移动失败", exc)
                 return
             if dx != dx or dy != dy or abs(dx) == float("inf") or abs(dy) == float("inf"):
                 self.sig_error.emit("移动失败", "位移必须为有限数值")
@@ -1448,7 +1455,7 @@ class DocumentController(QObject):
                     self.undo_stack.push(cmd)
                 except Exception as exc:
                     logger.warning("移动命令失败: %s", exc)
-                    self.sig_error.emit("移动失败", str(exc))
+                    self._emit_error("移动失败", exc)
                     break
         finally:
             self.undo_stack.endMacro()
@@ -1649,7 +1656,7 @@ class DocumentController(QObject):
                 )
             effective.validate_for_meta(doc.data.source_meta)
         except Exception as exc:
-            self.sig_error.emit("分析参数无效", str(exc))
+            self._emit_error("分析参数无效", exc)
             return False
         self.preview_controller.cancel()
         self._analysis_seq += 1
@@ -1674,7 +1681,7 @@ class DocumentController(QObject):
             )
         except Exception as exc:
             logger.exception("提交分析任务失败")
-            self.sig_error.emit("无法开始分析", str(exc))
+            self._emit_error("无法开始分析", exc)
             return False
         self._analysis_task_id = task_id
         self.sig_analysis_state_changed.emit(True)
@@ -1700,7 +1707,7 @@ class DocumentController(QObject):
             self.undo_stack.push(command)
         except Exception as exc:
             logger.exception("应用分析结果失败")
-            self.sig_error.emit("分析失败", str(exc))
+            self._emit_error("分析失败", exc)
             return
         # Selection is filtered by _on_undo_index_changed; make sure.
         valid_ids = set(doc_ref.data.tracks.ids())
@@ -1777,7 +1784,7 @@ class DocumentController(QObject):
             try:
                 track_ids = tuple(int(i) for i in scope_ids)
             except Exception as exc:
-                self.sig_error.emit("导出失败", str(exc))
+                self._emit_error("导出失败", exc)
                 return None
         try:
             options = DataExportOptions(
@@ -1787,7 +1794,7 @@ class DocumentController(QObject):
                 include_summary=bool(include_summary),
             )
         except Exception as exc:
-            self.sig_error.emit("导出失败", str(exc))
+            self._emit_error("导出失败", exc)
             return None
         return self.export_controller.submit_data_export(
             doc.data.tracks, self.timebase, doc.data.calibration, options

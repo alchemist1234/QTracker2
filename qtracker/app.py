@@ -76,10 +76,14 @@ def _load_settings(settings_path, *, log_level=None):
     return settings, migration
 
 
-def _prepare_application(app, settings):
+def _configure_app_identity(app) -> None:
     app.setOrganizationName("QTracker")
     app.setApplicationName("QTracker")
     app.setApplicationVersion(__version__)
+
+
+def _prepare_application(app, settings):
+    _configure_app_identity(app)
     level = getattr(logging, settings.log_level, logging.INFO)
     log_path = setup_logging(app_paths.logs_dir(), level=level)
     enable_faulthandler(log_path)
@@ -95,6 +99,7 @@ def _prepare_application(app, settings):
 def run_smoke_test() -> int:
     """Initialize config/logging/controller/MainWindow and exit without event loop."""
     app = QApplication.instance() or QApplication([sys.argv[0]])
+    _configure_app_identity(app)
     window = None
     controller = None
     try:
@@ -113,8 +118,10 @@ def run_smoke_test() -> int:
         window = MainWindow(controller)
         window.show()
         app.processEvents()
-        assert window.stack.currentIndex() == 0
-        assert window.welcome_page is not None
+        if window.stack.currentIndex() != 0:
+            raise RuntimeError("smoke test: 初始页面不是欢迎页")
+        if window.welcome_page is None:
+            raise RuntimeError("smoke test: 欢迎页未创建")
         print("SMOKE_OK")
         return 0
     except Exception:
@@ -163,6 +170,7 @@ def main(argv=None) -> int:
     app = None
     try:
         app = QApplication.instance() or QApplication([sys.argv[0]])
+        _configure_app_identity(app)
         settings_path = app_paths.settings_file()
         settings, migration = _load_settings(settings_path, log_level=args.log_level)
         _prepare_application(app, settings)

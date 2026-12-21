@@ -227,7 +227,7 @@ def main(argv=None) -> int:
         candidates = [p for p in output_dir.glob("*.dist") if p.is_dir()]
         built = candidates[0] if candidates else output_dir / "QTracker.dist"
     if not built.exists():
-        print(f"Warning: expected build output was not found: {built}")
+        sys.stderr.write(f"Build output not found after Nuitka run: {built}\n")
         return 1
     print(f"Build finished: {built}")
     return 0

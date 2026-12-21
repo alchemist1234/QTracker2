@@ -1,7 +1,6 @@
 param(
   [switch]$Clean,
-  [switch]$SkipTests,
-  [string]$Version = "3.5.0"
+  [switch]$SkipTests
 )
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
@@ -10,6 +9,8 @@ $argsList = @("scripts/build.py", "--output-dir", "dist/windows", "--channel", "
 if ($Clean) { $argsList += "--clean" }
 if ($SkipTests) { $argsList += "--skip-tests" }
 uv run python @argsList
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$Version = uv run python -c "import qtracker; print(qtracker.__version__)"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 $Iss = Join-Path $Root "packaging/windows/QTracker.iss"
 $Iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source

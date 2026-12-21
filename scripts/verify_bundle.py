@@ -6,7 +6,6 @@ import argparse
 import json
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 
@@ -32,6 +31,9 @@ def verify_bundle(bundle_dir: str | Path, *, exe: str | Path | None = None, run_
     # translations
     if not _find(bundle, "qtracker_en.qm"):
         problems.append("missing translation file translations/qtracker_en.qm")
+    for qt_translation in ("qtbase_en.qm", "qtbase_zh_CN.qm"):
+        if not _find(bundle, qt_translation):
+            problems.append(f"missing Qt base translation file {qt_translation}")
     # sample video
     if not _find(bundle, "sample.mp4"):
         problems.append("missing bundled sample video qtracker/resources/samples/sample.mp4")
@@ -48,7 +50,9 @@ def verify_bundle(bundle_dir: str | Path, *, exe: str | Path | None = None, run_
     # FFmpeg shared libraries
     ffmpeg_libs = [
         p for p in bundle.rglob("*")
-        if p.is_file() and "avcodec" in p.name.lower() and p.suffix.lower() in (".dll", ".dylib", ".so", ".pyd")
+        if p.is_file()
+        and "avcodec" in p.name.lower()
+        and (p.suffix.lower() in (".dll", ".dylib", ".so", ".pyd") or ".so" in p.suffixes)
     ]
     if not ffmpeg_libs:
         problems.append("missing FFmpeg/PyAV libraries (avcodec dll/dylib/so)")

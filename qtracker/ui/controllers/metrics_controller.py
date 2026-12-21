@@ -7,9 +7,11 @@ import logging
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from qtracker.core.analysis import compute_metrics
+from qtracker.core.errors import QTrackerError
 from qtracker.core.models import Calibration, TrackSet
 from qtracker.core.timebase import TimeBase
 from qtracker.engine.tasks import TaskManager, TaskState
+from qtracker.ui.errors import user_message
 
 logger = logging.getLogger(__name__)
 
@@ -162,7 +164,7 @@ class MetricsController(QObject):
             logger.warning("提交指标计算失败: %s", exc)
             self._computing = False
             self.sig_calculating_changed.emit(False)
-            self.sig_error.emit(str(exc))
+            self.sig_error.emit(user_message(exc) if isinstance(exc, QTrackerError) else str(exc))
             return
         self._active_task_id = task_id
 

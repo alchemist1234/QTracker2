@@ -18,11 +18,15 @@ def _tool(name: str) -> str:
     exe = shutil.which(name) or shutil.which(name + ".exe")
     if exe:
         return exe
-    scripts = Path(sys.executable).resolve().parent
-    for suffix in (".exe", ""):
-        candidate = scripts / (name + suffix)
-        if candidate.exists():
-            return str(candidate)
+    script_dirs = [Path(sys.executable).parent]
+    resolved_dir = Path(sys.executable).resolve().parent
+    if resolved_dir not in script_dirs:
+        script_dirs.append(resolved_dir)
+    for script_dir in script_dirs:
+        for suffix in (".exe", ""):
+            candidate = script_dir / (name + suffix)
+            if candidate.exists():
+                return str(candidate)
     raise FileNotFoundError(f"找不到 Qt 工具: {name}（请确保已安装 PySide6）")
 
 
