@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 import time
-from fractions import Fraction
 from typing import Callable
 
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -191,6 +190,16 @@ class PlaybackController(QObject):
             end = frame_range.end if frame_range is not None else tb.meta.frame_count or 0
             if end <= start:
                 return self._anchor_frame, True
+            if self._loop and frame_range is not None:
+                try:
+                    first_time = tb.time_of(start)
+                    last_time = tb.time_of(end - 1)
+                except ValueError:
+                    first_time, last_time = 0.0, 0.0
+                span = last_time - first_time
+                if span <= 0.0:
+                    return start, False
+                target_time = first_time + ((target_time - first_time) % span)
             # binary search last frame whose time <= target_time
             lo, hi = start, end - 1
             best = start
@@ -236,6 +245,7 @@ class PlaybackController(QObject):
             return
         if self._loop and self._loop_range is not None:
             frame_range = self._loop_range
+        previous_frame = self._current_frame
         self._current_frame = self._clamp_to_range(self._current_frame, frame_range)
         self._anchor_frame = self._current_frame
         self._anchor_time = self._now()
@@ -244,6 +254,9 @@ class PlaybackController(QObject):
         self._last_prefetch_frame = None
         self._playing = True
         self._timer.start()
+        if self._current_frame != previous_frame:
+            self._request_provider_frame(self._current_frame)
+            self.sig_frame_changed.emit(self._current_frame)
         self.sig_playing_changed.emit(True)
 
     def pause(self) -> None:
@@ -259,6 +272,21 @@ class PlaybackController(QObject):
             self.pause()
         else:
             self.play()
+
+    def sync_frame(self, frame: int) -> None:
+        """Synchronize playback anchor with a frame changed outside playback."""
+        try:
+            target = int(frame)
+        except (TypeError, ValueError):
+            return
+        frame_range = self._active_range()
+        target = self._clamp_to_range(target, frame_range)
+        self._current_frame = target
+        self._anchor_frame = target
+        self._anchor_time = self._now()
+        self._last_requested = target
+        self._last_prefetch_time = -1e9
+        self._last_prefetch_frame = None
 
     def seek(self, frame: int) -> None:
         try:
@@ -305,17 +333,29 @@ class PlaybackController(QObject):
     def set_loop(self, enabled: bool, range: FrameRange | None = None) -> None:
         if range is not None and not isinstance(range, FrameRange):
             raise ValueError("loop range 必须是 FrameRange 或 None")
+        loop_range = range if enabled else None
+        if loop_range is not None:
+            base = self._base_range()
+            if base is not None:
+                clipped = loop_range.intersect(base)
+                if clipped is None:
+                    raise ValueError("loop range 与视频帧范围没有交集")
+                loop_range = clipped
         self._loop = bool(enabled)
-        self._loop_range = range if enabled else None
+        self._loop_range = loop_range
         if self._loop and self._loop_range is not None and self._playing:
             self._current_range_anchor()
 
     def _current_range_anchor(self) -> None:
         frame_range = self._active_range()
+        previous_frame = self._current_frame
         self._current_frame = self._clamp_to_range(self._current_frame, frame_range)
         self._anchor_frame = self._current_frame
         self._anchor_time = self._now()
         self._last_requested = self._current_frame
+        if self._current_frame != previous_frame:
+            self._request_provider_frame(self._current_frame)
+            self.sig_frame_changed.emit(self._current_frame)
 
     # ----- timer callback ------------------------------------------------
     def on_tick(self) -> None:

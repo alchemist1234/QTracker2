@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from fractions import Fraction
 from pathlib import Path
 
 from PySide6.QtCore import Signal
@@ -11,7 +10,6 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
-    QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
@@ -215,6 +213,7 @@ class ExportWizard(QDialog):
         self.video_browse_button.clicked.connect(self._browse_video)
         self.data_browse_button.clicked.connect(self._browse_data)
         self.video_output_edit.textChanged.connect(self._on_video_output_changed)
+        self.encoder_combo.currentIndexChanged.connect(self._update_encoder_note)
         self.video_radio.toggled.connect(self._on_type_radio)
         self.csv_radio.toggled.connect(self._on_type_radio)
         self.json_radio.toggled.connect(self._on_type_radio)
@@ -292,7 +291,11 @@ class ExportWizard(QDialog):
             self.video_output_edit.setText(str(source.with_name(source.stem + "_export." + str(fmt))))
         if not self.data_output_edit.text().strip():
             self.data_output_edit.setText(str(source.with_name(source.stem + "_metrics.csv")))
-        selection = getattr(c, "selection", frozenset())
+        selection = (
+            frozenset(int(i) for i in self._initial_scope_ids)
+            if self._initial_scope_ids is not None
+            else frozenset(getattr(c, "selection", frozenset()))
+        )
         self.scope_selection_radio.setText(self.tr("选中粒子（{n} 条）").format(n=len(selection)))
         self.scope_selection_radio.setEnabled(bool(selection))
         filter_ids = self._filter_ids if self._filter_ids is not None else getattr(c, "filter_ids", None)
@@ -324,16 +327,23 @@ class ExportWizard(QDialog):
         if config:
             for codec in config["fallbacks"]:
                 self.encoder_combo.addItem(codec, codec)
-            idx = self.encoder_combo.findData(current)
-            self.encoder_combo.setCurrentIndex(max(0, idx))
-            try:
-                chosen = resolve_video_codec(Path("x" + ext), "auto")
-                self.encoder_note_label.setText(f"{chosen[1]} / {chosen[3]}")
-            except ExportError as exc:
-                self.encoder_note_label.setText(str(exc))
-        else:
-            self.encoder_note_label.setText(self.tr("请选择受支持的扩展名（.mp4/.mov/.avi/.webm）"))
+        idx = self.encoder_combo.findData(current)
+        self.encoder_combo.setCurrentIndex(max(0, idx))
         self.encoder_combo.blockSignals(False)
+        self._update_encoder_note()
+
+    def _update_encoder_note(self, *_args) -> None:
+        ext = Path(self.video_output_edit.text().strip()).suffix.lower()
+        config = CONTAINER_CONFIG.get(ext)
+        if not config:
+            self.encoder_note_label.setText(self.tr("请选择受支持的扩展名（.mp4/.mov/.avi/.webm）"))
+            return
+        codec = self.encoder_combo.currentData() or "auto"
+        try:
+            chosen = resolve_video_codec(Path("x" + ext), codec)
+            self.encoder_note_label.setText(f"{chosen[1]} / {chosen[3]}")
+        except ExportError as exc:
+            self.encoder_note_label.setText(str(exc))
 
     def _update_overlay_controls(self, *_args) -> None:
         enabled = self.overlay_check.isChecked()
@@ -463,6 +473,7 @@ class ExportWizard(QDialog):
             self.stack.setCurrentIndex(self.PAGE_TYPE)
             self.next_button.setVisible(True)
             self.start_button.setVisible(False)
+            self.back_button.setVisible(False)
 
     def _validate_options(self) -> bool:
         doc = getattr(self.controller, "document", None)
@@ -524,6 +535,8 @@ class ExportWizard(QDialog):
         if self.scope_all_radio.isChecked():
             return None
         if self.scope_selection_radio.isChecked():
+            if self._initial_scope_ids is not None:
+                return tuple(sorted(int(i) for i in self._initial_scope_ids))
             return tuple(sorted(getattr(self.controller, "selection", frozenset())))
         filter_ids = self._filter_ids if self._filter_ids is not None else getattr(self.controller, "filter_ids", None)
         if filter_ids is not None and len(filter_ids) > 0:
@@ -610,7 +623,6 @@ class ExportWizard(QDialog):
         self.error_label.setText("")
         if not self._validate_options():
             return False
-        overwrite = False
         if self._current_type == "video":
             path = Path(self.video_output_edit.text().strip())
         else:
@@ -625,7 +637,6 @@ class ExportWizard(QDialog):
             )
             if ret != QMessageBox.StandardButton.Yes:
                 return False
-            overwrite = True
         if self._current_type == "video":
             task_id = self.controller.submit_video_export(**self.video_kwargs())
             kind = "video"

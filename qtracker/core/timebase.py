@@ -77,4 +77,8 @@ class TimeBase:
             raise ValueError(f"秒数不能为负: {seconds}")
         if fps <= 0:
             raise ValueError(f"fps 必须大于 0: {fps}")
-        return int(floor(float(seconds) * float(fps)))
+        frames = float(seconds) * float(fps)
+        nearest = round(frames)
+        if abs(frames - nearest) <= 1e-9 * max(1.0, abs(frames)):
+            return int(nearest)
+        return int(floor(frames))

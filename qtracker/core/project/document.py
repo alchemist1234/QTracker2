@@ -57,6 +57,7 @@ class Document:
             calibration=self.data.calibration,
             display=self.data.display.model_copy(deep=True),
             tracks=self.data.tracks.copy(),
+            source_schema=self.data.source_schema,
         )
 
     def snapshot_for_save(self) -> ProjectData:

@@ -45,7 +45,11 @@ def setup_logging(log_dir: Path | None = None, level: int = logging.INFO) -> Pat
                 log_path, maxBytes=5 * 1024 * 1024, backupCount=5, encoding="utf-8"
             )
     except OSError as exc:
-        sys.stderr.write(f"无法创建日志文件 {log_path}: {exc}\n")
+        if sys.stderr is not None:
+            try:
+                sys.stderr.write(f"无法创建日志文件 {log_path}: {exc}\n")
+            except Exception:
+                pass
     formatter = logging.Formatter("%(asctime)s %(levelname)s [%(name)s] %(message)s")
     if file_handler is not None:
         file_handler.setLevel(level)
@@ -53,7 +57,7 @@ def setup_logging(log_dir: Path | None = None, level: int = logging.INFO) -> Pat
         if file_handler not in root.handlers:
             root.addHandler(file_handler)
     has_stream = any(type(h) is logging.StreamHandler for h in root.handlers)
-    if not has_stream:
+    if not has_stream and sys.stderr is not None:
         stream_handler = logging.StreamHandler()
         stream_handler.setLevel(level)
         stream_handler.setFormatter(formatter)

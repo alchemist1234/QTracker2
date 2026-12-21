@@ -52,7 +52,12 @@ def load_app_settings(path: str | Path) -> AppSettings:
         return AppSettings()
     try:
         text = path.read_text(encoding="utf-8")
-        return AppSettings.model_validate_json(text)
+        raw = json.loads(text)
+        if isinstance(raw, dict):
+            version = raw.get("schema_version", 1)
+            if isinstance(version, bool) or not isinstance(version, int) or version != 1:
+                raise ConfigError(f"不支持的设置 schema_version: {version!r}")
+        return AppSettings.model_validate(raw)
     except Exception as exc:
         logger.warning("应用设置文件损坏，已备份并使用默认设置: %s (%s)", path, exc)
         backup = path.with_name(path.name + ".bak")
@@ -80,7 +85,7 @@ class PresetInfo:
 
 
 def _validate_slug(slug: str) -> str:
-    if not isinstance(slug, str) or not _SLUG_PATTERN.match(slug) or ".." in slug:
+    if not isinstance(slug, str) or not _SLUG_PATTERN.fullmatch(slug) or ".." in slug:
         raise ConfigError(f"无效的预设标识(slug): {slug!r}")
     return slug
 

@@ -120,10 +120,10 @@ class TaskManager(QObject):
     ) -> str:
         if not callable(fn):
             raise TypeError("任务函数必须可调用")
-        conflicting_ids: list[str] = []
         with self._lock:
             if self._shutdown:
                 raise RuntimeError("TaskManager 已关闭")
+            conflicting_ids: list[str] = []
             if exclusive_key is not None:
                 for record in self._tasks.values():
                     if (
@@ -136,9 +136,10 @@ class TaskManager(QObject):
                                 f"已有使用 exclusive_key={exclusive_key!r} 的任务正在运行"
                             )
                         conflicting_ids.append(record.snapshot.id)
-        for conflicting_id in conflicting_ids:
-            self.cancel(conflicting_id)
-        with self._lock:
+            # Cancel conflicting tasks while still holding the re-entrant lock so
+            # two concurrent replace_existing submissions cannot both insert.
+            for conflicting_id in conflicting_ids:
+                self.cancel(conflicting_id)
             if self._shutdown:
                 raise RuntimeError("TaskManager 已关闭")
             task_id = f"task-{next(self._counter)}"
@@ -164,7 +165,11 @@ class TaskManager(QObject):
                 last_emit_monotonic=time.monotonic(),
             )
             self._tasks[task_id] = record
-            record.future = self._executor.submit(self._run_task, task_id)
+            try:
+                record.future = self._executor.submit(self._run_task, task_id)
+            except Exception:
+                self._tasks.pop(task_id, None)
+                raise
             self._dispatch(("added", snapshot))
             self._condition.notify_all()
             return task_id
@@ -278,19 +283,23 @@ class TaskManager(QObject):
         return removed
 
     def shutdown(self) -> None:
-        self.cancel_all(wait_ms=100)
         with self._lock:
             self._shutdown = True
             self._condition.notify_all()
-        self._executor.shutdown(wait=False, cancel_futures=True)
+        self.cancel_all(wait_ms=2000)
+        self._executor.shutdown(wait=True, cancel_futures=True)
 
     # ----- internals -----------------------------------------------------
     def _dispatch(self, event: tuple) -> None:
         # Emitting a queued signal guarantees delivery on the TaskManager thread.
+        if self._shutdown:
+            return
         self._sig_dispatch.emit(event)
 
     @Slot(object)
     def _on_dispatch(self, event: tuple) -> None:
+        if self._shutdown:
+            return
         kind = event[0]
         if kind == "added":
             self.sig_task_added.emit(event[1])
@@ -409,7 +418,11 @@ class TaskManager(QObject):
             record.finalized = True
             previous = record.snapshot
             if state == TaskState.SUCCEEDED:
-                message = previous.message if previous.message and previous.message != "排队中" else "完成"
+                message = (
+                    previous.message
+                    if previous.message and previous.message not in ("排队中", "运行中")
+                    else "完成"
+                )
                 progress = 1.0
             elif state == TaskState.CANCELLED:
                 message = "已取消"
@@ -429,5 +442,10 @@ class TaskManager(QObject):
             on_success = record.on_success if state == TaskState.SUCCEEDED else None
             on_finish = record.on_finish
             succeeded = state == TaskState.SUCCEEDED
+            # Release heavy closures/future references; history only keeps snapshots.
+            record.fn = None
+            record.on_success = None
+            record.on_finish = None
+            record.future = None
             self._dispatch(("finished", snapshot, result, on_success, on_finish, succeeded))
             self._condition.notify_all()

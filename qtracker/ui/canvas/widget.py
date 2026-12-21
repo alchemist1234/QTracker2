@@ -455,15 +455,17 @@ class CanvasWidget(QWidget):
                     )
                     if self._preview_mask_roi is not None:
                         roi = self._preview_mask_roi
-                        clip_view = QRectF(
+                        target_rect = QRectF(
                             self._offset.x() + roi.x * self._scale,
                             self._offset.y() + roi.y * self._scale,
                             roi.w * self._scale,
                             roi.h * self._scale,
                         )
-                        painter.setClipRect(clip_view)
+                        painter.setClipRect(target_rect)
+                    else:
+                        target_rect = image_rect_view
                     painter.drawImage(
-                        image_rect_view,
+                        target_rect,
                         self._preview_mask,
                         QRectF(
                             0.0,
@@ -995,6 +997,10 @@ class CanvasWidget(QWidget):
         drag = self._measure_drag
         self._measure_drag = None
         if drag is None:
+            return
+        if not drag.get("moved"):
+            self._measure_line = drag.get("old_line")
+            self.update()
             return
         x1, y1 = drag["start"]
         x2, y2 = drag.get("current", (x1, y1))

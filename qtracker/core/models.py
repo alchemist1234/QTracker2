@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from enum import IntEnum
 from fractions import Fraction
@@ -20,7 +21,10 @@ def _as_fraction(value, name: str) -> Fraction:
     elif isinstance(value, float):
         result = Fraction(str(value)).limit_denominator(1_000_000)
     elif isinstance(value, str):
-        result = Fraction(value)
+        try:
+            result = Fraction(value)
+        except (ValueError, ZeroDivisionError) as exc:
+            raise CoreValidationError(f"{name} 不是合法的数值或分数: {value!r}", cause=exc) from exc
     else:
         raise CoreValidationError(f"{name} 必须是数值或分数，实际为 {type(value).__name__}")
     if result <= 0:
@@ -154,8 +158,8 @@ class Calibration:
 
     def __post_init__(self):
         if self.px_per_um is not None:
-            if self.px_per_um <= 0:
-                raise CoreValidationError(f"比例尺 px_per_um 必须大于 0: {self.px_per_um}")
+            if not isinstance(self.px_per_um, (int, float)) or not math.isfinite(float(self.px_per_um)) or self.px_per_um <= 0:
+                raise CoreValidationError(f"比例尺 px_per_um 必须大于 0 且为有限数: {self.px_per_um}")
             object.__setattr__(self, "px_per_um", float(self.px_per_um))
         if self.fps_override is not None:
             object.__setattr__(self, "fps_override", _as_fraction(self.fps_override, "fps_override"))
@@ -176,13 +180,23 @@ class Track:
         if not isinstance(track_id, (int, np.integer)) or int(track_id) < 1:
             raise CoreValidationError(f"粒子 ID 必须为 >=1 的整数，实际为 {track_id!r}")
         self.id = int(track_id)
-        self.frames = np.ascontiguousarray(frames, dtype=np.int32).reshape(-1)
+        frames_arr = np.asarray(frames)
+        if frames_arr.size and not np.issubdtype(frames_arr.dtype, np.integer):
+            raise CoreValidationError(
+                f"轨迹 {self.id} 的 frames 必须是整数数组，实际为 {frames_arr.dtype}"
+            )
+        self.frames = np.ascontiguousarray(frames_arr, dtype=np.int32).reshape(-1)
         self.xs = np.ascontiguousarray(xs, dtype=np.float32).reshape(-1)
         self.ys = np.ascontiguousarray(ys, dtype=np.float32).reshape(-1)
         if sources is None:
             self.sources = np.zeros(len(self.frames), dtype=np.uint8)
         else:
-            self.sources = np.ascontiguousarray(sources, dtype=np.uint8).reshape(-1)
+            sources_arr = np.asarray(sources)
+            if sources_arr.size and not np.issubdtype(sources_arr.dtype, np.integer):
+                raise CoreValidationError(
+                    f"轨迹 {self.id} 的 sources 必须是整数数组，实际为 {sources_arr.dtype}"
+                )
+            self.sources = np.ascontiguousarray(sources_arr, dtype=np.uint8).reshape(-1)
         self.validate()
         self.frames.setflags(write=False)
         self.xs.setflags(write=False)
@@ -450,6 +464,8 @@ class TrackSet:
             )
 
         if next_id_array is not None:
+            if not isinstance(next_id_array, np.ndarray):
+                raise CoreValidationError("next_id 必须是 int32 标量数组")
             if next_id_array.dtype != np.int32 or np.ndim(next_id_array) != 0:
                 raise CoreValidationError("next_id 必须是 int32 标量")
             next_id_value = int(next_id_array)

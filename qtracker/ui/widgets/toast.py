@@ -67,9 +67,12 @@ class ToastWidget(QWidget):
         for i, (f, timer) in enumerate(list(self._toasts)):
             if f is frame:
                 timer.stop()
+                timer.deleteLater()
                 self._toasts.pop(i)
                 break
         frame.deleteLater()
+        if not self._toasts:
+            self.hide()
 
     def show_message(self, message: str, level: str = "info", timeout_ms: int = 5000):
         return self.show_toast(level, message, timeout_ms)
@@ -77,5 +80,7 @@ class ToastWidget(QWidget):
     def clear(self) -> None:
         for frame, timer in self._toasts:
             timer.stop()
+            timer.deleteLater()
             frame.deleteLater()
         self._toasts.clear()
+        self.hide()

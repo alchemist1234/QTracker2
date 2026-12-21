@@ -52,6 +52,7 @@ class FrameProvider(QObject):
         self._index: VideoIndex | None = None
         self._index_task_id: str | None = None
         self._index_fallback_thread: threading.Thread | None = None
+        self._fallback_cancel: threading.Event | None = None
         self._urgent: tuple[int, int] | None = None
         self._prefetch: list[tuple[int, int]] = []
         self._discard_source = False
@@ -125,6 +126,7 @@ class FrameProvider(QObject):
                 self._task_manager.cancel(old_index_task)
             except Exception:
                 pass
+        self._cancel_fallback_index()
         self.sig_source_changed.emit(generation)
 
     # ----- source / index ------------------------------------------------
@@ -152,7 +154,11 @@ class FrameProvider(QObject):
             self._condition.notify_all()
 
         if old_index_task is not None and self._task_manager is not None:
-            self._task_manager.cancel(old_index_task)
+            try:
+                self._task_manager.cancel(old_index_task)
+            except Exception:
+                pass
+        self._cancel_fallback_index()
         self.sig_source_changed.emit(generation)
         self._submit_index_task(path, generation)
         return meta
@@ -192,11 +198,17 @@ class FrameProvider(QObject):
             source.close()
 
     def _start_fallback_index(self, path: Path, generation: int) -> None:
+        cancel_event = threading.Event()
+        with self._condition:
+            self._fallback_cancel = cancel_event
+
         def run() -> None:
             source = None
             try:
                 source = self._source_factory(path)
-                index = source.ensure_index()
+                index = source.ensure_index(cancel=cancel_event)
+                if cancel_event.is_set():
+                    return
                 meta = source.meta
                 self._on_index_success(generation, (meta, index))
             except Exception as exc:
@@ -204,23 +216,37 @@ class FrameProvider(QObject):
             finally:
                 if source is not None:
                     source.close()
+                with self._condition:
+                    if self._fallback_cancel is cancel_event:
+                        self._fallback_cancel = None
 
         thread = threading.Thread(target=run, name="qtracker-index", daemon=True)
-        self._index_fallback_thread = thread
+        with self._condition:
+            self._index_fallback_thread = thread
         thread.start()
+
+    def _cancel_fallback_index(self) -> None:
+        with self._condition:
+            event = self._fallback_cancel
+            thread = self._index_fallback_thread
+            if event is not None:
+                event.set()
+            self._index_fallback_thread = None
+            self._fallback_cancel = None
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=1.0)
 
     def _on_index_success(self, generation: int, result) -> None:
         meta, index = result
         with self._condition:
-            if generation != self._generation:
+            if generation != self._generation or self._stop:
                 return
             self._meta = replace(meta, frame_count=index.frame_count, is_vfr=index.is_vfr)
             self._index = index
-            if self._index_task_id is None:
-                pass
             self._index_task_id = None
-        self.sig_meta_updated.emit(self._meta, index)
-        self.sig_meta_indexed.emit(self._meta, index)
+            new_meta = self._meta
+        self.sig_meta_updated.emit(new_meta, index)
+        self.sig_meta_indexed.emit(new_meta, index)
 
     # ----- frame requests ------------------------------------------------
     def _validate_index(self, index: int, meta: VideoMeta | None) -> str | None:
@@ -356,7 +382,6 @@ class FrameProvider(QObject):
                     elif self._prefetch:
                         index, generation = self._prefetch.pop(0)
                         action = ("prefetch", index, generation)
-                    current_generation = self._generation
                 if action is None:
                     continue
                 kind, index, generation = action
@@ -372,14 +397,13 @@ class FrameProvider(QObject):
                     frame = self._decode_frame(index, generation)
                 except Exception as exc:
                     logger.warning("解码帧 %s 失败: %s", index, exc)
-                    if generation == self._load_generation_safe() and not self._stop:
+                    if kind == "urgent" and generation == self._load_generation_safe() and not self._stop:
                         self.sig_frame_failed.emit(index, generation, str(exc))
                     continue
-                with self._lock:
-                    still_current = generation == self._generation and not self._stop
-                if not still_current:
-                    continue
-                self._cache.put(index, frame.rgb)
+                with self._condition:
+                    if generation != self._generation or self._stop:
+                        continue
+                    self._cache.put(index, frame.rgb)
                 if kind == "urgent":
                     self.sig_frame_ready.emit(index, generation, frame.rgb)
         finally:
@@ -399,7 +423,11 @@ class FrameProvider(QObject):
             self._index_task_id = None
             self._condition.notify_all()
         if index_task is not None and self._task_manager is not None:
-            self._task_manager.cancel(index_task)
+            try:
+                self._task_manager.cancel(index_task)
+            except Exception:
+                pass
+        self._cancel_fallback_index()
         self._worker_thread.join(timeout=2.0)
         if self._worker_thread.is_alive():
             logger.warning("等待帧解码线程退出超时（2000ms）")

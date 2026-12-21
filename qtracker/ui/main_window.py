@@ -692,14 +692,18 @@ class MainWindow(QMainWindow):
             self.canvas.set_image(None)
             self.canvas.set_display_list(None)
             self.particle_list.set_track_set(None)
+            self.particle_list.set_selection(())
             self.results_dock.set_metrics(None)
             self.timeline.set_frame_count(0)
+            self.timeline.clear_analyzed_range()
+            self.parameter_panel.set_analysis_running(False)
             self.parameter_panel.set_params(AnalysisParams())
             self._refresh_welcome()
             self._update_title()
             self._update_actions()
             return
         self.stack.setCurrentIndex(1)
+        self.parameter_panel.set_analysis_running(self.controller.is_analyzing)
         self.particle_list.filter_edit.blockSignals(True)
         self.particle_list.filter_edit.clear()
         self.particle_list.filter_edit.blockSignals(False)
@@ -740,6 +744,7 @@ class MainWindow(QMainWindow):
         self.results_dock.set_selection(self.controller.selection)
         self.results_dock.set_filter_ids(self.controller.filter_ids)
         self.next_particle_id_spin.setValue(self.controller.next_particle_id())
+        self.playback.sync_frame(self.controller.current_frame)
         self._sync_canvas_tool_options()
         self._update_title()
         self._update_actions()
@@ -819,7 +824,14 @@ class MainWindow(QMainWindow):
     def _recover_autosave(self, path: str) -> None:
         if not self.controller.maybe_save():
             return
-        self.controller.open_project(path)
+        info = next(
+            (item for item in self.controller.scan_recovery_files() if str(item.path) == str(path)),
+            None,
+        )
+        if info is not None and info.project_path:
+            self.controller.recover_autosave(info.path, info.project_path)
+        else:
+            self.controller.open_project(path)
 
     def _discard_recovery(self, path: str) -> None:
         self.controller.discard_recovery(path)
@@ -852,6 +864,7 @@ class MainWindow(QMainWindow):
         self.timeline.set_frame_count(self.controller.frame_count)
         self.timeline.set_current_frame(self.controller.current_frame)
         self.parameter_panel.set_meta(doc.data.source_meta)
+        self.parameter_panel.set_frame_range_from_controller(doc.data.frame_range, doc.data.source_meta)
         self.parameter_panel.calibration_panel.set_meta(doc.data.source_meta, self.controller.timebase)
         self.timeline.set_frame_range(doc.data.frame_range)
         self._update_actions()
@@ -859,6 +872,8 @@ class MainWindow(QMainWindow):
 
     def _on_frame_changed(self, frame: int) -> None:
         self.timeline.set_current_frame(frame)
+        if not self.playback.playing:
+            self.playback.sync_frame(frame)
         self.canvas.set_display_list(self.controller.display_list())
         self._update_actions()
 
@@ -899,10 +914,13 @@ class MainWindow(QMainWindow):
     def _update_analysis_range(self) -> None:
         doc = self.controller.document
         if doc is None or len(doc.data.tracks) == 0:
+            self.timeline.clear_analyzed_range()
             return
         frames = [int(f) for track in doc.data.tracks for f in track.frames]
         if frames:
             self.timeline.set_analyzed_range(min(frames), max(frames))
+        else:
+            self.timeline.clear_analyzed_range()
 
     def _on_selection_changed(self, ids) -> None:
         self.canvas.set_selection(ids)
@@ -911,21 +929,29 @@ class MainWindow(QMainWindow):
         self._update_actions()
 
     def _on_filter_changed_from_controller(self, ids) -> None:
-        # Keep particle list filter UI and canvas filter consistent.
+        # Keep particle list filter UI and canvas filter consistent without
+        # rewriting text while the user is typing an expression.
         self.canvas.set_display_list(self.controller.display_list())
         self.results_dock.set_filter_ids(ids)
+        edit = self.particle_list.filter_edit
+        from_panel_typing = getattr(self.particle_list, "_emitting_filter_signal", False)
         if ids is not None:
-            text = " ".join(str(i) for i in sorted(ids))
-            if self.particle_list.filter_edit.text().strip() != text:
-                self.particle_list.filter_edit.blockSignals(True)
-                self.particle_list.filter_edit.setText(text)
-                self.particle_list.filter_edit.blockSignals(False)
+            if not from_panel_typing:
+                text = " ".join(str(i) for i in sorted(ids))
+                if edit.text().strip() != text:
+                    edit.blockSignals(True)
+                    edit.setText(text)
+                    edit.blockSignals(False)
             self.particle_list.filter_hint.setText("")
-            self.particle_list.model.set_filter_ids(ids)
-            self.particle_list._update_stats()
+            self.particle_list.set_filter_ids(ids)
         else:
-            self.particle_list.model.set_filter_ids(None)
-            self.particle_list._update_stats()
+            if not from_panel_typing:
+                if edit.text().strip():
+                    edit.blockSignals(True)
+                    edit.clear()
+                    edit.blockSignals(False)
+                self.particle_list.filter_hint.setText("")
+            self.particle_list.set_filter_ids(None)
 
     def _on_particle_filter_changed(self, ids) -> None:
         self.controller.set_filter_ids(ids)
@@ -1427,7 +1453,11 @@ class MainWindow(QMainWindow):
             self._toggle_playback()
             return True
         if key in (Qt.Key.Key_Left, Qt.Key.Key_Right):
-            if self.canvas.hasFocus() and self.canvas.selection():
+            if (
+                self.canvas.hasFocus()
+                and self.canvas.current_tool() == CanvasTool.SELECT
+                and self.canvas.selection()
+            ):
                 return False
             step = 10 if shift else 1
             self._step_frame(-step if key == Qt.Key.Key_Left else step)

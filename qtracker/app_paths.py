@@ -129,8 +129,12 @@ def legacy_config_path() -> Path:
 
 
 def legacy_config_candidates() -> list[Path]:
-    """Candidate old INI files (AppData v3.0 migrated copy first, then cwd)."""
-    candidates = [config_dir() / "config.ini", legacy_config_path()]
+    """Candidate old INI files (v3.0 AppData copy without org layer, current config, cwd)."""
+    candidates = [
+        config_dir() / "config.ini",
+        config_dir().parent / "config.ini",
+        legacy_config_path(),
+    ]
     seen: set[str] = set()
     result: list[Path] = []
     for path in candidates:

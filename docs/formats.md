@@ -16,8 +16,8 @@ JSON：`{schema_version:1, name, description, analysis: AnalysisParams, display:
 ## 4. 数据导出
 ### CSV
 UTF-8-SIG（带 BOM），逗号分隔，表头固定顺序：
-`track_id, frame(1-based), time_s, x_px, y_px, x_<unit>, y_<unit>, dx_<unit>, dy_<unit>, distance_<unit>, dt_s, speed_<speed_unit>, angle_deg`
-已校准：`<unit>=um`、`speed_unit=um_s`；未校准：`px`、`px_s`。NaN/无穷写为空字符串；数字以 `%.6g` 输出；临时文件 `.part-<name>` 后原子替换。
+`track_id, frame(1-based), time_s, x_px, y_px, x<space_unit>, y<space_unit>, dx<space_unit>, dy<space_unit>, distance_<unit>, dt_s, speed_<speed_unit>, angle_deg`
+已校准时空间带单位列名为 `x_um`/`y_um`/`dx_um`/`dy_um`；未校准时 `x_px`/`y_px` 始终是原始像素，规范坐标/位移列不加后缀（`x`/`y`/`dx`/`dy`），避免与 `x_px`/`y_px` 重名。距离/速度列始终带单位后缀（未校准：`distance_px`/`speed_px_s`；已校准：`distance_um`/`speed_um_s`）。NaN/无穷写为空字符串；数字以 `%.6g` 输出；临时文件 `.part-<name>` 后原子替换。
 
 ### JSON
 ```json

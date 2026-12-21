@@ -28,24 +28,27 @@ from qtracker.ui.widgets.color_list_editor import ColorListEditor, GradientEdito
 def _font_combo(parent) -> QFontComboBox:
     combo = QFontComboBox(parent)
     combo.setEditable(False)
-    combo.addItem("系统默认")
-    combo.setItemData(0, "")
+    # QFontComboBox uses a read-only model; index -1 represents the system default.
+    combo.setCurrentIndex(-1)
+    combo.setProperty("_qtracker_font_family", "")
     return combo
 
 
 def _set_font_combo(combo: QFontComboBox, family: str) -> None:
     if not family:
-        combo.setCurrentIndex(0)
+        combo.setCurrentIndex(-1)
+        combo.setProperty("_qtracker_font_family", "")
         return
-    idx = combo.findData(family)
-    if idx < 0:
-        idx = combo.findText(family)
-    if idx > 0:
+    idx = combo.findText(family)
+    if idx >= 0:
         combo.setCurrentIndex(idx)
+        combo.setProperty("_qtracker_font_family", family)
         return
-    combo.addItem(family)
-    combo.setItemData(combo.count() - 1, family)
-    combo.setCurrentIndex(combo.count() - 1)
+    # Missing/not-installed family: keep the configured family name so editing
+    # other display fields does not silently replace it with the default font.
+    combo.setCurrentIndex(-1)
+    combo.setProperty("_qtracker_font_family", family)
+    combo.setCurrentFont(QFont(family))
 
 
 class DisplayPanel(QWidget):
@@ -219,6 +222,9 @@ class DisplayPanel(QWidget):
     def set_calibration(self, calibration: Calibration) -> None:
         unit = "µm/s" if calibration.px_per_um else "px/s"
         self.speed_unit_label.setText(unit)
+        self._display = self._display.model_copy(
+            update={"speed_units": "um" if calibration.px_per_um else "px"}
+        )
 
     def set_display(self, display: DisplaySettings) -> None:
         self._loading = True
@@ -287,14 +293,14 @@ class DisplayPanel(QWidget):
         self._update_enabled()
         try:
             def font_family(combo: QFontComboBox) -> str:
+                if combo.currentIndex() < 0:
+                    stored = combo.property("_qtracker_font_family")
+                    return str(stored) if stored else ""
                 data = combo.currentData()
-                if data == "":
-                    return ""
-                if data is not None:
+                if data not in (None, ""):
                     return str(data)
-                if combo.currentIndex() <= 0:
-                    return ""
-                return combo.currentFont().family() or combo.currentText()
+                family = combo.currentFont().family() or combo.currentText()
+                return str(family) if family else ""
             display = DisplaySettings(
                 schema_version=self._display.schema_version,
                 show_particles=self.show_particles_check.isChecked(),

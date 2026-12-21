@@ -29,7 +29,7 @@ class TrackStats:
     id_switches: int = 0  # diagnostic placeholder; computed by test harness
 
 
-@dataclass
+@dataclass(eq=False)
 class _TrackState:
     observations: list[tuple[int, float, float]] = field(default_factory=list)
     last_obs_frame: int = -1
@@ -97,6 +97,7 @@ class Tracker:
                 raise CoreValidationError(f"检测帧号重复: {current.frame}")
 
         self._next_track_id = 1
+        self.stats = TrackStats()
         confirmed: list[_TrackState] = []
         tentative: list[_TrackState] = []
         active: list[_TrackState] = []  # creation order (tentative + confirmed)
@@ -152,26 +153,28 @@ class Tracker:
                         unmatched_detections = []
                     else:
                         cost = np.full((n_tracks, n_dets), _LARGE_COST, dtype=np.float64)
+                        det_xs = det.xs.astype(np.float64)
+                        det_ys = det.ys.astype(np.float64)
                         for ti, state in enumerate(active):
-                            if n_dets:
-                                distances = np.hypot(
-                                    det.xs.astype(np.float64) - state.predicted_x,
-                                    det.ys.astype(np.float64) - state.predicted_y,
-                                )
-                                valid = distances <= params.search_radius_px
-                                cost[ti, valid] = distances[valid]
+                            distances = np.hypot(
+                                det_xs - state.predicted_x,
+                                det_ys - state.predicted_y,
+                            )
+                            valid = distances <= params.search_radius_px
+                            cost[ti, valid] = distances[valid]
                         rows, cols = linear_sum_assignment(cost)
                         matched_pairs = []
-                        used_rows: set[int] = set()
                         used_cols: set[int] = set()
                         for row, col in zip(rows.tolist(), cols.tolist()):
                             if cost[row, col] < _LARGE_COST / 2.0:
                                 matched_pairs.append((active[row], col))
-                                used_rows.add(row)
                                 used_cols.add(col)
                         unmatched_detections = [i for i in range(n_dets) if i not in used_cols]
 
-                matched_track_ids = {id(state) for state, _ in matched_pairs}
+                matched_state_ids = {id(state) for state, _ in matched_pairs}
+                for state in tentative:
+                    if id(state) not in matched_state_ids:
+                        state.hits = 0
                 for state, det_index in matched_pairs:
                     x = float(det.xs[det_index])
                     y = float(det.ys[det_index])
@@ -180,6 +183,9 @@ class Tracker:
                         state.predicted_x, state.predicted_y = state.kalman.position
                     else:
                         state.predicted_x, state.predicted_y = x, y
+                    if state.track_id is None and frame - state.last_obs_frame > 1:
+                        # A gap in detections breaks the consecutive-hit requirement.
+                        state.hits = 0
                     state.observations.append((frame, x, y))
                     state.last_obs_frame = frame
                     state.state_frame = frame

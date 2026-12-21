@@ -10,7 +10,6 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
-from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +17,7 @@ import numpy as np
 
 from qtracker.core.analysis import compute_metrics
 from qtracker.core.analysis.metrics import MetricsResult
-from qtracker.core.errors import CoreValidationError, ExportError, OperationCancelled
+from qtracker.core.errors import ExportError, OperationCancelled
 from qtracker.core.models import Calibration, TrackSet
 from qtracker.core.timebase import TimeBase
 
@@ -139,16 +138,20 @@ def _unit_suffix(metrics: MetricsResult, write_units: bool) -> tuple[str, str, s
 
 def _headers(metrics: MetricsResult, write_units: bool, prefix: str = "") -> list[str]:
     space_sfx, speed_sfx, dist_sfx = _unit_suffix(metrics, write_units)
+    # The fixed x_px/y_px columns always carry raw pixels; the canonical x/y
+    # columns carry calibrated units (or plain px in uncalibrated exports) and
+    # must not duplicate the x_px/y_px names.
+    canonical_sfx = "" if space_sfx == "_px" else space_sfx
     return [
         f"{prefix}track_id",
         f"{prefix}frame",
         f"{prefix}time_s",
         f"{prefix}x_px",
         f"{prefix}y_px",
-        f"{prefix}x{space_sfx}",
-        f"{prefix}y{space_sfx}",
-        f"{prefix}dx{space_sfx}",
-        f"{prefix}dy{space_sfx}",
+        f"{prefix}x{canonical_sfx}",
+        f"{prefix}y{canonical_sfx}",
+        f"{prefix}dx{canonical_sfx}",
+        f"{prefix}dy{canonical_sfx}",
         f"{prefix}distance{dist_sfx}",
         f"{prefix}dt_s",
         f"{prefix}speed{speed_sfx}",

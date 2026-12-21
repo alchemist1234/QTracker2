@@ -173,7 +173,7 @@ def merge_tracks(ts: TrackSet, track_ids: Iterable[int]) -> int:
 
 
 def split_track(ts: TrackSet, track_id: int, split_frame: int) -> int:
-    if not isinstance(split_frame, (int, np.integer)) or split_frame < 0:
+    if isinstance(split_frame, bool) or not isinstance(split_frame, (int, np.integer)) or split_frame < 0:
         raise CoreValidationError(f"拆分帧号必须为 >=0 的整数: {split_frame!r}")
     split_frame = int(split_frame)
     track = ts.get(int(track_id))
@@ -211,13 +211,13 @@ def relabel_track(ts: TrackSet, old_id: int, new_id: int) -> None:
         raise CoreValidationError(f"新粒子 ID 必须为 >=1 的整数: {new_id!r}")
     new_id = int(new_id)
     old_id = int(old_id)
+    track = ts.get(old_id)
+    if track is None:
+        raise CoreValidationError(f"轨迹不存在: {old_id}")
     if new_id == old_id:
         return
     if ts.get(new_id) is not None:
         raise CoreValidationError(f"目标粒子 ID 已存在: {new_id}")
-    track = ts.get(old_id)
-    if track is None:
-        raise CoreValidationError(f"轨迹不存在: {old_id}")
     before = ts.revision
     ts.remove_track(old_id)
     new_track = Track(new_id, track.frames, track.xs, track.ys, track.sources)
@@ -226,6 +226,11 @@ def relabel_track(ts: TrackSet, old_id: int, new_id: int) -> None:
 
 
 def interpolate_gap(ts: TrackSet, track_id: int, frame_from: int, frame_to: int) -> int:
+    for name, value in (("frame_from", frame_from), ("frame_to", frame_to)):
+        if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value < 0:
+            raise CoreValidationError(f"{name} 必须为 >=0 的整数: {value!r}")
+    frame_from = int(frame_from)
+    frame_to = int(frame_to)
     if frame_from >= frame_to:
         raise CoreValidationError("插值要求 frame_from < frame_to")
     track = ts.get(int(track_id))

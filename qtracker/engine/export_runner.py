@@ -10,9 +10,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from qtracker.core.errors import CoreValidationError, ExportError, OperationCancelled, QTrackerError
+from qtracker.core.errors import ExportError, OperationCancelled, QTrackerError
 from qtracker.core.models import FrameRange
-from qtracker.core.render import DisplayList, ViewState, build_display_list
+from qtracker.core.render import ViewState, build_display_list
 from qtracker.core.video.source import create_source
 from qtracker.core.video.writer import (
     ExportResult,
@@ -49,6 +49,12 @@ def export_video(task, options: VideoExportOptions) -> ExportResult:
     output_path = Path(options.output_path)
     if not output_path.parent.exists() or not output_path.parent.is_dir():
         raise ExportError(f"输出目录不存在: {output_path.parent}")
+    try:
+        same_as_source = output_path.resolve() == Path(options.source_path).resolve()
+    except OSError:
+        same_as_source = False
+    if same_as_source:
+        raise ExportError(f"输出路径不能与源视频相同: {output_path}")
 
     # Validate frame range/options before opening writer
     if not isinstance(options.frame_range, FrameRange):
@@ -69,10 +75,12 @@ def export_video(task, options: VideoExportOptions) -> ExportResult:
         except QTrackerError as exc:
             raise ExportError(f"无法打开源视频: {options.source_path} ({exc})", cause=exc) from exc
         meta = source.meta
+        cancel_event = getattr(task, "cancel_event", None)
+        cancel_for_source = cancel_event if hasattr(cancel_event, "is_set") else None
         if meta.frame_count is not None:
             total_frames = int(meta.frame_count)
         else:
-            total_frames = int(source.ensure_index().frame_count)
+            total_frames = int(source.ensure_index(cancel=cancel_for_source).frame_count)
         frame_range = options.frame_range
         if frame_range.start < 0 or frame_range.end > total_frames or frame_range.start >= frame_range.end:
             raise ExportError(
@@ -110,8 +118,6 @@ def export_video(task, options: VideoExportOptions) -> ExportResult:
             raise ExportError(f"无法创建视频写入器: {exc}", cause=exc) from exc
 
         expected_frames = frame_range.count
-        cancel_event = getattr(task, "cancel_event", None)
-        cancel_for_source = cancel_event if hasattr(cancel_event, "is_set") else None
         written = 0
         started = time.perf_counter()
         _report(task, 0.0, "导出视频")
@@ -129,7 +135,9 @@ def export_video(task, options: VideoExportOptions) -> ExportResult:
                     options.display,
                     options.calibration,
                     options.timebase,
-                    view=ViewState(),
+                    view=ViewState(
+                        filter_ids=options.filter_ids if options.filter_ids else None
+                    ),
                 )
                 rgb = render_offscreen(
                     frame.rgb,

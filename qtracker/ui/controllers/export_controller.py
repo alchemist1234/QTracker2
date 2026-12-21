@@ -177,7 +177,7 @@ class ExportController(QObject):
             try:
                 options = DataExportOptions(
                     output_path=Path(output_path),
-                    fmt=DataExportFormat(str(fmt_val)),
+                    fmt=fmt_val,
                     track_ids=track_ids,
                     include_summary=bool(include_summary),
                 )

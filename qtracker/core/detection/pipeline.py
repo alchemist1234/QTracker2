@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import threading
 import time
-from typing import Callable
-
 import cv2
 import numpy as np
 
@@ -19,11 +17,10 @@ from qtracker.core.detection.blobs import (
 from qtracker.core.detection.result import (
     DetectionFrame,
     DetectionPreview,
-    empty_detection_frame,
 )
 from qtracker.core.errors import CoreValidationError
 from qtracker.core.models import ROI
-from qtracker.core.params import DetectionParams, DetectionMode
+from qtracker.core.params import DetectionParams
 
 
 class DetectionPipeline:
@@ -88,7 +85,7 @@ class DetectionPipeline:
     ) -> tuple[DetectionFrame, np.ndarray | None, dict[str, int]]:
         params = self.params
         gray, _, origin_x, origin_y = self._prepare_gray(frame_rgb, params, roi)
-        binary, _ = segment(gray, params, self._get_clahe if params.clahe_clip else None)
+        binary, _ = segment(gray, params)
         binary = morphology(binary, params)
         binary, xs, ys, areas, intensities, counts = detect_components(binary, gray, params)
         detections = DetectionFrame(

@@ -56,14 +56,15 @@ class TrackController(QObject):
         self.sig_error.emit(message)
 
     def _effective_timebase(self) -> TimeBase:
+        if self.meta is not None:
+            index = self.timebase.index if self.timebase is not None else None
+            return TimeBase(
+                self.meta,
+                index=index,
+                fps_override=self.calibration.fps_override,
+            )
         if self.timebase is not None and self.timebase.fps > 0:
             return self.timebase
-        if self.meta is not None:
-            if self.meta.fps > 0:
-                return TimeBase(self.meta)
-            if self.calibration.fps_override:
-                return TimeBase(self.meta, fps_override=self.calibration.fps_override)
-            return TimeBase(self.meta, fps_override=Fraction(1, 1))
         if self.calibration.fps_override:
             return TimeBase(
                 VideoMeta(width=1, height=1, fps=Fraction(self.calibration.fps_override), frame_count=None)
@@ -81,7 +82,7 @@ class TrackController(QObject):
         if timebase is not None:
             self.timebase = timebase
         elif meta is not None and meta.fps > 0:
-            self.timebase = TimeBase(meta)
+            self.timebase = TimeBase(meta, fps_override=self.calibration.fps_override)
         else:
             self.timebase = None
         size_changed = (
@@ -386,7 +387,13 @@ class TrackController(QObject):
             self.calibration.px_per_um,
             self.calibration.fps_override,
         )
-        timebase_key = (id(timebase), timebase.fps, timebase.is_vfr, timebase.meta.width, timebase.meta.height)
+        timebase_key = (
+            id(timebase.index) if timebase.index is not None else None,
+            timebase.fps,
+            timebase.is_vfr,
+            timebase.meta.width,
+            timebase.meta.height,
+        )
         meta_key = (
             None
             if self.meta is None

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 import sys
@@ -13,7 +14,6 @@ from typing import Any
 from PySide6.QtCore import QSettings
 from PySide6.QtGui import QColor, QFont
 
-from qtracker.core.errors import CoreValidationError
 from qtracker.core.models import Calibration
 from qtracker.core.params import (
     AnalysisParams,
@@ -102,15 +102,26 @@ def _to_int(value, default: int) -> int:
     if isinstance(value, bool):
         return int(value)
     if isinstance(value, (int, float)):
-        return int(value)
+        if isinstance(value, float) and not math.isfinite(value):
+            return default
+        try:
+            return int(value)
+        except (ValueError, OverflowError):
+            return default
     if isinstance(value, str):
         text = value.strip()
         try:
             return int(text)
         except ValueError:
             try:
-                return int(float(text))
+                parsed = float(text)
             except ValueError:
+                return default
+            if not math.isfinite(parsed):
+                return default
+            try:
+                return int(parsed)
+            except (ValueError, OverflowError):
                 return default
     return default
 
@@ -119,12 +130,14 @@ def _to_float(value, default: float) -> float:
     if isinstance(value, bool):
         return float(value)
     if isinstance(value, (int, float)):
-        return float(value)
+        parsed = float(value)
+        return parsed if math.isfinite(parsed) else default
     if isinstance(value, str):
         try:
-            return float(value.strip())
+            parsed = float(value.strip())
         except ValueError:
             return default
+        return parsed if math.isfinite(parsed) else default
     return default
 
 
@@ -547,9 +560,17 @@ def first_run_migration(
     candidates = [Path(p) for p in (legacy_candidates or app_paths.legacy_config_candidates())]
     legacy_path = next((p for p in candidates if p.is_file()), None)
     if legacy_path is None:
-        save_app_settings(settings_path, AppSettings())
+        try:
+            save_app_settings(settings_path, AppSettings())
+        except Exception:
+            logger.warning("无法写入默认设置文件: %s", settings_path, exc_info=True)
         return LegacyStartupResult(False, [], settings_path=settings_path)
     result = import_legacy_config(legacy_path)
+    warnings = list(result.warnings)
+    if result.calibration.px_per_um is not None:
+        warnings.append(
+            f"旧比例尺 scale={result.calibration.px_per_um} 未迁入预设，请在项目中重新标定"
+        )
     preset = Preset(
         name="旧版配置（v2 迁移）",
         description=f"从旧配置文件 {legacy_path.name} 自动迁移",
@@ -561,15 +582,18 @@ def first_run_migration(
     except Exception as exc:
         logger.warning("写入 legacy-v2 预设失败: %s", exc)
         preset_path = None
-    warnings = list(result.warnings)
+        warnings.append("旧配置预设 legacy-v2 写入失败，已回退到默认预设")
     settings = AppSettings(
         schema_version=1,
         auto_analyze_on_open=True,
         auto_preview=True,
-        default_preset="legacy-v2",
+        default_preset="legacy-v2" if preset_path is not None else "default",
         pending_migration_notice="\n".join(warnings),
     )
-    save_app_settings(settings_path, settings)
+    try:
+        save_app_settings(settings_path, settings)
+    except Exception:
+        logger.warning("无法写入设置文件: %s", settings_path, exc_info=True)
     backup_path = legacy_path.with_name(legacy_path.name + ".v2.bak")
     backup_ok = False
     try:

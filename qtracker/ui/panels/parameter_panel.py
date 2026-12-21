@@ -315,8 +315,12 @@ class ParameterPanel(QWidget):
         self._loading = True
         try:
             count = int(meta.frame_count) if meta and meta.frame_count and meta.frame_count > 0 else 1
+            was_placeholder = self.end_frame_spin.maximum() <= 1
             self.start_frame_spin.setRange(1, count)
             self.end_frame_spin.setRange(1, count)
+            if meta and meta.frame_count and meta.frame_count > 0 and was_placeholder:
+                self.start_frame_spin.setValue(1)
+                self.end_frame_spin.setValue(count)
         finally:
             self._loading = False
 
@@ -403,8 +407,6 @@ class ParameterPanel(QWidget):
             self.measurement_noise_spin.setValue(float(t.measurement_noise))
             if frame_range is not None:
                 self.set_frame_range(frame_range)
-            if analysis_roi is not None or frame_range is not None:
-                pass
             self._update_mode_widgets()
         finally:
             self._loading = False
@@ -439,8 +441,7 @@ class ParameterPanel(QWidget):
         self.start_preset_enabled(not running)
         self.start_button.setVisible(not running)
         self.cancel_button.setVisible(running)
-        if running:
-            self.start_button.setText(self.tr("分析中…"))
+        self.start_button.setText(self.tr("分析中…") if running else self.tr("开始分析"))
 
     def start_preset_enabled(self, enabled: bool) -> None:
         for w in (self.preset_combo, self.save_preset_button, self.delete_preset_button, self.import_preset_button, self.export_preset_button):
@@ -560,18 +561,14 @@ class ParameterPanel(QWidget):
         end = int(self.end_frame_spin.value())
         count = int(self._meta.frame_count) if self._meta and self._meta.frame_count else None
         if end < start:
-            self.error_label.setText(self.tr("结束帧必须 >= 起始帧"))
+            self.set_validation_error(self.tr("结束帧必须 >= 起始帧"))
             return
         if count is not None and end > count:
-            self.error_label.setText(self.tr("结束帧超出视频总帧数"))
+            self.set_validation_error(self.tr("结束帧超出视频总帧数"))
             return
         frame_range = FrameRange(start - 1, end)
-        if count is not None and frame_range.start == 0 and frame_range.end == count:
-            frame_range_out = frame_range
-        else:
-            frame_range_out = frame_range
-        self.error_label.setText("")
-        self.sig_frame_range_changed.emit(frame_range_out)
+        self.set_validation_error("")
+        self.sig_frame_range_changed.emit(frame_range)
 
     # ----- presets -------------------------------------------------------
     def reload_presets(self) -> None:
@@ -619,6 +616,7 @@ class ParameterPanel(QWidget):
         self.set_params(preset.analysis)
         if preset.display is not None:
             self.display_panel.set_display(preset.display)
+            self.display_panel.sig_display_changed.emit(preset.display.model_copy(deep=True))
         self.sig_preset_changed.emit(slug)
         self.sig_params_changed.emit(self._params.model_copy(deep=True))
         return True
@@ -641,10 +639,12 @@ class ParameterPanel(QWidget):
                 self.preset_combo.blockSignals(False)
 
     def _slug_for_name(self, name: str) -> str:
-        base = "".join(ch.lower() if ch.isalnum() else "-" for ch in name).strip("-")
+        base = "".join(
+            ch.lower() if ch.isascii() and ch.isalnum() else "-" for ch in name
+        ).strip("-")
         if not base:
             base = "preset"
-        existing = {info.slug for info in self._presets if not info.builtin}
+        existing = {info.slug for info in self._presets}
         slug = base
         counter = 2
         while slug in existing:
@@ -713,8 +713,8 @@ class ParameterPanel(QWidget):
         except Exception as exc:
             self.error_label.setText(str(exc))
             return False
-        self._current_preset_slug = slug
         self.reload_presets()
+        self.select_preset(slug)
         return True
 
     def export_preset(self, slug: str, path: str | Path) -> bool:

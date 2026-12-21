@@ -104,6 +104,8 @@ class WelcomePage(QWidget):
             item = QListWidgetItem(f"{name} — {info.updated_at}")
             item.setData(Qt.ItemDataRole.UserRole, str(info.path))
             self.recovery_list.addItem(item)
+        if self._recoveries:
+            self.recovery_list.setCurrentRow(0)
         visible = bool(self._recoveries)
         self.recovery_title.setVisible(visible)
         self.recovery_list.setVisible(visible)

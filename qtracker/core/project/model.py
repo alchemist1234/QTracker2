@@ -30,6 +30,7 @@ class ProjectData:
     calibration: Calibration = field(default_factory=Calibration)
     display: DisplaySettings = field(default_factory=DisplaySettings)
     tracks: TrackSet = field(default_factory=TrackSet)
+    source_schema: object | None = None
 
 
 @dataclass

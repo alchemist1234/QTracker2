@@ -6,7 +6,7 @@ import math
 import re
 from typing import Iterable
 
-COLOR_PATTERN = re.compile(r"^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
+COLOR_PATTERN = re.compile(r"^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\Z")
 
 
 def is_valid_hex_color(value: str) -> bool:

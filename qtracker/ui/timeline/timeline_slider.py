@@ -15,7 +15,7 @@ class TimelineSlider(QSlider):
         self._analyzed_range: tuple[int, int] | None = None
         self._frame_range: FrameRange | None = None
         self._frame_count = 0
-        self.setToolTip(self.tr("第 0 帧"))
+        self.setToolTip(self.tr("第 1 帧"))
         self.valueChanged.connect(lambda v: self.setToolTip(self.tr("第 {n} 帧").format(n=int(v) + 1)))
 
     def set_frame_count(self, count: int) -> None:
@@ -25,6 +25,10 @@ class TimelineSlider(QSlider):
 
     def set_analyzed_range(self, start: int, end: int) -> None:
         self._analyzed_range = (int(start), int(end))
+        self.update()
+
+    def clear_analyzed_range(self) -> None:
+        self._analyzed_range = None
         self.update()
 
     def set_frame_range(self, frame_range: FrameRange | None) -> None:
@@ -44,6 +48,7 @@ class TimelineSlider(QSlider):
         return groove.left() + handle.width() / 2.0 + ratio * span
 
     def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
         if self._frame_count > 0 and (self._analyzed_range or self._frame_range):
             painter = QPainter(self)
             try:
@@ -60,4 +65,3 @@ class TimelineSlider(QSlider):
                     painter.fillRect(int(x1), 2, max(1, int(x2 - x1)), 3, QColor(77, 163, 255, 180))
             finally:
                 painter.end()
-        super().paintEvent(event)

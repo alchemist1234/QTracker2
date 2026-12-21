@@ -64,6 +64,8 @@ def _fallback_code(exc: BaseException) -> str:
         return "source_missing"
     if isinstance(exc, VideoOpenError):
         return "video_open_error"
+    if isinstance(exc, FrameOutOfRangeError):
+        return "frame_out_of_range"
     if isinstance(exc, DecodeError):
         return "decode_error"
     if isinstance(exc, ProjectVersionError):
@@ -74,8 +76,6 @@ def _fallback_code(exc: BaseException) -> str:
         return "project_error"
     if isinstance(exc, ExportError):
         return "export_error"
-    if isinstance(exc, FrameOutOfRangeError):
-        return "frame_out_of_range"
     if isinstance(exc, CoreValidationError):
         return "core_validation_error"
     if isinstance(exc, ConfigError):

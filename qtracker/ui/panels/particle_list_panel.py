@@ -41,6 +41,7 @@ class ParticleListPanel(QWidget):
         self.stats_label = QLabel(self.tr("显示 0 / 总 0 条轨迹"), self)
         layout.addWidget(self.stats_label)
         self._syncing_selection = False
+        self._emitting_filter_signal = False
         self._selection: frozenset[int] = frozenset()
         self.filter_edit.textChanged.connect(self._on_filter_text)
         self.table_view.selectionModel().selectionChanged.connect(self._on_view_selection)
@@ -48,12 +49,41 @@ class ParticleListPanel(QWidget):
         self.table_view.customContextMenuRequested.connect(self._show_context_menu)
 
     # ----- state setters -------------------------------------------------
+    def _apply_model_change(self, change) -> None:
+        """Run a model reset while preserving the panel/controller selection."""
+        previous = self._selection
+        self._syncing_selection = True
+        try:
+            change()
+            self._apply_view_selection(previous)
+        finally:
+            self._syncing_selection = False
+
+    def _apply_view_selection(self, selection: frozenset[int]) -> None:
+        selection_model = self.table_view.selectionModel()
+        if selection_model is None:
+            return
+        from PySide6.QtCore import QItemSelectionModel
+        selection_model.clearSelection()
+        for tid in selection:
+            row = self.model.row_for_track_id(tid)
+            if row >= 0:
+                index = self.model.index(row, 0)
+                selection_model.select(
+                    index,
+                    QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows,
+                )
+
     def set_track_set(self, track_set, metrics=None) -> None:
-        self.model.set_track_set(track_set, filter_ids=self._current_filter(), metrics=metrics)
+        self._apply_model_change(
+            lambda: self.model.set_track_set(
+                track_set, filter_ids=self._current_filter(), metrics=metrics
+            )
+        )
         self._update_stats()
 
     def set_metrics(self, metrics) -> None:
-        self.model.set_metrics(metrics)
+        self._apply_model_change(lambda: self.model.set_metrics(metrics))
         self._update_stats()
 
     def set_particle_colors(self, colors) -> None:
@@ -64,14 +94,7 @@ class ParticleListPanel(QWidget):
         self._selection = new_selection
         self._syncing_selection = True
         try:
-            selection_model = self.table_view.selectionModel()
-            selection_model.clearSelection()
-            from PySide6.QtCore import QItemSelectionModel
-            for tid in new_selection:
-                row = self.model.row_for_track_id(tid)
-                if row >= 0:
-                    index = self.model.index(row, 0)
-                    selection_model.select(index, QItemSelectionModel.SelectionFlag.Select | QItemSelectionModel.SelectionFlag.Rows)
+            self._apply_view_selection(new_selection)
         finally:
             self._syncing_selection = False
 
@@ -86,10 +109,10 @@ class ParticleListPanel(QWidget):
 
     def set_filter_ids(self, ids) -> None:
         if ids is None:
-            self.model.set_filter_ids(None)
+            self._apply_model_change(lambda: self.model.set_filter_ids(None))
         else:
             values = frozenset(int(i) for i in ids)
-            self.model.set_filter_ids(values or None)
+            self._apply_model_change(lambda: self.model.set_filter_ids(values or None))
         self._update_stats()
 
     def _current_filter(self):
@@ -107,22 +130,29 @@ class ParticleListPanel(QWidget):
         self.stats_label.setText(self.tr("显示 {shown} / 总 {total} 条轨迹").format(shown=shown, total=total))
 
     # ----- slots ---------------------------------------------------------
+    def _emit_filter_change(self, ids) -> None:
+        self._emitting_filter_signal = True
+        try:
+            self.sig_filter_changed.emit(ids)
+        finally:
+            self._emitting_filter_signal = False
+
     def _on_filter_text(self, text: str) -> None:
         stripped = text.strip()
         if not stripped:
             self.filter_hint.setText("")
-            self.model.set_filter_ids(None)
-            self.sig_filter_changed.emit(None)
+            self._apply_model_change(lambda: self.model.set_filter_ids(None))
+            self._emit_filter_change(None)
         else:
             ids = split_indexes_text(stripped)
             if not ids:
                 self.filter_hint.setText(self.tr("未识别到编号，已显示全部"))
-                self.model.set_filter_ids(None)
-                self.sig_filter_changed.emit(None)
+                self._apply_model_change(lambda: self.model.set_filter_ids(None))
+                self._emit_filter_change(None)
             else:
                 self.filter_hint.setText("")
-                self.model.set_filter_ids(ids)
-                self.sig_filter_changed.emit(frozenset(ids))
+                self._apply_model_change(lambda: self.model.set_filter_ids(ids))
+                self._emit_filter_change(frozenset(ids))
         self._update_stats()
 
     def _on_view_selection(self, *_args) -> None:

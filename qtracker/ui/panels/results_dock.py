@@ -129,6 +129,10 @@ class ResultsDock(QDockWidget):
     def set_calculating(self, calculating: bool) -> None:
         if calculating:
             self.status_label.setText(self.tr("计算中…"))
+        elif self.status_label.text() == self.tr("计算中…"):
+            self.status_label.setText(
+                self.tr("指标已更新") if self._metrics is not None else self.tr("暂无轨迹数据")
+            )
 
     def set_stale(self, stale: bool) -> None:
         if stale:
@@ -147,10 +151,7 @@ class ResultsDock(QDockWidget):
             self._apply_scope()
 
     def set_calibration_state(self, calibrated: bool) -> None:
-        self.calibration_button.setVisible(not calibrated)
-        self.details_model.set_metrics(self._metrics)
-        self.summary_model.set_metrics(self._metrics)
-        self._update_units_note()
+        self._update_units_note(calibrated=bool(calibrated))
         self._update_cards()
 
     def current_scope(self) -> str:
@@ -226,12 +227,13 @@ class ResultsDock(QDockWidget):
             self.card_mean_speed.setText("—")
             self.card_max_speed.setText("—")
 
-    def _update_units_note(self) -> None:
-        if self._metrics is None:
-            self.units_note_label.setText("")
-            self.calibration_button.setVisible(False)
-            return
-        calibrated = self._metrics.px_per_um is not None
+    def _update_units_note(self, *, calibrated: bool | None = None) -> None:
+        if calibrated is None:
+            if self._metrics is None:
+                self.units_note_label.setText("")
+                self.calibration_button.setVisible(False)
+                return
+            calibrated = self._metrics.px_per_um is not None
         self.units_note_label.setText(
             "" if calibrated else self.tr("未设置比例尺，结果以像素为单位")
         )

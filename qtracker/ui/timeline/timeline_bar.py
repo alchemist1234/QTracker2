@@ -117,6 +117,9 @@ class TimelineBar(QWidget):
     def set_analyzed_range(self, start: int, end: int) -> None:
         self.slider.set_analyzed_range(start, end)
 
+    def clear_analyzed_range(self) -> None:
+        self.slider.clear_analyzed_range()
+
     def set_frame_range(self, frame_range: FrameRange | None) -> None:
         self.slider.set_frame_range(frame_range)
         if frame_range is None or self._frame_count <= 0:

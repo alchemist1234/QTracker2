@@ -80,7 +80,7 @@ class MetricsController(QObject):
                     self._task_manager.cancel(self._active_task_id)
                 except Exception:
                     pass
-                self._active_task_id = None
+            self._token = object()
             was_computing = self._computing
             self._computing = False
             if was_computing:
@@ -161,6 +161,10 @@ class MetricsController(QObject):
                 on_finish=lambda snapshot: self._on_finish(snapshot),
             )
         except Exception as exc:
+            from qtracker.engine.tasks import TaskConflictError
+            if isinstance(exc, TaskConflictError):
+                self._retry.start()
+                return
             logger.warning("提交指标计算失败: %s", exc)
             self._computing = False
             self.sig_calculating_changed.emit(False)
@@ -170,7 +174,8 @@ class MetricsController(QObject):
 
     def _on_success(self, result, token) -> None:
         if token != self._token:
-            self.sig_metrics_stale.emit(self._metrics)
+            if self._metrics is not None:
+                self.sig_metrics_stale.emit(self._metrics)
             return
         self._metrics = result
         self.sig_metrics_updated.emit(result)
@@ -183,6 +188,7 @@ class MetricsController(QObject):
             self._computing = False
             self.sig_calculating_changed.emit(False)
         if snapshot.state == TaskState.FAILED:
+            self.sig_metrics_stale.emit(self._metrics)
             self.sig_error.emit(snapshot.error or "指标计算失败")
         if self._debounce.isActive() or self._pending_inputs:
             self._retry.start()
@@ -194,10 +200,15 @@ class MetricsController(QObject):
                 self._task_manager.cancel(self._active_task_id)
             except Exception:
                 pass
-            self._active_task_id = None
+        was_computing = self._computing
+        had_metrics = self._metrics is not None
         self._track_set = None
         self._timebase = None
         self._calibration = None
         self._metrics = None
-        self._token = None
+        self._token = object()
         self._computing = False
+        if was_computing:
+            self.sig_calculating_changed.emit(False)
+        if had_metrics:
+            self.sig_metrics_updated.emit(None)

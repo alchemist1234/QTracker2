@@ -38,7 +38,7 @@ def background_correct(gray: np.ndarray, kernel_size: int) -> np.ndarray:
 
 
 def segment(
-    gray: np.ndarray, params: DetectionParams, clahe=None
+    gray: np.ndarray, params: DetectionParams
 ) -> tuple[np.ndarray, str]:
     """Return (binary uint8 0/255, mode description)."""
     mode = params.mode
@@ -75,8 +75,7 @@ def segment(
         bin_x = np.where(abs_x > params.sobel_threshold, 255, 0).astype(np.uint8)
         bin_y = np.where(abs_y > params.sobel_threshold, 255, 0).astype(np.uint8)
         binary = cv2.bitwise_or(bin_x, bin_y)
-        if params.invert:
-            binary = cv2.bitwise_not(binary)
+        # Gradient mode finds edges; invert is only meaningful for threshold modes.
         return binary, "gradient"
     raise ValueError(f"未知的检测模式: {mode}")
 
@@ -125,10 +124,6 @@ def _split_component(
         seed_region = peaks
     if num_markers - 1 < 2:
         return None
-    ws_markers = np.zeros(mask.shape, dtype=np.int32)
-    ws_markers[~mask] = -1
-    # Seed labels only where marker seeds exist (label 0 = unknown)
-    ws_markers[seed_region > 0] = markers[seed_region > 0].astype(np.int32)
     seed_mask = seed_region > 0
     if not np.any(seed_mask):
         return None
@@ -208,8 +203,7 @@ def detect_components(
         if params.split_enabled and area_f >= split_area:
             sub_labels = _split_component(comp_mask, params.split_radius)
             if sub_labels is None:
-                if area_f >= split_area:
-                    counts["split_failed"] += 1
+                counts["split_failed"] += 1
             else:
                 counts["split"] += 1
         if sub_labels is None:

@@ -53,8 +53,7 @@ class ParticleListModel(QAbstractTableModel):
         self._track_set = track_set
         if filter_ids is not None:
             self._filter_ids = frozenset(int(i) for i in filter_ids) or None
-        if metrics is not None:
-            self._metrics = metrics
+        self._metrics = metrics
         self._rebuild()
 
     def set_data(self, track_set, metrics=None, filter_ids=None) -> None:
@@ -131,10 +130,20 @@ class ParticleListModel(QAbstractTableModel):
     def sort(self, column: int, order: Qt.SortOrder = Qt.SortOrder.AscendingOrder) -> None:
         if column < 0 or column >= len(self.HEADERS):
             return
+        old_ids = list(self._ids)
         self.layoutAboutToBeChanged.emit()
         self._sort_column = int(column)
         self._sort_order = order
         self._apply_sort()
+        new_rows = {tid: row for row, tid in enumerate(self._ids)}
+        persistent = self.persistentIndexList()
+        new_indexes = [
+            self.index(new_rows.get(old_ids[index.row()], index.row()), index.column())
+            if 0 <= index.row() < len(old_ids)
+            else index
+            for index in persistent
+        ]
+        self.changePersistentIndexList(persistent, new_indexes)
         self.layoutChanged.emit()
 
     def rowCount(self, parent=None) -> int:

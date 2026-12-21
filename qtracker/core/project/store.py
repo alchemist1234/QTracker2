@@ -71,15 +71,47 @@ def _read_existing_created_at(target: Path) -> str | None:
     return None
 
 
+def _read_existing_source(target: Path) -> SourceSchema | None:
+    """Read the previous manifest source block (best effort) to preserve metadata."""
+    try:
+        with zipfile.ZipFile(target) as archive:
+            raw = json.loads(archive.read(PROJECT_FILE_JSON).decode("utf-8"))
+        source = raw.get("source") if isinstance(raw, dict) else None
+        if isinstance(source, dict):
+            return SourceSchema.model_validate(source)
+    except Exception:
+        return None
+    return None
+
+
 def _source_to_schema(data: ProjectData, target_path: Path) -> SourceSchema:
     source_path = Path(data.source_path) if data.source_path is not None else None
+    previous = None
+    stored = getattr(data, "source_schema", None)
+    if isinstance(stored, SourceSchema):
+        previous = stored
+    elif isinstance(stored, dict):
+        try:
+            previous = SourceSchema.model_validate(stored)
+        except Exception:
+            previous = None
+    if previous is None:
+        previous = _read_existing_source(target_path)
     filename = ""
     relative_path = None
     absolute_path = None
     size_bytes = 0
     fingerprint = EMPTY_FINGERPRINT
 
-    if source_path is not None:
+    if source_path is None:
+        # Read-only/missing source: preserve the original manifest locator/fingerprint.
+        if previous is not None:
+            filename = previous.filename
+            relative_path = previous.relative_path
+            absolute_path = previous.absolute_path
+            size_bytes = int(previous.size_bytes)
+            fingerprint = previous.fingerprint or EMPTY_FINGERPRINT
+    else:
         filename = source_path.name
         absolute_path = os.path.abspath(str(source_path))
         try:
@@ -91,8 +123,25 @@ def _source_to_schema(data: ProjectData, target_path: Path) -> SourceSchema:
             try:
                 size_bytes = source_path.stat().st_size
                 fingerprint = source_fingerprint(source_path)
-            except OSError as exc:
-                raise ProjectError(f"无法读取源视频信息: {source_path} ({exc})", cause=exc) from exc
+            except OSError:
+                # Keep previously recorded fingerprint when the source temporarily cannot be read.
+                if previous is not None and (
+                    previous.absolute_path == absolute_path or previous.filename == filename
+                ):
+                    size_bytes = int(previous.size_bytes)
+                    fingerprint = previous.fingerprint or EMPTY_FINGERPRINT
+                else:
+                    size_bytes = 0
+                    fingerprint = EMPTY_FINGERPRINT
+        elif previous is not None and (
+            previous.absolute_path == absolute_path or previous.filename == filename
+        ):
+            # Source temporarily missing/moved: preserve locator/fingerprint from previous save.
+            filename = previous.filename or filename
+            relative_path = previous.relative_path if previous.relative_path is not None else relative_path
+            absolute_path = previous.absolute_path or absolute_path
+            size_bytes = int(previous.size_bytes)
+            fingerprint = previous.fingerprint or EMPTY_FINGERPRINT
 
     return SourceSchema(
         filename=filename,
@@ -189,7 +238,7 @@ def save_project(
             archive.writestr(info, npz_bytes)
             if thumbnail_png is not None:
                 archive.writestr(
-                    "thumbnail.png", bytes(thumbnail_png), compress_type=zipfile.ZIP_DEFLATED
+                    PROJECT_FILE_THUMBNAIL, bytes(thumbnail_png), compress_type=zipfile.ZIP_DEFLATED
                 )
         tmp_file.flush()
         os.fsync(tmp_file.fileno())
@@ -197,8 +246,6 @@ def save_project(
         tmp_file = None
         os.replace(temp_path, target)
         temp_path = None
-    except Exception:
-        raise
     finally:
         if tmp_file is not None:
             try:
@@ -297,9 +344,14 @@ def _parse_roi(value, meta: VideoMeta) -> ROI | None:
     if value is None:
         return None
     try:
-        return ROI(int(value[0]), int(value[1]), int(value[2]), int(value[3]))
+        roi = ROI(int(value[0]), int(value[1]), int(value[2]), int(value[3]))
     except Exception as exc:
         raise ProjectCorruptError(f"项目 ROI 无效: {value!r} ({exc})", cause=exc) from exc
+    if roi.x1 > meta.width or roi.y1 > meta.height:
+        raise ProjectCorruptError(
+            f"项目 ROI {roi.to_list()} 超出视频画面 {meta.width}x{meta.height}"
+        )
+    return roi
 
 
 def _sanitize_ui(ui: Any) -> tuple[dict | None, list[str]]:
@@ -400,7 +452,11 @@ def load_project(
 
     data = ProjectData(
         source_meta=meta,
-        source_path=source_path if source_status != SourceStatus.MISSING else None,
+        source_path=(
+            source_path
+            if source_status in (SourceStatus.OK, SourceStatus.RELOCATED)
+            else None
+        ),
         frame_range=frame_range,
         analysis_roi=analysis_roi,
         export_roi=export_roi,
@@ -408,6 +464,7 @@ def load_project(
         calibration=calibration,
         display=manifest.display,
         tracks=tracks,
+        source_schema=manifest.source,
     )
 
     ui_state, ui_warnings = _sanitize_ui(manifest.ui)
@@ -456,12 +513,15 @@ def write_autosave(
 ) -> Path:
     target = autosave_path(autosave_dir, project_path, session_id=session_id)
     target.parent.mkdir(parents=True, exist_ok=True)
+    autosave_ui = dict(ui_state or {})
+    if project_path is not None:
+        autosave_ui["project_path"] = os.path.abspath(str(project_path))
     save_project(
         target,
         data,
         app_version=app_version,
         thumbnail_png=thumbnail_png,
-        ui_state=ui_state,
+        ui_state=autosave_ui,
     )
     return target
 
@@ -473,6 +533,7 @@ class AutosaveInfo:
     source_filename: str
     source_path: str | None
     app_version: str
+    project_path: str | None = None
 
 
 def scan_autosaves(autosave_dir: str | Path) -> list[AutosaveInfo]:
@@ -486,6 +547,8 @@ def scan_autosaves(autosave_dir: str | Path) -> list[AutosaveInfo]:
             with zipfile.ZipFile(path) as archive:
                 raw = json.loads(archive.read(PROJECT_FILE_JSON).decode("utf-8"))
             source = raw.get("source", {}) if isinstance(raw, dict) else {}
+            ui = raw.get("ui", {}) if isinstance(raw, dict) else {}
+            project_path = ui.get("project_path") if isinstance(ui, dict) else None
             results.append(
                 AutosaveInfo(
                     path=path,
@@ -493,6 +556,7 @@ def scan_autosaves(autosave_dir: str | Path) -> list[AutosaveInfo]:
                     source_filename=str(source.get("filename", "")) if isinstance(source, dict) else "",
                     source_path=source.get("absolute_path") if isinstance(source, dict) else None,
                     app_version=str(raw.get("app_version", "")) if isinstance(raw, dict) else "",
+                    project_path=str(project_path) if isinstance(project_path, str) and project_path else None,
                 )
             )
         except Exception as exc:

@@ -144,6 +144,8 @@ def compute_output_size(
     if pix_fmt in ("yuv420p", "yuvj420p"):
         out_w = max(2, out_w - (out_w % 2))
         out_h = max(2, out_h - (out_h % 2))
+    elif pix_fmt.startswith("yuv422"):
+        out_w = max(2, out_w - (out_w % 2))
     return out_w, out_h
 
 
@@ -163,6 +165,7 @@ class VideoExportOptions:
     video_codec: str = "auto"
     quality: Quality = "high"
     resolved_fonts: object | None = None
+    filter_ids: frozenset[int] | None = None
 
 
 @dataclass(frozen=True)

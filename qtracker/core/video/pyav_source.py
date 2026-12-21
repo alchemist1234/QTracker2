@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import threading
 from dataclasses import replace
 from fractions import Fraction
@@ -66,6 +67,11 @@ def _rotation_from_value(value: Any) -> int | None:
                 return normalize_rotation(value[key])
         return None
     if isinstance(value, (int, float, str, bytes)):
+        if isinstance(value, bytes):
+            try:
+                value = value.decode("ascii", errors="ignore")
+            except Exception:
+                return None
         try:
             float(value)
             return normalize_rotation(value)
@@ -124,9 +130,9 @@ def _bit_depth_from_pix_fmt(pix_fmt: str | None) -> int | None:
     if not pix_fmt:
         return None
     text = str(pix_fmt).lower()
-    for depth in (16, 14, 12, 10, 9):
-        if str(depth) in text:
-            return depth
+    match = re.search(r"(?:p|gray)0?(9|10|12|14|16)(?:le|be)?$", text)
+    if match:
+        return int(match.group(1))
     return 8
 
 
@@ -293,7 +299,7 @@ class PyAVSource(VideoSource):
                     continue
                 packets.append((int(pts), bool(packet.is_keyframe)))
                 if progress is not None and (len(packets) == 1 or len(packets) % 64 == 0):
-                    progress(len(packets), expected_total)
+                    progress(len(packets), max(expected_total, len(packets)))
 
             if cancel is not None and cancel.is_set():
                 raise OperationCancelled("视频索引已取消")
@@ -316,7 +322,10 @@ class PyAVSource(VideoSource):
                 keyframes = np.asarray([0], dtype=np.int32) if count > 0 else np.empty(0, dtype=np.int32)
                 return VideoIndex(count, keyframes, None, time_base, False), None, None
 
-            packets.sort(key=lambda item: item[0])
+            merged: dict[int, bool] = {}
+            for pts, is_key in packets:
+                merged[pts] = merged.get(pts, False) or is_key
+            packets = sorted(merged.items(), key=lambda item: item[0])
             pts_array = np.asarray([pts for pts, _ in packets], dtype=np.int64)
             keyframes = [
                 index
@@ -406,20 +415,25 @@ class PyAVSource(VideoSource):
             try:
                 if start > 0 and self._index is None:
                     self.ensure_index(cancel=cancel)
-                local_container = av.open(str(self.path))
-                streams = list(local_container.streams.video)
-                if not streams:
-                    raise UnsupportedVideoError(f"文件不包含视频流: {self.path}")
-                stream = streams[0]
-                local_index = 0
-                if start > 0 and self._index is not None and self._frame_pts is not None and self._index.time_base is not None:
-                    keyframes = self._index.keyframes
-                    position = int(np.searchsorted(keyframes, start, side="right")) - 1
-                    position = max(0, position)
-                    kf_frame = int(keyframes[position])
-                    target_pts = int(self._frame_pts[kf_frame])
-                    local_container.seek(target_pts, stream=stream, backward=True)
-                    local_index = kf_frame
+                try:
+                    local_container = av.open(str(self.path))
+                    streams = list(local_container.streams.video)
+                    if not streams:
+                        raise UnsupportedVideoError(f"文件不包含视频流: {self.path}")
+                    stream = streams[0]
+                    local_index = 0
+                    if start > 0 and self._index is not None and self._frame_pts is not None and self._index.time_base is not None:
+                        keyframes = self._index.keyframes
+                        position = int(np.searchsorted(keyframes, start, side="right")) - 1
+                        position = max(0, position)
+                        kf_frame = int(keyframes[position])
+                        target_pts = int(self._frame_pts[kf_frame])
+                        local_container.seek(target_pts, stream=stream, backward=True)
+                        local_index = kf_frame
+                except (OperationCancelled, QTrackerError):
+                    raise
+                except Exception as exc:
+                    raise DecodeError(f"无法打开或定位视频: {self.path} ({exc})", cause=exc) from exc
                 use_pts_map = self._pts_to_index is not None
 
                 try:
@@ -475,8 +489,9 @@ class PyAVSource(VideoSource):
 
     def _restart(self, index: int) -> None:
         self._close_decoder()
-        container = av.open(str(self.path))
+        container = None
         try:
+            container = av.open(str(self.path))
             streams = list(container.streams.video)
             if not streams:
                 raise UnsupportedVideoError(f"文件不包含视频流: {self.path}")
@@ -500,11 +515,13 @@ class PyAVSource(VideoSource):
             self._decode_iter = container.decode(stream)
             self._decoder_index = start_index
         except Exception as exc:
-            try:
-                container.close()
-            finally:
-                self._container = None
-                self._stream = None
+            if container is not None:
+                try:
+                    container.close()
+                except Exception:
+                    pass
+            self._container = None
+            self._stream = None
             if isinstance(exc, QTrackerError):
                 raise
             raise DecodeError(f"定位视频帧失败: {self.path} ({exc})", cause=exc) from exc

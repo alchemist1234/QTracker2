@@ -544,6 +544,7 @@ class DocumentController(QObject):
 
     # ----- task cancellation helper -------------------------------------
     def _cancel_all_tasks(self, wait_ms: int = 2000) -> None:
+        had_analysis = self._analysis_task_id is not None
         try:
             self.preview_controller.cancel()
         except Exception:
@@ -561,8 +562,15 @@ class DocumentController(QObject):
         except Exception:
             logger.debug("取消后台任务失败", exc_info=True)
         self._analysis_task_id = None
+        self._analysis_doc_ref = None
         self._autosave_task_id = None
         self._analysis_seq += 1
+        self._auto_analyze_pending = False
+        if had_analysis:
+            try:
+                self.sig_analysis_state_changed.emit(False)
+            except RuntimeError:
+                pass
 
 
     # ----- lifecycle -----------------------------------------------------
@@ -588,6 +596,7 @@ class DocumentController(QObject):
         self._last_dirty_emitted = False
         self._recovery_path = None
         self._last_autosave_path = None
+        self._auto_analyze_pending = False
         self.undo_stack.clear()
         self.preview_controller.cancel()
         self.metrics_controller.clear()
@@ -703,18 +712,26 @@ class DocumentController(QObject):
             self._emit_error("打开项目失败", exc)
             return False
 
-        try:
-            self._cancel_all_tasks(wait_ms=1500)
-        except Exception:
-            pass
         data = loaded.data
         mode = DocumentMode.NORMAL.value
         source_missing = False
         status = loaded.source_status
         resolved_source: Path | None = loaded.source_path
         relocated = False
+        tasks_cancelled = False
+
+        def cancel_tasks_once() -> None:
+            nonlocal tasks_cancelled
+            if tasks_cancelled:
+                return
+            tasks_cancelled = True
+            try:
+                self._cancel_all_tasks(wait_ms=1500)
+            except Exception:
+                pass
 
         if status in (SourceStatus.OK, SourceStatus.RELOCATED) and resolved_source is not None:
+            cancel_tasks_once()
             try:
                 actual_meta = self.frame_provider.open_source(resolved_source)
             except Exception as exc:
@@ -741,7 +758,6 @@ class DocumentController(QObject):
                     mode = _READ_ONLY_MODE
                     source_missing = True
                     resolved_source = None
-                    data.source_path = None
                 else:
                     if status == SourceStatus.RELOCATED:
                         relocated = True
@@ -785,6 +801,7 @@ class DocumentController(QObject):
                 if not candidate.is_file():
                     self.sig_error.emit("重新定位失败", f"文件不存在：{candidate}")
                     return False
+                cancel_tasks_once()
                 try:
                     actual_meta = self.frame_provider.open_source(candidate)
                 except Exception as exc:
@@ -839,6 +856,7 @@ class DocumentController(QObject):
                 status = SourceStatus.RELOCATED
             else:
                 # Open data read-only without a video background
+                cancel_tasks_once()
                 try:
                     if hasattr(self.frame_provider, "clear"):
                         self.frame_provider.clear()
@@ -847,7 +865,6 @@ class DocumentController(QObject):
                 mode = _READ_ONLY_MODE
                 source_missing = True
                 resolved_source = None
-                data.source_path = None
         if mode == DocumentMode.NORMAL.value and resolved_source is None:
             mode = _READ_ONLY_MODE
             source_missing = True
@@ -859,8 +876,10 @@ class DocumentController(QObject):
                 pass
 
         # Commit the new document
+        cancel_tasks_once()
         self.preview_controller.cancel()
         self.metrics_controller.clear()
+        self._auto_analyze_pending = False
         doc = Document(data, path=(original_path if is_recovery else loaded.project_path))
         self.document = doc
         self.mode = mode
@@ -963,7 +982,7 @@ class DocumentController(QObject):
         if self._recovery_path is not None:
             remove_autosave(self._recovery_path)
             self._recovery_path = None
-        if doc.path is None:
+        if old_doc_path is None:
             remove_autosave(autosave_path(self._autosave_dir, None, session_id=self._session_id))
         self._last_autosave_path = None
         self._update_recent("project", path)
@@ -971,7 +990,6 @@ class DocumentController(QObject):
         if self._last_dirty_emitted is not False:
             self._last_dirty_emitted = False
             self.sig_dirty_changed.emit(False)
-        self.sig_document_changed.emit()
         self.sig_toast.emit("success", f"已保存：{path}")
         return True
 
@@ -1087,8 +1105,8 @@ class DocumentController(QObject):
     def _on_autosave_success(self, result: Path, doc_ref: Document) -> None:
         if self.document is doc_ref and self.dirty:
             self._last_autosave_path = Path(result)
-        elif self.document is doc_ref and not self.dirty:
-            # A save/discard completed while autosave was in flight: stale.
+        else:
+            # Document switched/closed or save/discard completed while autosave was in flight.
             remove_autosave(result)
 
     def _on_autosave_finish(self, snapshot: TaskSnapshot) -> None:
@@ -1272,6 +1290,9 @@ class DocumentController(QObject):
         if calibration == doc.data.calibration:
             return
         doc.data.calibration = calibration
+        doc.data.display = doc.data.display.model_copy(
+            update={"speed_units": "um" if calibration.px_per_um is not None else "px"}
+        )
         self._mark_non_undo_dirty()
         self._update_timebase()
         self.sig_calibration_changed.emit()
@@ -1575,6 +1596,12 @@ class DocumentController(QObject):
         if track.index_of(int(frame_from)) is None or track.index_of(int(frame_to)) is None:
             self.sig_error.emit("补齐缺口失败", "插值区间两端必须都有观测")
             return
+        if not any(
+            track.index_of(int(frame)) is None
+            for frame in range(int(frame_from) + 1, int(frame_to))
+        ):
+            self.sig_error.emit("补齐缺口失败", "区间内没有缺失帧")
+            return
         command = InterpolateGapCommand(ts, tid, frame_from, frame_to)
         self._push_command(command, "补齐缺口失败")
 
@@ -1721,12 +1748,13 @@ class DocumentController(QObject):
         )
         self.sig_toast.emit("success", message)
         self.sig_analysis_finished.emit(True, message)
-        self._schedule_metrics(debounce_ms=0)
+        self._schedule_metrics()
 
     def _on_analysis_finished(self, snapshot: TaskSnapshot, seq: int) -> None:
         if snapshot.id != self._analysis_task_id:
             return
         self._analysis_task_id = None
+        self._analysis_doc_ref = None
         self.sig_analysis_state_changed.emit(False)
         if snapshot.state == TaskState.CANCELLED:
             self.sig_toast.emit("info", self.tr("分析已取消"))
@@ -1735,6 +1763,8 @@ class DocumentController(QObject):
             message = snapshot.error or self.tr("未知错误")
             self.sig_error.emit("分析失败", message)
             self.sig_analysis_finished.emit(False, message)
+        self._update_preview_state()
+
     def cancel_analysis(self) -> None:
         if self._analysis_task_id is None:
             return
@@ -1854,7 +1884,7 @@ class DocumentController(QObject):
                 self.sig_error.emit("导出失败", "缺少时间轴信息")
                 return None
             fonts = resolve_fonts(display_snapshot)
-        fps = meta.fps if meta.fps > 0 else Fraction(10, 1)
+        fps = doc.data.calibration.fps_override or (meta.fps if meta.fps > 0 else Fraction(10, 1))
         return VideoExportOptions(
             source_path=Path(doc.data.source_path),
             output_path=Path(output_path),
@@ -1870,6 +1900,7 @@ class DocumentController(QObject):
             video_codec=video_codec,
             quality=quality,
             resolved_fonts=fonts,
+            filter_ids=self.filter_ids,
         )
 
     def submit_video_export(self, **kwargs) -> str | None:

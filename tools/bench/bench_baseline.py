@@ -241,7 +241,13 @@ def _measure_export(
     """Approximate legacy QGraphicsScene synchronous export until the v3.3 export rewrite."""
     indexes = sorted(frames_base64)[:max_frames]
     if not indexes:
-        return {"export_frames": 0, "export_error": "no frames"}
+        return {
+            "export_frames": 0,
+            "export_total_s": None,
+            "export_fps": None,
+            "export_file_size_bytes": 0,
+            "export_error": "no frames",
+        }
     scene = QGraphicsScene()
     pixmap_item = QGraphicsPixmapItem()
     scene.addItem(pixmap_item)
