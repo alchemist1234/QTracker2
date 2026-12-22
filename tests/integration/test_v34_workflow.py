@@ -317,6 +317,42 @@ def test_read_only_ui_and_preferences_theme(qapp, qtbot, tmp_path, monkeypatch):
         window.close()
 
 
+def test_close_project_action_confirm_and_return_home(qapp, qtbot, tmp_path, monkeypatch):
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
+    window, ctrl = _make_window(tmp_path, qtbot, auto_preview=False)
+    try:
+        assert window.action_close_project in window.menu_file.actions()
+        assert window.action_close_project in window.toolbar.actions()
+        assert not window.action_close_project.isEnabled()
+        video = make_video(tmp_path / "v.avi", width=160, height=120, frame_count=3, fps=10, pattern="blobs")
+        _open_video_ui(qtbot, window, ctrl, video)
+        assert window.action_close_project.isEnabled()
+        # Cancelling the confirmation keeps the project open.
+        monkeypatch.setattr(window, "_confirm_close_project", lambda: False)
+        window.action_close_project.trigger()
+        qapp.processEvents()
+        assert ctrl.document is not None and window.stack.currentIndex() == 1
+        # Confirming but cancelling the unsaved-changes prompt keeps the project open.
+        monkeypatch.setattr(window, "_confirm_close_project", lambda: True)
+        ctrl._non_undo_dirty = True
+        ctrl._update_dirty()
+        ctrl._ask_save_changes = lambda: "cancel"
+        window.action_close_project.trigger()
+        qapp.processEvents()
+        assert ctrl.document is not None and window.stack.currentIndex() == 1
+        # Confirming and discarding closes the project and returns to the home page.
+        ctrl._ask_save_changes = lambda: "discard"
+        window.action_close_project.trigger()
+        qapp.processEvents()
+        assert ctrl.document is None
+        assert window.stack.currentIndex() == 0
+        assert not window.action_close_project.isEnabled()
+        assert window.welcome_page.recent_list.count() >= 1
+    finally:
+        ctrl._ask_save_changes = lambda: "discard"
+        window.close()
+
+
 def test_welcome_page_recent_and_recovery(qapp, qtbot, tmp_path, monkeypatch):
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
     monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
