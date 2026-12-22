@@ -7,6 +7,7 @@
 - 引擎与控制器：`analysis_runner.py` 新增 `sample_autotune_indices`/`run_autotune`（后台读取抽样帧、可取消）；`DocumentController` 新增 `request_autotune`（支持一键推荐与样本拾取、结果应用、撤销推荐恢复原参数、过期结果丢弃）；`AppSettings` 新增可选字段 `parameter_panel_mode`（默认 `simple`）与 `auto_tune_on_open`（默认 `false`）并接入偏好设置与 `docs/formats.md`。
 - UI：`ParameterPanel` 增加「智能简明 / 专业完整」双模式切换、5 组直观语义控件、`✨ 智能推荐参数` / `🎯 拾取粒子调参` / `撤销推荐` 按钮与置信度状态、可操作预览诊断条（一键修复）；`CanvasTool.SAMPLE_PICK` 支持点击/框选/Alt 负样本并绘制采样框；主窗口新增拾取工具动作（快捷键 `P`）、工具栏页、样本清除与自动调参信号联动。
 - 预设与翻译：新增内置场景预设 `darkfield-fluorescence.json`、`fluid-tracer-fast.json`；`translations/qtracker_en.ts` 补齐新文案并重新编译 `.qm`；更新 `docs/user-guide.md` 与 `docs/formats.md`。
+- 移除分析参数面板的预设导入/导出按钮（保留 `.qpreset` 读写、CLI `--preset` 与程序化 `import_preset`/`export_preset` 能力）。
 - 测试：新增 `tests/unit/core/test_autotune.py`（6 类合成显微场景：暗场亮斑、明场暗球、强光照梯度、高斯/脉冲噪声、粘连双粒子、大小混杂样本拾取 + 语义往返 + 诊断修复）与 `tests/unit/ui/test_autotune_ui.py`（简明/专家模式、画布拾取、自动调参/撤销、预览诊断一键修复、设置序列化）。
 
 ## v3.5 (feature-v3)

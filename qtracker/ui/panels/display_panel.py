@@ -29,9 +29,9 @@ from qtracker.ui.widgets.wheel_guard import install_wheel_guard
 
 
 def _setup_form(form: QFormLayout) -> None:
-    form.setContentsMargins(8, 6, 8, 6)
+    form.setContentsMargins(6, 5, 6, 5)
     form.setHorizontalSpacing(8)
-    form.setVerticalSpacing(6)
+    form.setVerticalSpacing(5)
     form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
     form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
 
@@ -39,7 +39,7 @@ def _setup_form(form: QFormLayout) -> None:
 def _font_combo(parent) -> QFontComboBox:
     combo = QFontComboBox(parent)
     combo.setEditable(False)
-    combo.setMinimumWidth(0)
+    combo.setMinimumWidth(64)
     combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
     # QFontComboBox uses a read-only model; index -1 represents the system default.
     combo.setCurrentIndex(-1)
@@ -81,13 +81,13 @@ class DisplayPanel(QWidget):
         content = QWidget(scroll)
         content.setMinimumWidth(0)
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(2, 4, 2, 4)
+        layout.setContentsMargins(0, 4, 0, 4)
         layout.setSpacing(8)
         outer.addWidget(scroll)
 
         switches = QGroupBox(self.tr("显示开关"), content)
         sw = QVBoxLayout(switches)
-        sw.setContentsMargins(8, 6, 8, 6)
+        sw.setContentsMargins(6, 5, 6, 5)
         sw.setSpacing(4)
         self.show_particles_check = QCheckBox(self.tr("显示粒子"), switches)
         self.show_marks_check = QCheckBox(self.tr("显示编号"), switches)
@@ -144,7 +144,7 @@ class DisplayPanel(QWidget):
         self.color_with_speed_check = QCheckBox(self.tr("随速度着色"), traj_box)
         tf.addRow("", self.color_with_speed_check)
         self.gradient_button = QPushButton(self.tr("编辑速度渐变…"), traj_box)
-        self.gradient_button.setMinimumWidth(0)
+        self.gradient_button.setMinimumWidth(64)
         self.gradient_button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         tf.addRow(self.tr("渐变"), self.gradient_button)
         self.gradient_label = QLabel("", traj_box)
@@ -201,6 +201,24 @@ class DisplayPanel(QWidget):
         sf.addRow(self.tr("字号 (pt)"), self.scale_bar_font_size_spin)
         layout.addWidget(scale_box)
         layout.addStretch(1)
+        for spin in (
+            self.particle_size_spin,
+            self.mark_size_spin,
+            self.trajectory_width_spin,
+            self.min_speed_spin,
+            self.max_speed_spin,
+            self.trail_n_spin,
+            self.frame_label_size_spin,
+            self.scale_bar_font_size_spin,
+        ):
+            spin.setMinimumWidth(64)
+        for combo in (
+            self.mark_font_combo,
+            self.trail_mode_combo,
+            self.frame_label_font_combo,
+            self.frame_label_pos_combo,
+        ):
+            combo.setMinimumWidth(64)
         scroll.setWidget(content)
 
         self._controls = [

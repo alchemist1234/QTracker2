@@ -67,7 +67,7 @@ class ColorListEditor(QWidget):
             self.down_button,
             self.remove_button,
         ):
-            button.setMinimumWidth(0)
+            button.setMinimumWidth(40)
             button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.add_button.clicked.connect(self._add)
         self.remove_button.clicked.connect(self._remove)

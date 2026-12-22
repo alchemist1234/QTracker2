@@ -5,7 +5,8 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -15,8 +16,8 @@ from PySide6.QtWidgets import (
     QFrame,
     QGroupBox,
     QHBoxLayout,
-    QInputDialog,
     QLabel,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -24,6 +25,7 @@ from PySide6.QtWidgets import (
     QSpinBox,
     QStackedWidget,
     QTabWidget,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -56,6 +58,7 @@ def _spin(parent, minimum, maximum, step=1, suffix="") -> QSpinBox:
     spin = QSpinBox(parent)
     spin.setRange(int(minimum), int(maximum))
     spin.setSingleStep(int(step))
+    spin.setMinimumWidth(64)
     if suffix:
         spin.setSuffix(suffix)
     return spin
@@ -66,21 +69,22 @@ def _dspin(parent, minimum, maximum, decimals=2, step=0.1, suffix="") -> QDouble
     spin.setRange(float(minimum), float(maximum))
     spin.setDecimals(int(decimals))
     spin.setSingleStep(float(step))
+    spin.setMinimumWidth(64)
     if suffix:
         spin.setSuffix(suffix)
     return spin
 
 
 def _setup_form(form: QFormLayout) -> None:
-    form.setContentsMargins(8, 6, 8, 6)
+    form.setContentsMargins(6, 5, 6, 5)
     form.setHorizontalSpacing(8)
-    form.setVerticalSpacing(6)
+    form.setVerticalSpacing(5)
     form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
     form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
 
 
 def _expanding_button(button: QPushButton) -> QPushButton:
-    button.setMinimumWidth(0)
+    button.setMinimumWidth(40)
     button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
     return button
 
@@ -109,6 +113,7 @@ class ParameterPanel(QWidget):
     sig_undo_autotune_requested = Signal()
     sig_panel_mode_changed = Signal(str)
     sig_info = Signal(str)
+    sig_toast = Signal(str, str)
 
     def __init__(self, parent: QWidget | None = None, *, presets_dir=None, bundled_presets_dir=None):
         super().__init__(parent)
@@ -132,7 +137,11 @@ class ParameterPanel(QWidget):
         self._has_autotune_result = False
         self._autotune_semantic: SemanticAnalysisConfig | None = None
         self._diagnosis_hints: list[DiagnosticHint] = []
+        self.confirm_delete_preset = None
+        self.confirm_overwrite_preset = None
 
+        self.setMinimumWidth(240)
+        self.setMaximumWidth(480)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         self.tabs = QTabWidget(self)
@@ -166,65 +175,57 @@ class ParameterPanel(QWidget):
         self.mode_simple_button.clicked.connect(lambda: self.set_panel_mode("simple", emit=True))
         self.mode_expert_button.clicked.connect(lambda: self.set_panel_mode("expert", emit=True))
 
-        # Preset selector and actions on separate rows for a tidy narrow sidebar
+        # Preset selector with compact icon-only save/delete actions on the same row
         preset_row = QHBoxLayout()
         preset_row.setContentsMargins(0, 0, 0, 0)
-        preset_row.setSpacing(6)
+        preset_row.setSpacing(4)
         self.preset_combo = QComboBox(self.analysis_tab)
-        self.preset_combo.setMinimumWidth(0)
+        self.preset_combo.setMinimumWidth(64)
         self.preset_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.preset_combo.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
         self.preset_combo.setMinimumContentsLength(8)
+        self.preset_combo.setPlaceholderText(self.tr("自定义参数"))
+        self.save_preset_button = QToolButton(self.analysis_tab)
+        self.delete_preset_button = QToolButton(self.analysis_tab)
+        for button, icon_name, text, tooltip in (
+            (self.save_preset_button, "preset_save", self.tr("保存预设"), self.tr("保存预设")),
+            (self.delete_preset_button, "preset_delete", self.tr("删除"), self.tr("删除预设")),
+        ):
+            button.setIcon(QIcon(f":/icon/{icon_name}"))
+            button.setIconSize(QSize(18, 18))
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+            button.setAutoRaise(True)
+            button.setText(text)
+            button.setToolTip(tooltip)
+            button.setAccessibleName(tooltip)
+            button.setFixedSize(26, 26)
         preset_row.addWidget(QLabel(self.tr("预设"), self.analysis_tab))
         preset_row.addWidget(self.preset_combo, 1)
+        preset_row.addWidget(self.save_preset_button)
+        preset_row.addWidget(self.delete_preset_button)
         tab_layout.addLayout(preset_row)
 
-        self.save_preset_button = _expanding_button(QPushButton(self.tr("保存为…"), self.analysis_tab))
-        self.delete_preset_button = _expanding_button(QPushButton(self.tr("删除"), self.analysis_tab))
-        self.import_preset_button = _expanding_button(QPushButton(self.tr("导入…"), self.analysis_tab))
-        self.export_preset_button = _expanding_button(QPushButton(self.tr("导出…"), self.analysis_tab))
-        for left, right in (
-            (self.save_preset_button, self.delete_preset_button),
-            (self.import_preset_button, self.export_preset_button),
-        ):
-            row = QHBoxLayout()
-            row.setContentsMargins(0, 0, 0, 0)
-            row.setSpacing(4)
-            row.addWidget(left, 1)
-            row.addWidget(right, 1)
-            tab_layout.addLayout(row)
-
-        # Smart actions: primary action full-width, secondary pair below
-        self.autotune_button = _expanding_button(QPushButton(self.tr("✨ 智能推荐参数"), self.analysis_tab))
+        # Smart actions: three equally sized buttons in one row
+        smart_row = QHBoxLayout()
+        smart_row.setContentsMargins(0, 0, 0, 0)
+        smart_row.setSpacing(4)
+        self.autotune_button = _expanding_button(QPushButton(self.tr("智能推荐"), self.analysis_tab))
         self.autotune_button.setToolTip(
             self.tr("自动分析抽样画面的明暗极性、光照不均、噪声与典型粒径，生成推荐参数")
         )
-        tab_layout.addWidget(self.autotune_button)
-
-        smart_secondary = QHBoxLayout()
-        smart_secondary.setContentsMargins(0, 0, 0, 0)
-        smart_secondary.setSpacing(4)
-        self.sample_pick_button = _expanding_button(QPushButton(self.tr("🎯 拾取粒子调参"), self.analysis_tab))
+        self.sample_pick_button = _expanding_button(QPushButton(self.tr("拾取调参"), self.analysis_tab))
         self.sample_pick_button.setCheckable(True)
         self.sample_pick_button.setToolTip(
             self.tr("在画布上点击或框选 1~3 个目标粒子（Alt+点击可标记噪点/背景），自动反推参数")
         )
         self.undo_autotune_button = _expanding_button(QPushButton(self.tr("撤销推荐"), self.analysis_tab))
         self.undo_autotune_button.setEnabled(False)
-        smart_secondary.addWidget(self.sample_pick_button, 1)
-        smart_secondary.addWidget(self.undo_autotune_button, 1)
-        tab_layout.addLayout(smart_secondary)
-
-        self.autotune_status_label = QLabel(
-            self.tr("点击「✨ 智能推荐参数」或将粒子样本框选给软件，即可自动配置。"),
-            self.analysis_tab,
-        )
-        self.autotune_status_label.setWordWrap(True)
-        self.autotune_status_label.setMinimumWidth(0)
-        self.autotune_status_label.setStyleSheet("color: gray;")
-        tab_layout.addWidget(self.autotune_status_label)
+        smart_row.addWidget(self.autotune_button, 1)
+        smart_row.addWidget(self.sample_pick_button, 1)
+        smart_row.addWidget(self.undo_autotune_button, 1)
+        tab_layout.addLayout(smart_row)
 
         self.error_label = _AutoHideLabel("", self.analysis_tab)
         self.error_label.setStyleSheet("color: #d33;")
@@ -271,11 +272,19 @@ class ParameterPanel(QWidget):
         action_row = QHBoxLayout()
         action_row.setContentsMargins(0, 0, 0, 0)
         action_row.setSpacing(6)
-        self.start_button = _expanding_button(QPushButton(self.tr("开始分析"), self.analysis_tab))
-        self.cancel_button = _expanding_button(QPushButton(self.tr("取消"), self.analysis_tab))
+        self.start_button = QPushButton(self.tr("开始分析"), self.analysis_tab)
+        self.start_button.setMinimumWidth(132)
+        self.start_button.setMaximumWidth(180)
+        self.start_button.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self.cancel_button = QPushButton(self.tr("取消"), self.analysis_tab)
+        self.cancel_button.setMinimumWidth(72)
+        self.cancel_button.setMaximumWidth(120)
+        self.cancel_button.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.cancel_button.setVisible(False)
-        action_row.addWidget(self.start_button, 1)
-        action_row.addWidget(self.cancel_button, 1)
+        action_row.addStretch(1)
+        action_row.addWidget(self.start_button)
+        action_row.addWidget(self.cancel_button)
+        action_row.addStretch(1)
         tab_layout.addLayout(action_row)
 
         self.tabs.addTab(self.analysis_tab, self.tr("分析"))
@@ -290,15 +299,13 @@ class ParameterPanel(QWidget):
 
         self.save_preset_button.clicked.connect(self._save_preset_dialog)
         self.delete_preset_button.clicked.connect(self.delete_current_preset)
-        self.import_preset_button.clicked.connect(self._import_preset_dialog)
-        self.export_preset_button.clicked.connect(self._export_preset_dialog)
         self.preset_combo.activated.connect(self._on_preset_selected)
         self.start_button.clicked.connect(self.sig_analysis_requested)
         self.cancel_button.clicked.connect(self.sig_cancel_requested)
         self.roi_button.clicked.connect(lambda: self.sig_roi_requested.emit("analysis"))
         self.roi_clear_button.clicked.connect(lambda: self.sig_roi_clear_requested.emit("analysis"))
         self.auto_preview_check.toggled.connect(self.sig_preview_toggled)
-        self.autotune_button.clicked.connect(self.sig_autotune_requested)
+        self.autotune_button.clicked.connect(self._on_autotune_clicked)
         self.sample_pick_button.clicked.connect(self.sig_sample_pick_requested)
         self.undo_autotune_button.clicked.connect(self.sig_undo_autotune_requested)
 
@@ -318,23 +325,14 @@ class ParameterPanel(QWidget):
     def _build_simple_page(self) -> QWidget:
         page = QWidget(self.content_stack)
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(2, 4, 2, 4)
+        layout.setContentsMargins(0, 4, 0, 4)
         layout.setSpacing(8)
-
-        hint = QLabel(
-            self.tr("只需描述画面中的粒子特征，系统会自动推导面积、分裂半径与背景/自适应核等底层参数。"),
-            page,
-        )
-        hint.setWordWrap(True)
-        hint.setMinimumWidth(0)
-        hint.setStyleSheet("color: gray;")
-        layout.addWidget(hint)
 
         target_box = QGroupBox(self.tr("1. 目标外观"), page)
         tf = QFormLayout(target_box)
         _setup_form(tf)
         self.simple_polarity_combo = QComboBox(target_box)
-        self.simple_polarity_combo.setMinimumWidth(0)
+        self.simple_polarity_combo.setMinimumWidth(64)
         self.simple_polarity_combo.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
@@ -345,20 +343,23 @@ class ParameterPanel(QWidget):
         tf.addRow(self.tr("粒子明暗"), self.simple_polarity_combo)
         layout.addWidget(target_box)
 
-        size_box = QGroupBox(self.tr("2. 粒子大小范围（像素直径）"), page)
-        sf = QFormLayout(size_box)
-        _setup_form(sf)
-        self.simple_diameter_min_spin = _dspin(size_box, 1.0, 500.0, 1, 0.5, " px")
-        self.simple_diameter_max_spin = _dspin(size_box, 2.0, 1000.0, 1, 1.0, " px")
+        size_box = QGroupBox(self.tr("2. 粒子直径 (px)"), page)
+        size_row = QHBoxLayout(size_box)
+        size_row.setContentsMargins(6, 5, 6, 5)
+        size_row.setSpacing(6)
+        self.simple_diameter_min_spin = _dspin(size_box, 1.0, 500.0, 1, 0.5, "")
+        self.simple_diameter_max_spin = _dspin(size_box, 2.0, 1000.0, 1, 1.0, "")
         self.simple_diameter_min_spin.setValue(4.0)
         self.simple_diameter_max_spin.setValue(35.0)
-        sf.addRow(self.tr("最小"), self.simple_diameter_min_spin)
-        sf.addRow(self.tr("最大"), self.simple_diameter_max_spin)
+        size_row.addWidget(QLabel(self.tr("最小"), size_box))
+        size_row.addWidget(self.simple_diameter_min_spin, 1)
+        size_row.addWidget(QLabel(self.tr("最大"), size_box))
+        size_row.addWidget(self.simple_diameter_max_spin, 1)
         layout.addWidget(size_box)
 
         sens_box = QGroupBox(self.tr("3. 检测灵敏度"), page)
         sl = QVBoxLayout(sens_box)
-        sl.setContentsMargins(8, 6, 8, 6)
+        sl.setContentsMargins(6, 5, 6, 5)
         sl.setSpacing(4)
         sens_row = QHBoxLayout()
         sens_row.setContentsMargins(0, 0, 0, 0)
@@ -371,14 +372,11 @@ class ParameterPanel(QWidget):
         sens_row.addWidget(self.simple_sensitivity_slider, 1)
         sens_row.addWidget(self.simple_sensitivity_label)
         sl.addLayout(sens_row)
-        sens_hint = QLabel(self.tr("漏检往右，噪点往左"), sens_box)
-        sens_hint.setStyleSheet("color: gray;")
-        sl.addWidget(sens_hint)
         layout.addWidget(sens_box)
 
         scene_box = QGroupBox(self.tr("4. 场景增强"), page)
         scv = QVBoxLayout(scene_box)
-        scv.setContentsMargins(8, 6, 8, 6)
+        scv.setContentsMargins(6, 5, 6, 5)
         scv.setSpacing(4)
         self.simple_uneven_check = QCheckBox(self.tr("光照不均 / 阴影校正"), scene_box)
         self.simple_denoise_check = QCheckBox(self.tr("平滑去噪（减少背景噪点）"), scene_box)
@@ -393,7 +391,7 @@ class ParameterPanel(QWidget):
         mf = QFormLayout(motion_box)
         _setup_form(mf)
         self.simple_motion_combo = QComboBox(motion_box)
-        self.simple_motion_combo.setMinimumWidth(0)
+        self.simple_motion_combo.setMinimumWidth(64)
         self.simple_motion_combo.setSizeAdjustPolicy(
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
@@ -402,7 +400,8 @@ class ParameterPanel(QWidget):
         self.simple_motion_combo.addItem(self.tr("中速（默认）"), "medium")
         self.simple_motion_combo.addItem(self.tr("高速 / 剧烈运动"), "fast")
         self.simple_motion_combo.setCurrentIndex(1)
-        self.simple_blink_check = QCheckBox(self.tr("允许短暂闪烁或遮挡（不轻易断轨）"), motion_box)
+        self.simple_blink_check = QCheckBox(self.tr("允许短暂闪烁/遮挡"), motion_box)
+        self.simple_blink_check.setToolTip(self.tr("允许短暂闪烁或遮挡（不轻易断轨）"))
         self.simple_blink_check.setChecked(True)
         mf.addRow(self.tr("典型速度"), self.simple_motion_combo)
         mf.addRow("", self.simple_blink_check)
@@ -424,7 +423,7 @@ class ParameterPanel(QWidget):
         content = QWidget(self.content_stack)
         content.setMinimumWidth(0)
         content_layout = QVBoxLayout(content)
-        content_layout.setContentsMargins(2, 4, 2, 4)
+        content_layout.setContentsMargins(0, 4, 0, 4)
         content_layout.setSpacing(8)
 
         range_box = QGroupBox(self.tr("范围"), content)
@@ -452,7 +451,7 @@ class ParameterPanel(QWidget):
         df = QFormLayout(det_box)
         _setup_form(df)
         self.mode_combo = QComboBox(det_box)
-        self.mode_combo.setMinimumWidth(0)
+        self.mode_combo.setMinimumWidth(64)
         for label, value in (
             ("阈值", DetectionMode.THRESHOLD.value),
             ("大津 Otsu", DetectionMode.OTSU.value),
@@ -506,6 +505,7 @@ class ParameterPanel(QWidget):
         self.sobel_kernel_spin = _spin(det_box, 3, 99, 2)
         self.sobel_threshold_spin = _dspin(det_box, 0.0, 1e6, 2, 0.5)
         self.derivative_combo = QComboBox(det_box)
+        self.derivative_combo.setMinimumWidth(64)
         self.derivative_combo.addItem("一阶", 1)
         self.derivative_combo.addItem("二阶", 2)
         df.addRow(self.tr("Sobel 核"), self.sobel_kernel_spin)
@@ -520,6 +520,7 @@ class ParameterPanel(QWidget):
         self.max_missing_spin = _spin(track_box, 0, 1_000_000)
         self.min_confirm_spin = _spin(track_box, 1, 1000)
         self.prediction_combo = QComboBox(track_box)
+        self.prediction_combo.setMinimumWidth(64)
         self.prediction_combo.addItem("恒速", "constant_velocity")
         self.prediction_combo.addItem("无预测", "none")
         self.process_noise_spin = _dspin(track_box, 0.0, 1e6, 3, 0.1)
@@ -599,6 +600,10 @@ class ParameterPanel(QWidget):
     def _on_calibration_changed(self, calibration) -> None:
         self.display_panel.set_calibration(calibration)
 
+    def _on_autotune_clicked(self) -> None:
+        self.clear_preset_selection()
+        self.sig_autotune_requested.emit()
+
     # ----- panel mode & smart controls ----------------------------------
     def panel_mode(self) -> str:
         return self._panel_mode
@@ -627,8 +632,6 @@ class ParameterPanel(QWidget):
         )
         self.content_stack.setEnabled(not running and not self._analysis_running)
         self.start_button.setEnabled(not running and not self._analysis_running)
-        if running:
-            self.autotune_status_label.setText(self.tr("正在分析画面特征并生成推荐参数…"))
 
     def set_autotune_undo_available(self, available: bool) -> None:
         self.undo_autotune_button.setEnabled(bool(available) and not self._autotune_running)
@@ -651,6 +654,7 @@ class ParameterPanel(QWidget):
         self._has_autotune_result = True
         self._autotune_semantic = result.semantic
         self._last_profile = result.profile
+        self.clear_preset_selection()
         self.set_params(result.params)
         # Re-apply exact semantic widgets from autotune result
         self._loading = True
@@ -658,19 +662,11 @@ class ParameterPanel(QWidget):
             self._set_simple_widgets(result.semantic, is_custom=False)
         finally:
             self._loading = False
-        score_pct = max(0, min(100, int(round(result.score * 100))))
-        self.autotune_status_label.setText(
-            f"{result.summary}（置信度 {score_pct}% · {result.elapsed_ms:.0f} ms）"
-        )
-        self._autotune_level_text = (result.summary, score_pct)
         self.set_diagnostic_hints(list(result.hints or ()))
 
     def clear_autotune_result(self) -> None:
         self._has_autotune_result = False
         self._autotune_semantic = None
-        self.autotune_status_label.setText(
-            self.tr("点击「✨ 智能推荐参数」或将粒子样本框选给软件，即可自动配置。")
-        )
         self.set_diagnostic_hints([])
 
     def _build_semantic(self) -> SemanticAnalysisConfig:
@@ -745,6 +741,7 @@ class ParameterPanel(QWidget):
             return
         self._has_autotune_result = False
         self._autotune_semantic = None
+        self.clear_preset_selection()
         self._params = params
         self._sync_expert_from_params(params)
         self.error_label.setText("")
@@ -803,9 +800,11 @@ class ParameterPanel(QWidget):
             self.set_validation_error(str(exc))
             return
         self.error_label.setText("")
-        self.autotune_status_label.setText(self.tr("已应用诊断修复：{label}").format(label=action_label))
+        self.clear_preset_selection()
         self.set_diagnostic_hints([])
-        self.sig_info.emit(self.tr("已应用修复：{label}").format(label=action_label))
+        self.sig_toast.emit(
+            "info", self.tr("已应用诊断修复：{label}").format(label=action_label)
+        )
 
     def _sync_panels_and_emit(self, params: AnalysisParams) -> None:
         self._params = params.model_copy(deep=True)
@@ -986,8 +985,6 @@ class ParameterPanel(QWidget):
             self.preset_combo,
             self.save_preset_button,
             self.delete_preset_button,
-            self.import_preset_button,
-            self.export_preset_button,
         ):
             w.setEnabled(enabled)
 
@@ -1100,6 +1097,7 @@ class ParameterPanel(QWidget):
         self._has_autotune_result = False
         self._autotune_semantic = None
         self._sync_simple_from_params(params)
+        self.clear_preset_selection()
         self.set_diagnostic_hints([])
         self.sig_params_changed.emit(params.model_copy(deep=True))
 
@@ -1137,7 +1135,17 @@ class ParameterPanel(QWidget):
         if self._current_preset_slug:
             idx = self.preset_combo.findData(self._current_preset_slug)
             if idx >= 0:
+                self.preset_combo.blockSignals(True)
                 self.preset_combo.setCurrentIndex(idx)
+                self.preset_combo.blockSignals(False)
+            else:
+                self.preset_combo.blockSignals(True)
+                self.preset_combo.setCurrentIndex(-1)
+                self.preset_combo.blockSignals(False)
+        else:
+            self.preset_combo.blockSignals(True)
+            self.preset_combo.setCurrentIndex(-1)
+            self.preset_combo.blockSignals(False)
 
     def preset_infos(self):
         return list(self._presets)
@@ -1182,10 +1190,18 @@ class ParameterPanel(QWidget):
         self._current_preset_slug = slug
         if slug:
             idx = self.preset_combo.findData(slug)
-            if idx >= 0:
-                self.preset_combo.blockSignals(True)
-                self.preset_combo.setCurrentIndex(idx)
-                self.preset_combo.blockSignals(False)
+            self.preset_combo.blockSignals(True)
+            self.preset_combo.setCurrentIndex(idx if idx >= 0 else -1)
+            self.preset_combo.blockSignals(False)
+        else:
+            self.clear_preset_selection()
+
+    def clear_preset_selection(self) -> None:
+        """Switch the preset combo to the unselected 'custom parameters' state."""
+        self._current_preset_slug = None
+        self.preset_combo.blockSignals(True)
+        self.preset_combo.setCurrentIndex(-1)
+        self.preset_combo.blockSignals(False)
 
     def _slug_for_name(self, name: str) -> str:
         base = "".join(
@@ -1201,25 +1217,58 @@ class ParameterPanel(QWidget):
             counter += 1
         return slug
 
+    def _user_preset_slug_for_name(self, name: str) -> str | None:
+        for info in self._presets:
+            if info.builtin:
+                continue
+            try:
+                existing = load_preset(info.path)
+            except Exception:
+                continue
+            if existing.name == name:
+                return info.slug
+        return None
+
+    def _confirm_overwrite_preset_dialog(self, name: str) -> bool:
+        handler = self.confirm_overwrite_preset
+        if handler is not None:
+            return bool(handler(name))
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle(self.tr("覆盖预设"))
+        box.setText(self.tr("预设「{name}」已存在，是否覆盖？").format(name=name))
+        overwrite_button = box.addButton(self.tr("覆盖"), QMessageBox.ButtonRole.AcceptRole)
+        cancel_button = box.addButton(self.tr("取消"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(cancel_button)
+        box.setEscapeButton(cancel_button)
+        box.exec()
+        return box.clickedButton() == overwrite_button
+
+    def _confirm_delete_preset_dialog(self, name: str) -> bool:
+        handler = self.confirm_delete_preset
+        if handler is not None:
+            return bool(handler(name))
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle(self.tr("删除预设"))
+        box.setText(self.tr("确定要删除预设「{name}」吗？此操作不可撤销。").format(name=name))
+        delete_button = box.addButton(self.tr("删除"), QMessageBox.ButtonRole.DestructiveRole)
+        cancel_button = box.addButton(self.tr("取消"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(cancel_button)
+        box.setEscapeButton(cancel_button)
+        box.exec()
+        return box.clickedButton() == delete_button
+
     def save_preset_as(self, name: str, description: str = "") -> bool:
         name = name.strip()
         if not name:
             self.error_label.setText(self.tr("预设名称不能为空"))
             return False
+        existing_slug = self._user_preset_slug_for_name(name)
+        if existing_slug is not None and not self._confirm_overwrite_preset_dialog(name):
+            return False
         try:
-            slug = None
-            for info in self._presets:
-                if info.builtin:
-                    continue
-                try:
-                    existing = load_preset(info.path)
-                except Exception:
-                    continue
-                if existing.name == name:
-                    slug = info.slug
-                    break
-            if slug is None:
-                slug = self._slug_for_name(name)
+            slug = existing_slug if existing_slug is not None else self._slug_for_name(name)
             preset = Preset(
                 name=name,
                 description=description,
@@ -1239,16 +1288,26 @@ class ParameterPanel(QWidget):
         return self.save_preset_as(name, description)
 
     def _save_preset_dialog(self) -> None:
-        name, ok = QInputDialog.getText(self, self.tr("保存为预设"), self.tr("预设名称"))
-        if not ok or not name.strip():
+        from qtracker.ui.dialogs import SavePresetDialog
+
+        dialog = SavePresetDialog(self)
+        if not dialog.exec():
             return
-        self.save_preset_as(name.strip())
+        name, description = dialog.values()
+        if not name:
+            return
+        self.save_preset_as(name, description)
 
     def delete_current_preset(self) -> bool:
         slug = self._current_preset_slug
         info = next((i for i in self._presets if i.slug == slug), None)
-        if info is None or info.builtin:
-            self.error_label.setText(self.tr("内置预设不可删除"))
+        if info is None:
+            self.sig_toast.emit("warning", self.tr("请先选择预设"))
+            return False
+        if info.builtin:
+            self.sig_toast.emit("warning", self.tr("内置预设不可删除"))
+            return False
+        if not self._confirm_delete_preset_dialog(info.name):
             return False
         try:
             delete_preset(self._presets_dir, slug)
@@ -1283,25 +1342,3 @@ class ParameterPanel(QWidget):
             self.error_label.setText(str(exc))
             return False
         return True
-
-    def _import_preset_dialog(self) -> None:
-        from PySide6.QtWidgets import QFileDialog
-
-        path, _ = QFileDialog.getOpenFileName(
-            self, self.tr("导入预设"), "", self.tr("QTracker 预设 (*.qpreset);;所有文件 (*)")
-        )
-        if path:
-            self.import_preset(path)
-
-    def _export_preset_dialog(self) -> None:
-        from PySide6.QtWidgets import QFileDialog
-
-        slug = self._current_preset_slug
-        if not slug:
-            self.error_label.setText(self.tr("请先选择预设"))
-            return
-        path, _ = QFileDialog.getSaveFileName(
-            self, self.tr("导出预设"), f"{slug}.qpreset", self.tr("QTracker 预设 (*.qpreset)")
-        )
-        if path:
-            self.export_preset(slug, path)

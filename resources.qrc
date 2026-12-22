@@ -19,6 +19,8 @@
     <file alias="redo">resources/icons/redo-line.png</file>
     <file alias="sample_pick">resources/icons/target-line.png</file>
     <file alias="tasks">resources/icons/list-line.png</file>
+    <file alias="preset_save">resources/icons/bookmark-line.png</file>
+    <file alias="preset_delete">resources/icons/trash-line.png</file>
     <file alias="compute">resources/icons/cpu-line.png</file>
     <file alias="settings">resources/icons/settings-line.png</file>
     <file alias="analyze">resources/icons/analyze.png</file>

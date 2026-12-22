@@ -425,6 +425,7 @@ class MainWindow(QMainWindow):
         self.task_center.hide()
         self.toast_widget = ToastWidget(self)
         self.toast_widget.hide()
+        self.toast_widget.sig_layout_changed.connect(self._position_toast_widget)
 
     def _build_playback(self) -> None:
         self.playback = PlaybackController(
@@ -518,6 +519,7 @@ class MainWindow(QMainWindow):
         self.parameter_panel.sig_undo_autotune_requested.connect(self._on_undo_autotune_requested)
         self.parameter_panel.sig_panel_mode_changed.connect(self._on_panel_mode_changed)
         self.parameter_panel.sig_info.connect(lambda msg: self._on_toast("info", msg))
+        self.parameter_panel.sig_toast.connect(self._on_toast)
         self.parameter_panel.display_panel.sig_display_changed.connect(self.controller.set_display)
         self.parameter_panel.calibration_panel.sig_calibration_changed.connect(self.controller.set_calibration)
         self.parameter_panel.calibration_panel.sig_measure_requested.connect(self._start_measure_tool)
@@ -599,9 +601,18 @@ class MainWindow(QMainWindow):
 
     def _on_toast(self, level: str, message: str) -> None:
         self.toast_widget.show_toast(level, message)
-        self.toast_widget.setGeometry(max(10, self.width() - 460), max(40, self.height() - 160), 440, 130)
+        self._position_toast_widget()
         self.toast_widget.show()
+        self.toast_widget.raise_()
         self.status_message_label.setText(message)
+
+    def _position_toast_widget(self) -> None:
+        width = max(1, self.toast_widget.width())
+        height = max(1, self.toast_widget.height())
+        self.toast_widget.move(
+            max(10, self.width() - width - 20),
+            max(10, self.height() - height - 42),
+        )
 
     def _on_error(self, title: str, message: str) -> None:
         logger.error("%s: %s", title, message)
@@ -729,6 +740,7 @@ class MainWindow(QMainWindow):
         self._tool_before_sample = None
         self.canvas.set_sample_boxes([])
         self.parameter_panel.clear_autotune_result()
+        self.parameter_panel.clear_preset_selection()
         self.parameter_panel.set_autotune_running(False)
         if doc is None:
             self.stack.setCurrentIndex(0)

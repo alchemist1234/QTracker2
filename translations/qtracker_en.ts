@@ -1148,7 +1148,7 @@ Output: {out}</translation>
     <name>ParameterPanel</name>
     <message>
         <source>保存为…</source>
-        <translation>Save as…</translation>
+        <translation type="vanished">Save as…</translation>
     </message>
     <message>
         <source>删除</source>
@@ -1156,11 +1156,11 @@ Output: {out}</translation>
     </message>
     <message>
         <source>导入…</source>
-        <translation>Import…</translation>
+        <translation type="vanished">Import…</translation>
     </message>
     <message>
         <source>导出…</source>
-        <translation>Export…</translation>
+        <translation type="vanished">Export…</translation>
     </message>
     <message>
         <source>预设</source>
@@ -1380,11 +1380,11 @@ Output: {out}</translation>
     </message>
     <message>
         <source>保存为预设</source>
-        <translation>Save as preset</translation>
+        <translation type="vanished">Save as preset</translation>
     </message>
     <message>
         <source>预设名称</source>
-        <translation>Preset name</translation>
+        <translation type="vanished">Preset name</translation>
     </message>
     <message>
         <source>内置预设不可删除</source>
@@ -1396,11 +1396,11 @@ Output: {out}</translation>
     </message>
     <message>
         <source>导入预设</source>
-        <translation>Import preset</translation>
+        <translation type="vanished">Import preset</translation>
     </message>
     <message>
         <source>QTracker 预设 (*.qpreset);;所有文件 (*)</source>
-        <translation>QTracker preset (*.qpreset);;All files (*)</translation>
+        <translation type="vanished">QTracker preset (*.qpreset);;All files (*)</translation>
     </message>
     <message>
         <source>请先选择预设</source>
@@ -1408,11 +1408,11 @@ Output: {out}</translation>
     </message>
     <message>
         <source>导出预设</source>
-        <translation>Export preset</translation>
+        <translation type="vanished">Export preset</translation>
     </message>
     <message>
         <source>QTracker 预设 (*.qpreset)</source>
-        <translation>QTracker preset (*.qpreset)</translation>
+        <translation type="vanished">QTracker preset (*.qpreset)</translation>
     </message>
     <message>
         <source>参数模式：</source>
@@ -1428,7 +1428,7 @@ Output: {out}</translation>
     </message>
     <message>
         <source>✨ 智能推荐参数</source>
-        <translation>✨ Smart recommended parameters</translation>
+        <translation type="vanished">✨ Smart recommended parameters</translation>
     </message>
     <message>
         <source>自动分析抽样画面的明暗极性、光照不均、噪声与典型粒径，生成推荐参数</source>
@@ -1436,7 +1436,7 @@ Output: {out}</translation>
     </message>
     <message>
         <source>🎯 拾取粒子调参</source>
-        <translation>🎯 Tune by picking particles</translation>
+        <translation type="vanished">🎯 Tune by picking particles</translation>
     </message>
     <message>
         <source>在画布上点击或框选 1~3 个目标粒子（Alt+点击可标记噪点/背景），自动反推参数</source>
@@ -1448,11 +1448,11 @@ Output: {out}</translation>
     </message>
     <message>
         <source>点击「✨ 智能推荐参数」或将粒子样本框选给软件，即可自动配置。</source>
-        <translation>Click &quot;✨ Smart recommended parameters&quot; or pick particle samples on the canvas to configure automatically.</translation>
+        <translation type="vanished">Click &quot;✨ Smart recommended parameters&quot; or pick particle samples on the canvas to configure automatically.</translation>
     </message>
     <message>
         <source>只需描述画面中的粒子特征，系统会自动推导面积、分裂半径与背景/自适应核等底层参数。</source>
-        <translation>Describe the particles only; the system derives area bounds, split radius, background/adaptive kernels and other low-level parameters automatically.</translation>
+        <translation type="vanished">Describe the particles only; the system derives area bounds, split radius, background/adaptive kernels and other low-level parameters automatically.</translation>
     </message>
     <message>
         <source>1. 目标外观</source>
@@ -1476,7 +1476,7 @@ Output: {out}</translation>
     </message>
     <message>
         <source>2. 粒子大小范围（像素直径）</source>
-        <translation>2. Particle size range (pixels)</translation>
+        <translation type="vanished">2. Particle size range (pixels)</translation>
     </message>
     <message>
         <source>最小</source>
@@ -1496,7 +1496,7 @@ Output: {out}</translation>
     </message>
     <message>
         <source>漏检往右，噪点往左</source>
-        <translation>Missed detections → right, noise → left</translation>
+        <translation type="vanished">Missed detections → right, noise → left</translation>
     </message>
     <message>
         <source>4. 场景增强</source>
@@ -1544,7 +1544,7 @@ Output: {out}</translation>
     </message>
     <message>
         <source>正在分析画面特征并生成推荐参数…</source>
-        <translation>Analyzing image features and generating recommendations…</translation>
+        <translation type="vanished">Analyzing image features and generating recommendations…</translation>
     </message>
     <message>
         <source>低 · 严格</source>
@@ -1568,7 +1568,55 @@ Output: {out}</translation>
     </message>
     <message>
         <source>已应用修复：{label}</source>
-        <translation>Applied fix: {label}</translation>
+        <translation type="vanished">Applied fix: {label}</translation>
+    </message>
+    <message>
+        <source>2. 粒子直径 (px)</source>
+        <translation>2. Particle diameter (px)</translation>
+    </message>
+    <message>
+        <source>允许短暂闪烁/遮挡</source>
+        <translation>Allow brief blinking/occlusion</translation>
+    </message>
+    <message>
+        <source>删除预设</source>
+        <translation>Delete preset</translation>
+    </message>
+    <message>
+        <source>自定义参数</source>
+        <translation>Custom parameters</translation>
+    </message>
+    <message>
+        <source>保存预设</source>
+        <translation>Save preset</translation>
+    </message>
+    <message>
+        <source>覆盖预设</source>
+        <translation>Overwrite preset</translation>
+    </message>
+    <message>
+        <source>预设「{name}」已存在，是否覆盖？</source>
+        <translation>The preset &quot;{name}&quot; already exists. Overwrite it?</translation>
+    </message>
+    <message>
+        <source>覆盖</source>
+        <translation>Overwrite</translation>
+    </message>
+    <message>
+        <source>确定要删除预设「{name}」吗？此操作不可撤销。</source>
+        <translation>Delete the preset &quot;{name}&quot;? This cannot be undone.</translation>
+    </message>
+    <message>
+        <source>智能推荐</source>
+        <translation>Smart recommend</translation>
+    </message>
+    <message>
+        <source>拾取调参</source>
+        <translation>Pick to tune</translation>
+    </message>
+    <message>
+        <source>点击「智能推荐」或将粒子样本框选给软件，即可自动配置。</source>
+        <translation type="vanished">Click &quot;Smart recommend&quot; or pick particle samples on the canvas to configure automatically.</translation>
     </message>
 </context>
 <context>
@@ -1748,7 +1796,7 @@ Output: {out}</translation>
     <name>SavePresetDialog</name>
     <message>
         <source>保存为预设</source>
-        <translation>Save as preset</translation>
+        <translation type="vanished">Save as preset</translation>
     </message>
     <message>
         <source>预设名称</source>
@@ -1761,6 +1809,10 @@ Output: {out}</translation>
     <message>
         <source>说明</source>
         <translation>Description</translation>
+    </message>
+    <message>
+        <source>保存预设</source>
+        <translation>Save preset</translation>
     </message>
 </context>
 <context>

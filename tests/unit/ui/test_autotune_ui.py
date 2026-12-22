@@ -271,7 +271,8 @@ def test_controller_and_window_autotune_workflow_and_undo(qapp, qtbot, tmp_path)
         assert ctrl.document.data.params == ctrl.document.data.params.model_copy(deep=True)
         # autotune result params should be applied (or normalized equivalent)
         assert ctrl.document.data.params.detection == result.params.detection
-        assert "智能推荐" in window.parameter_panel.autotune_status_label.text()
+        # Parameter panel no longer displays explanatory/status copy for autotune.
+        assert not hasattr(window.parameter_panel, "autotune_status_label")
         assert ctrl.dirty is True
         assert ctrl.can_undo_autotune is True
         assert window.parameter_panel.undo_autotune_button.isEnabled()
@@ -344,6 +345,43 @@ def test_preview_diagnostic_fix_applied_in_window(qapp, qtbot, tmp_path):
         fix_btn.click()
         qtbot.waitUntil(lambda: ctrl.document.data.params.detection.min_area < 5000.0, timeout=3000)
         assert ctrl.document.data.params.detection.min_area > 0
+    finally:
+        ctrl._ask_save_changes = lambda: "discard"
+        ctrl.shutdown()
+        window.close()
+
+
+def test_repeated_smart_recommend_refreshes_preview_even_when_params_unchanged(qapp, qtbot, tmp_path):
+    window, ctrl = _make_window(tmp_path, qtbot, auto_preview=True)
+    try:
+        video = make_video(tmp_path / "v.avi", width=160, height=120, frame_count=6, fps=10, pattern="blobs")
+        _open_video_ui(qtbot, window, ctrl, video)
+        preview_ready = []
+        ctrl.sig_preview_ready.connect(preview_ready.append)
+        qtbot.waitUntil(lambda: len(preview_ready) >= 1, timeout=6000)
+        qtbot.waitUntil(lambda: window.canvas._preview_mask is not None, timeout=5000)
+
+        finished = []
+        ctrl.sig_autotune_finished.connect(finished.append)
+        before_preview = len(preview_ready)
+        window.parameter_panel.autotune_button.click()
+        qtbot.waitUntil(lambda: len(finished) >= 1, timeout=8000)
+        qtbot.waitUntil(lambda: not ctrl.is_autotuning, timeout=5000)
+        first_params = ctrl.document.data.params.model_copy(deep=True)
+        qtbot.waitUntil(lambda: len(preview_ready) > before_preview, timeout=6000)
+        first_mask_size = window.canvas._preview_mask.size()
+        assert not first_mask_size.isEmpty()
+
+        # Second click on the same frames yields identical params; preview must still refresh
+        # and show the mask again instead of being lost after the previous preview cancel.
+        before_preview = len(preview_ready)
+        window.parameter_panel.autotune_button.click()
+        qtbot.waitUntil(lambda: len(finished) >= 2, timeout=8000)
+        qtbot.waitUntil(lambda: not ctrl.is_autotuning, timeout=5000)
+        assert ctrl.document.data.params == first_params
+        qtbot.waitUntil(lambda: len(preview_ready) > before_preview, timeout=6000)
+        qtbot.waitUntil(lambda: window.canvas._preview_mask is not None, timeout=5000)
+        assert window.canvas._preview_mask.size() == first_mask_size
     finally:
         ctrl._ask_save_changes = lambda: "discard"
         ctrl.shutdown()

@@ -1870,7 +1870,8 @@ class DocumentController(QObject):
         # Preserve original params before the first tuning session
         if self._params_before_autotune is None and not self.is_autotuning:
             self._params_before_autotune = doc.data.params.model_copy(deep=True)
-        self.preview_controller.cancel()
+        # Keep the current preview visible while tuning; the preview is refreshed
+        # once the result is applied (including when parameters are unchanged).
         self._autotune_seq += 1
         seq = self._autotune_seq
         doc_ref = doc
@@ -1919,6 +1920,10 @@ class DocumentController(QObject):
             self._applying_autotune = False
         self.sig_autotune_finished.emit(result)
         self.sig_toast.emit("success", result.summary)
+        # Always refresh preview after autotune, even when set_params() was a no-op
+        # because the recommended parameters equal the current document parameters.
+        if not self.is_analyzing:
+            self._update_preview_state()
         self._maybe_auto_analyze()
 
     def _on_autotune_finish(self, snapshot: TaskSnapshot, seq: int) -> None:

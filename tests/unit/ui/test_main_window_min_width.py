@@ -35,11 +35,28 @@ def test_main_window_minimum_width_fits_compact_screen(qapp, qtbot, tmp_path):
         assert window.width() == minimum.width()
         sizes = window.splitter.sizes()
         assert all(size > 0 for size in sizes)
-        assert sizes[0] >= 150 and sizes[1] >= 300 and sizes[2] >= 290
+        assert sizes[0] >= 150 and sizes[1] >= 300 and sizes[2] >= 240
         # Sidebar content must not overflow horizontally at minimum window width.
         panel = window.parameter_panel
         assert panel._simple_scroll.horizontalScrollBar().maximum() == 0
         assert window.canvas.width() >= 120
+
+        # Drag-expanding the sidebar is capped at its maximum width.
+        from PySide6.QtCore import QPoint, Qt as QtCore
+        from PySide6.QtTest import QTest
+
+        assert panel.maximumWidth() == 480
+        window.resize(1300, 720)
+        qapp.processEvents()
+        handle = window.splitter.handle(2)
+        center = handle.rect().center()
+        QTest.mousePress(handle, QtCore.MouseButton.LeftButton, QtCore.KeyboardModifier.NoModifier, center)
+        QTest.mouseMove(handle, QPoint(-500, center.y()))
+        QTest.mouseRelease(handle, QtCore.MouseButton.LeftButton, QtCore.KeyboardModifier.NoModifier, QPoint(-500, center.y()))
+        qapp.processEvents()
+        assert panel.width() <= 480
+        assert panel.width() >= 240
+        assert panel.geometry().right() + 1 == window.splitter.width()
     finally:
         ctrl._ask_save_changes = lambda: "discard"
         ctrl.shutdown()
