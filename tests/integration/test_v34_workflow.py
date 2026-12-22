@@ -60,7 +60,7 @@ def test_full_ui_flow_analysis_results_edit_save_export(qapp, qtbot, tmp_path, m
         assert window.timeline.current_frame == 0
         assert window.parameter_panel.mode_combo.currentData() == "threshold"
         # auto preview runs and shows detections
-        qtbot.waitUntil(lambda: "个检测" in window.parameter_panel.preview_label.text(), timeout=5000)
+        qtbot.waitUntil(lambda: "个 ·" in window.parameter_panel.preview_label.text(), timeout=5000)
         assert len(window.canvas._preview_points) >= 3
         # change a parameter -> document params update and preview refreshes
         window.parameter_panel.threshold_spin.setValue(140)
@@ -380,6 +380,30 @@ def test_welcome_page_recent_and_recovery(qapp, qtbot, tmp_path, monkeypatch):
         window._recover_autosave(info_path)
         qtbot.waitUntil(lambda: ctrl.document is not None and ctrl.dirty, timeout=5000)
         assert len(ctrl.document.data.tracks) == 1
+    finally:
+        ctrl._ask_save_changes = lambda: "discard"
+        window.close()
+
+
+def test_export_action_opens_wizard_without_boolean_scope(qapp, qtbot, tmp_path, monkeypatch):
+    window, ctrl = _make_window(tmp_path, qtbot, auto_preview=False)
+    try:
+        video = make_video(tmp_path / "v.avi", width=160, height=120, frame_count=3, fps=10, pattern="blobs")
+        _open_video_ui(qtbot, window, ctrl, video)
+        seen = {}
+
+        def fake_exec(self):
+            seen["scope"] = self._initial_scope_ids
+            seen["type"] = self._current_type
+            seen["page"] = self.stack.currentIndex()
+            return 0
+
+        monkeypatch.setattr(ExportWizard, "exec", fake_exec)
+        window.action_export.trigger()
+        qapp.processEvents()
+        assert seen.get("scope") is None
+        assert seen.get("type") == "video"
+        assert seen.get("page") == ExportWizard.PAGE_TYPE
     finally:
         ctrl._ask_save_changes = lambda: "discard"
         window.close()

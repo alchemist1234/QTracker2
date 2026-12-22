@@ -66,6 +66,43 @@ VIDEO_FILTER = "视频文件 (*.mp4 *.avi *.mov *.mkv *.webm *.flv *.m4v);;所�
 PROJECT_FILTER = "QTracker 项目 (*.qtrk);;所有文件 (*)"
 
 
+def _format_tenths(tenths: int) -> str:
+    whole, frac = divmod(int(tenths), 10)
+    return str(whole) if frac == 0 else f"{whole}.{frac}"
+
+
+def format_duration_compact(ms: float) -> str:
+    """Format elapsed time compactly: 850ms, 1.2s, 12s, 1.2m, 12m, 1.2h."""
+    try:
+        total_ms = max(0.0, float(ms))
+    except (TypeError, ValueError):
+        total_ms = 0.0
+    rounded_ms = int(round(total_ms))
+    if rounded_ms < 1000:
+        return f"{rounded_ms}ms"
+    seconds = total_ms / 1000.0
+    tenths_s = int(round(seconds * 10))
+    if tenths_s < 100:
+        return f"{_format_tenths(tenths_s)}s"
+    if tenths_s < 600:
+        rounded_s = int(round(seconds))
+        if rounded_s < 60:
+            return f"{rounded_s}s"
+    minutes = seconds / 60.0
+    tenths_m = int(round(minutes * 10))
+    if tenths_m < 100:
+        return f"{_format_tenths(tenths_m)}m"
+    if tenths_m < 600:
+        rounded_m = int(round(minutes))
+        if rounded_m < 60:
+            return f"{rounded_m}m"
+    hours = seconds / 3600.0
+    tenths_h = int(round(hours * 10))
+    if tenths_h < 100:
+        return f"{_format_tenths(tenths_h)}h"
+    return f"{int(round(hours))}h"
+
+
 def _is_text_input(widget) -> bool:
     if widget is None:
         return False
@@ -185,7 +222,7 @@ class MainWindow(QMainWindow):
         self.splitter.setStretchFactor(0, 0)
         self.splitter.setStretchFactor(1, 1)
         self.splitter.setStretchFactor(2, 0)
-        self.splitter.setSizes([260, 760, 340])
+        self.splitter.setSizes([260, 760, 280])
         self.stack.addWidget(self.editor_page)
 
     def _build_tool_options_bar(self, parent: QWidget) -> QWidget:
@@ -274,9 +311,9 @@ class MainWindow(QMainWindow):
         self.action_open_video = self._action(self.tr("打开视频…"), self.open_video_dialog, QKeySequence("Ctrl+O"), icon=":/icon/video")
         self.action_open_project = self._action(self.tr("打开项目…"), self.open_project_dialog, QKeySequence("Ctrl+Shift+O"), icon=":/icon/open_file")
         self.action_close_project = self._action(self.tr("关闭项目"), self.close_project, icon=":/icon/close")
-        self.action_save = self._action(self.tr("保存"), self.save_document, QKeySequence.StandardKey.Save, icon=":/icon/export")
+        self.action_save = self._action(self.tr("保存"), self.save_document, QKeySequence.StandardKey.Save, icon=":/icon/save")
         self.action_save_as = self._action(self.tr("另存为…"), self.save_document_as, QKeySequence.StandardKey.SaveAs)
-        self.action_export = self._action(self.tr("导出…"), self.open_export_wizard, QKeySequence("Ctrl+E"), icon=":/icon/export")
+        self.action_export = self._action(self.tr("导出…"), lambda: self.open_export_wizard(), QKeySequence("Ctrl+E"), icon=":/icon/export")
         self.action_exit = self._action(self.tr("退出"), self.close, QKeySequence.StandardKey.Quit)
         self.action_exit.setMenuRole(QAction.MenuRole.QuitRole)
         self.action_undo = self._action(self.tr("撤销"), self.controller.undo, QKeySequence.StandardKey.Undo, icon=":/icon/undo")
@@ -1134,7 +1171,9 @@ class MainWindow(QMainWindow):
             self.canvas.set_preview_result(preview.mask, roi, points)
             count = len(points)
             self.parameter_panel.set_preview_status(
-                self.tr("预览：{n} 个检测 · {ms:.1f} ms").format(n=count, ms=preview.elapsed_ms)
+                self.tr("预览：{n} 个 · {duration}").format(
+                    n=count, duration=format_duration_compact(preview.elapsed_ms)
+                )
             )
             self.parameter_panel.set_diagnostic_hints(getattr(preview, "diagnostics", []) or [])
         except Exception as exc:
@@ -1315,6 +1354,11 @@ class MainWindow(QMainWindow):
 
     # ----- export --------------------------------------------------------
     def open_export_wizard(self, initial_scope_ids=None, initial_type=None) -> None:
+        # QAction.triggered 会附带 checked(bool)，避免被误当作初始范围。
+        if isinstance(initial_scope_ids, bool):
+            initial_scope_ids = None
+        if isinstance(initial_type, bool):
+            initial_type = None
         if self.controller.document is None:
             self._on_toast("info", self.tr("请先打开视频或项目"))
             return

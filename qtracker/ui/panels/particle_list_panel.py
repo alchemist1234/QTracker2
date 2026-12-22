@@ -3,7 +3,17 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QPoint, Qt, Signal
-from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QLabel, QLineEdit, QMenu, QTableView, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMenu,
+    QTableView,
+    QVBoxLayout,
+    QWidget,
+)
 
 from qtracker.core.util import split_indexes_text
 from qtracker.ui.models import ParticleListModel
@@ -34,8 +44,14 @@ class ParticleListPanel(QWidget):
         self.table_view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table_view.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table_view.setSortingEnabled(True)
+        self.table_view.setWordWrap(False)
+        self.table_view.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.table_view.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.table_view.verticalHeader().setVisible(False)
-        self.table_view.horizontalHeader().setStretchLastSection(True)
+        header = self.table_view.horizontalHeader()
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        header.setMinimumSectionSize(24)
         self.table_view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         layout.addWidget(self.table_view, 1)
         self.stats_label = QLabel(self.tr("显示 0 / 总 0 条轨迹"), self)
@@ -49,15 +65,26 @@ class ParticleListPanel(QWidget):
         self.table_view.customContextMenuRequested.connect(self._show_context_menu)
 
     # ----- state setters -------------------------------------------------
-    def _apply_model_change(self, change) -> None:
+    def _apply_model_change(self, change, *, fit_columns: bool = False) -> None:
         """Run a model reset while preserving the panel/controller selection."""
         previous = self._selection
         self._syncing_selection = True
         try:
             change()
+            if fit_columns:
+                self._fit_columns()
             self._apply_view_selection(previous)
         finally:
             self._syncing_selection = False
+
+    def _fit_columns(self) -> None:
+        """把列宽收紧到内容宽度，避免短文本占用大片空白。"""
+        self.table_view.resizeColumnsToContents()
+        for column in range(self.model.columnCount()):
+            width = self.table_view.columnWidth(column)
+            clamped = max(28, min(width, 120))
+            if clamped != width:
+                self.table_view.setColumnWidth(column, clamped)
 
     def _apply_view_selection(self, selection: frozenset[int]) -> None:
         selection_model = self.table_view.selectionModel()
@@ -78,12 +105,13 @@ class ParticleListPanel(QWidget):
         self._apply_model_change(
             lambda: self.model.set_track_set(
                 track_set, filter_ids=self._current_filter(), metrics=metrics
-            )
+            ),
+            fit_columns=True,
         )
         self._update_stats()
 
     def set_metrics(self, metrics) -> None:
-        self._apply_model_change(lambda: self.model.set_metrics(metrics))
+        self._apply_model_change(lambda: self.model.set_metrics(metrics), fit_columns=True)
         self._update_stats()
 
     def set_particle_colors(self, colors) -> None:

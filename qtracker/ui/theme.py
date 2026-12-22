@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QApplication
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPalette, QPixmap
+from PySide6.QtWidgets import QApplication, QProxyStyle, QStyleOption
 
 SEMANTIC_COLORS = {
     "accent": "#3d8bfd",
@@ -14,6 +14,34 @@ SEMANTIC_COLORS = {
     "canvas_bg": "#202020",
 }
 CANVAS_BACKGROUND = QColor("#202020")
+
+# 禁用态图标颜色：比默认生成的深灰色更浅，和正常图标区分更明显。
+DISABLED_ICON_LIGHT = QColor(176, 176, 184)
+DISABLED_ICON_DARK = QColor(86, 86, 96)
+
+
+class _ThemeStyle(QProxyStyle):
+    """Fusion style with lighter generated pixmaps for disabled icons."""
+
+    def __init__(self):
+        super().__init__("Fusion")
+
+    def generatedIconPixmap(self, iconMode, pixmap, opt):  # noqa: N802
+        if iconMode != QIcon.Mode.Disabled or pixmap.isNull():
+            return super().generatedIconPixmap(iconMode, pixmap, opt)
+        palette = opt.palette if isinstance(opt, QStyleOption) else QApplication.palette()
+        dark = palette.color(QPalette.ColorRole.Window).lightness() < 128
+        color = DISABLED_ICON_DARK if dark else DISABLED_ICON_LIGHT
+        image = pixmap.toImage().convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+        painter = QPainter(image)
+        try:
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+            painter.fillRect(image.rect(), color)
+        finally:
+            painter.end()
+        result = QPixmap.fromImage(image)
+        result.setDevicePixelRatio(pixmap.devicePixelRatio())
+        return result
 
 
 def _is_dark_system(app: QApplication) -> bool:
@@ -66,9 +94,12 @@ def apply_theme(app: QApplication, mode: str = "system") -> str:
     mode = str(mode or "system")
     dark = mode == "dark" or (mode == "system" and _is_dark_system(app))
     try:
-        app.setStyle("Fusion")
+        app.setStyle(_ThemeStyle())
     except Exception:
-        pass
+        try:
+            app.setStyle("Fusion")
+        except Exception:
+            pass
     app.setPalette(_dark_palette() if dark else _light_palette())
     return "dark" if dark else "light"
 

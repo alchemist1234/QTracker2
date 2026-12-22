@@ -138,3 +138,38 @@ def test_export_wizard_uses_initial_scope_ids(qtbot):
     assert wizard._selected_scope_ids() == (2, 3)
     wizard.set_type("csv")
     assert wizard.data_kwargs()["scope_ids"] == (2, 3)
+
+
+def test_particle_list_columns_stay_compact_when_panel_widens(qtbot):
+    panel = ParticleListPanel()
+    qtbot.addWidget(panel)
+    panel.resize(260, 400)
+    panel.set_track_set(_track_set())
+    panel.show()
+    qtbot.waitExposed(panel)
+    header = panel.table_view.horizontalHeader()
+    assert not header.stretchLastSection()
+    widths = [header.sectionSize(col) for col in range(panel.model.columnCount())]
+    # Short content must not get the old fixed 100px-wide columns.
+    assert max(widths) < 100
+    panel.resize(600, 400)
+    qtbot.wait(20)
+    assert [header.sectionSize(col) for col in range(panel.model.columnCount())] == widths
+    # Rebuilding data refits columns without stretching them.
+    panel.set_track_set(_track_set())
+    qtbot.wait(20)
+    assert header.sectionSize(5) < 100
+
+
+def test_particle_list_uses_row_text_color_and_no_color_column():
+    model = ParticleListModel(track_set=_track_set())
+    assert "颜色" not in ParticleListModel.HEADERS
+    assert model.columnCount() == 6
+    model.set_particle_colors(["#ff0000", "#00ff00", "#0000ff"])
+    assert model.data(model.index(0, 0), Qt.ItemDataRole.ForegroundRole).name() == "#ff0000"
+    assert model.data(model.index(1, 5), Qt.ItemDataRole.ForegroundRole).name() == "#00ff00"
+    assert model.data(model.index(2, 3), Qt.ItemDataRole.ForegroundRole).name() == "#0000ff"
+    assert model.data(model.index(0, 1), Qt.ItemDataRole.DisplayRole) == 2
+    # Sorting uses the new column layout (col 1 = observation count).
+    model.sort(1, Qt.SortOrder.DescendingOrder)
+    assert model.track_id_at(0) == 2

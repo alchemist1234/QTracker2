@@ -944,18 +944,7 @@ def autotune_parameters(
     preview = DetectionPipeline(scaled_detection).preview(frame_list[0], 0, roi=roi)
     preview_count = len(preview.detections)
     hints = tuple(preview.diagnostics or ())
-    pol_text = "亮背景暗微粒" if scaled_detection.invert else "暗背景亮微粒"
-    features: list[str] = [
-        pol_text,
-        f"典型直径≈{2.0 * scaled_profile.estimated_radius_px:.1f} px",
-    ]
-    if scaled_detection.background_correction or scaled_detection.mode == DetectionMode.ADAPTIVE:
-        features.append("光照不均校正")
-    if scaled_detection.gaussian_blur >= 5 or scaled_detection.median_blur >= 3:
-        features.append("抗噪滤波")
-    if scaled_detection.split_enabled:
-        features.append("粘连粒子分裂")
-    summary = f"智能推荐（{' · '.join(features)}），当前帧检出 {preview_count} 个目标"
+    summary = f"智能推荐，当前帧检出 {preview_count} 个目标"
     return AutoTuneResult(
         params=scaled_params,
         semantic=scaled_semantic,
@@ -1119,15 +1108,7 @@ def _autotune_native(
     hints = diagnose_preview(preview, params, work_gray)
     elapsed_ms = (time.perf_counter() - started) * 1000.0
 
-    pol_text = "亮背景暗微粒" if best_det.invert else "暗背景亮微粒"
-    features: list[str] = [pol_text, f"典型直径≈{2.0 * r:.1f} px"]
-    if best_det.background_correction or best_det.mode == DetectionMode.ADAPTIVE:
-        features.append("光照不均校正")
-    if best_det.gaussian_blur >= 5 or best_det.median_blur >= 3:
-        features.append("抗噪滤波")
-    if best_det.split_enabled:
-        features.append("粘连粒子分裂")
-    summary = f"智能推荐（{' · '.join(features)}），当前帧检出 {len(preview.detections)} 个目标"
+    summary = f"智能推荐，当前帧检出 {len(preview.detections)} 个目标"
 
     return AutoTuneResult(
         params=params,

@@ -25,7 +25,8 @@
     <file alias="settings">resources/icons/settings-line.png</file>
     <file alias="analyze">resources/icons/analyze.png</file>
     <file alias="free">resources/icons/free.png</file>
-    <file alias="export">resources/icons/content-save.png</file>
+    <file alias="save">resources/icons/content-save.png</file>
+    <file alias="export">resources/icons/export-line.png</file>
     <file alias="play">resources/icons/play-circle-outline.png</file>
     <file alias="pause">resources/icons/pause-circle-outline.png</file>
     <file alias="skip_previous">resources/icons/skip-previous-line.png</file>

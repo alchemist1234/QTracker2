@@ -45,7 +45,7 @@ def test_main_window_minimum_width_fits_compact_screen(qapp, qtbot, tmp_path):
         from PySide6.QtCore import QPoint, Qt as QtCore
         from PySide6.QtTest import QTest
 
-        assert panel.maximumWidth() == 480
+        assert panel.maximumWidth() == 360
         window.resize(1300, 720)
         qapp.processEvents()
         handle = window.splitter.handle(2)
@@ -54,7 +54,7 @@ def test_main_window_minimum_width_fits_compact_screen(qapp, qtbot, tmp_path):
         QTest.mouseMove(handle, QPoint(-500, center.y()))
         QTest.mouseRelease(handle, QtCore.MouseButton.LeftButton, QtCore.KeyboardModifier.NoModifier, QPoint(-500, center.y()))
         qapp.processEvents()
-        assert panel.width() <= 480
+        assert panel.width() <= 360
         assert panel.width() >= 240
         assert panel.geometry().right() + 1 == window.splitter.width()
     finally:

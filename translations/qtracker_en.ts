@@ -972,8 +972,8 @@ Output: {out}</translation>
         <translation>Failed to load frame {f}: {m}</translation>
     </message>
     <message>
-        <source>预览：{n} 个检测 · {ms:.1f} ms</source>
-        <translation>Preview: {n} detections · {ms:.1f} ms</translation>
+        <source>预览：{n} 个 · {duration}</source>
+        <translation>Preview: {n} · {duration}</translation>
     </message>
     <message>
         <source>预览失败：{e}</source>

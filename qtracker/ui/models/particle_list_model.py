@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
-from PySide6.QtGui import QColor, QPixmap
+from PySide6.QtGui import QColor
 
 from qtracker.core.analysis.metrics import MetricsResult
 from qtracker.core.models import TrackSet
 
 
 class ParticleListModel(QAbstractTableModel):
-    HEADERS = ["ID", "颜色", "观测数", "首帧", "末帧", "手工", "平均速度"]
+    HEADERS = ["ID", "观测数", "首帧", "末帧", "手工", "平均速度"]
 
     def __init__(self, parent=None, *, track_set: TrackSet | None = None, metrics: MetricsResult | None = None):
         parent_obj = parent
@@ -41,8 +41,13 @@ class ParticleListModel(QAbstractTableModel):
         self._particle_colors = list(colors) if colors else ["#00FF00"]
         if self._ids:
             self.dataChanged.emit(
-                self.index(0, 1), self.index(len(self._ids) - 1, 1), [Qt.ItemDataRole.DecorationRole]
+                self.index(0, 0),
+                self.index(len(self._ids) - 1, len(self.HEADERS) - 1),
+                [Qt.ItemDataRole.ForegroundRole],
             )
+
+    def _color_for_track(self, tid: int) -> QColor:
+        return QColor(self._particle_colors[(tid - 1) % len(self._particle_colors)])
 
     def set_track_set(
         self,
@@ -109,16 +114,16 @@ class ParticleListModel(QAbstractTableModel):
             track = self._track_set.get(tid) if self._track_set is not None else None
             if track is None:
                 return (0, tid)
-            if col == 2:
+            if col == 1:
                 return (len(track), tid)
-            if col == 3:
+            if col == 2:
                 return (int(track.frames[0]) if len(track) else 0, tid)
-            if col == 4:
+            if col == 3:
                 return (int(track.frames[-1]) if len(track) else 0, tid)
-            if col == 5:
+            if col == 4:
                 manual = bool(any(int(v) == 1 for v in track.sources.tolist()))
                 return (int(manual), tid)
-            if col == 6:
+            if col == 5:
                 summary = self._metrics.summaries.get(tid) if self._metrics else None
                 speed = summary.mean_speed if summary is not None else float("-inf")
                 if speed != speed:
@@ -155,9 +160,12 @@ class ParticleListModel(QAbstractTableModel):
         return len(self.HEADERS)
 
     def headerData(self, section, orientation, role=None):
-        if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole:
-            if 0 <= section < len(self.HEADERS):
-                return self.HEADERS[section]
+        if orientation == Qt.Orientation.Horizontal:
+            if role == Qt.ItemDataRole.DisplayRole:
+                if 0 <= section < len(self.HEADERS):
+                    return self.HEADERS[section]
+            if role == Qt.ItemDataRole.TextAlignmentRole:
+                return int(Qt.AlignmentFlag.AlignCenter)
         return None
 
     def data(self, index: QModelIndex, role=None):
@@ -172,16 +180,14 @@ class ParticleListModel(QAbstractTableModel):
             if col == 0:
                 return tid
             if col == 1:
-                return ""
-            if col == 2:
                 return len(track)
-            if col == 3:
+            if col == 2:
                 return int(track.frames[0]) + 1 if len(track) else None
-            if col == 4:
+            if col == 3:
                 return int(track.frames[-1]) + 1 if len(track) else None
-            if col == 5:
+            if col == 4:
                 return "是" if any(int(v) == 1 for v in track.sources.tolist()) else ""
-            if col == 6:
+            if col == 5:
                 if self._metrics is None:
                     return "—"
                 summary = self._metrics.summaries.get(tid)
@@ -189,11 +195,11 @@ class ParticleListModel(QAbstractTableModel):
                     return "—"
                 unit = self._metrics.units.speed
                 return f"{summary.mean_speed:.3g} {unit}"
-        if role == Qt.ItemDataRole.DecorationRole and col == 1:
-            color = QColor(self._particle_colors[(tid - 1) % len(self._particle_colors)])
-            pixmap = QPixmap(12, 12)
-            pixmap.fill(color)
-            return pixmap
+        if role == Qt.ItemDataRole.ForegroundRole:
+            return self._color_for_track(tid)
+        if role == Qt.ItemDataRole.TextAlignmentRole:
+            if 0 <= col < len(self.HEADERS):
+                return int(Qt.AlignmentFlag.AlignCenter)
         if role == Qt.ItemDataRole.UserRole:
             return tid
         return None

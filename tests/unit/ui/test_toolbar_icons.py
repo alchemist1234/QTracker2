@@ -50,6 +50,10 @@ def test_toolbar_icon_actions_and_disabled_undo_redo(qapp, qtbot, tmp_path):
         open_project_icon = window.action_open_project.icon().pixmap(32, 32).toImage()
         assert not open_video_icon.isNull() and not open_project_icon.isNull()
         assert open_video_icon != open_project_icon
+        save_icon = window.action_save.icon().pixmap(32, 32).toImage()
+        export_icon = window.action_export.icon().pixmap(32, 32).toImage()
+        assert not save_icon.isNull() and not export_icon.isNull()
+        assert save_icon != export_icon
 
         # Undo/redo are disabled and grayed out until an edit exists.
         assert window.action_undo.isEnabled() is False
@@ -86,3 +90,28 @@ def test_toolbar_icon_actions_and_disabled_undo_redo(qapp, qtbot, tmp_path):
         ctrl._ask_save_changes = lambda: "discard"
         ctrl.shutdown()
         window.close()
+
+
+def test_disabled_toolbar_icon_is_lightened(qapp):
+    from collections import Counter
+
+    from PySide6.QtGui import QIcon
+
+    from qtracker.ui.theme import apply_theme
+
+    apply_theme(qapp, "light")
+    icon = QIcon(":/icon/undo")
+
+    def dominant_rgb(image):
+        counts = Counter()
+        for y in range(image.height()):
+            for x in range(image.width()):
+                color = image.pixelColor(x, y)
+                if color.alpha() == 255:
+                    counts[(color.red(), color.green(), color.blue())] += 1
+        return counts.most_common(1)[0][0]
+
+    normal = dominant_rgb(icon.pixmap(32, 32, QIcon.Mode.Normal).toImage())
+    disabled = dominant_rgb(icon.pixmap(32, 32, QIcon.Mode.Disabled).toImage())
+    assert sum(normal) / 3 < 60
+    assert sum(disabled) / 3 >= 150

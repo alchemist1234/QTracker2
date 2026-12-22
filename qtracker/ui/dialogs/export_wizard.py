@@ -52,6 +52,8 @@ class ExportWizard(QDialog):
         self.setWindowTitle(self.tr("导出向导"))
         self.resize(640, 520)
         self._filter_ids = filter_ids
+        if isinstance(initial_scope_ids, bool):
+            initial_scope_ids = None
         self._initial_scope_ids = initial_scope_ids
         self._current_type = "video"
         self._last_page = self.PAGE_TYPE

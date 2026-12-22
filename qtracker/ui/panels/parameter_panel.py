@@ -141,7 +141,7 @@ class ParameterPanel(QWidget):
         self.confirm_overwrite_preset = None
 
         self.setMinimumWidth(240)
-        self.setMaximumWidth(480)
+        self.setMaximumWidth(360)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         self.tabs = QTabWidget(self)
