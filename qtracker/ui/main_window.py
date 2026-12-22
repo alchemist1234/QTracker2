@@ -255,6 +255,7 @@ class MainWindow(QMainWindow):
         widget_ctx = Qt.ShortcutContext.WidgetShortcut
         self.action_open_video = self._action(self.tr("打开视频…"), self.open_video_dialog, QKeySequence("Ctrl+O"), icon=":/icon/open_file")
         self.action_open_project = self._action(self.tr("打开项目…"), self.open_project_dialog, QKeySequence("Ctrl+Shift+O"), icon=":/icon/open_file")
+        self.action_close_project = self._action(self.tr("关闭项目"), self.close_project)
         self.action_save = self._action(self.tr("保存"), self.save_document, QKeySequence.StandardKey.Save, icon=":/icon/export")
         self.action_save_as = self._action(self.tr("另存为…"), self.save_document_as, QKeySequence.StandardKey.SaveAs)
         self.action_export = self._action(self.tr("导出…"), self.open_export_wizard, QKeySequence("Ctrl+E"), icon=":/icon/export")
@@ -298,7 +299,7 @@ class MainWindow(QMainWindow):
         self.actions = {
             name: getattr(self, f"action_{name}")
             for name in (
-                "open_video open_project save save_as export exit undo redo delete delete_tracks "
+                "open_video open_project close_project save save_as export exit undo redo delete delete_tracks "
                 "select_all deselect tool_select tool_add tool_roi tool_measure zoom_fit zoom_100 "
                 "zoom_in zoom_out analyze cancel_analysis results tasks preferences about play"
             ).split()
@@ -308,7 +309,7 @@ class MainWindow(QMainWindow):
         bar = self.menuBar()
         self.menu_file = bar.addMenu(self.tr("文件"))
         for act in (
-            self.action_open_video, self.action_open_project, None,
+            self.action_open_video, self.action_open_project, self.action_close_project, None,
             self.action_save, self.action_save_as, None,
             self.action_export, None, self.action_preferences, None, self.action_exit,
         ):
@@ -351,6 +352,7 @@ class MainWindow(QMainWindow):
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self.toolbar)
         self.toolbar.addAction(self.action_open_video)
         self.toolbar.addAction(self.action_open_project)
+        self.toolbar.addAction(self.action_close_project)
         self.toolbar.addAction(self.action_save)
         self.toolbar.addSeparator()
         self.toolbar.addAction(self.action_undo)
@@ -643,6 +645,7 @@ class MainWindow(QMainWindow):
         editable = has_doc and not c.is_read_only
         not_analyzing = not c.is_analyzing
         selection_count = len(c.selection)
+        self.action_close_project.setEnabled(has_doc)
         self.action_save.setEnabled(has_doc and c.dirty)
         self.action_save_as.setEnabled(has_doc)
         self.action_export.setEnabled(editable and c.meta_ready)
@@ -756,6 +759,27 @@ class MainWindow(QMainWindow):
         self.welcome_page.set_recent_entries(settings.recent_projects, settings.recent_videos)
         recoveries = self.controller.scan_recovery_files()
         self.welcome_page.set_recoveries(recoveries)
+
+    def _confirm_close_project(self) -> bool:
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Question)
+        box.setWindowTitle(self.tr("关闭项目"))
+        box.setText(self.tr("确定要关闭当前项目并返回首页吗？"))
+        box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        box.setDefaultButton(QMessageBox.StandardButton.No)
+        box.setButtonText(QMessageBox.StandardButton.Yes, self.tr("关闭项目"))
+        box.setButtonText(QMessageBox.StandardButton.No, self.tr("取消"))
+        return box.exec() == QMessageBox.StandardButton.Yes
+
+    def close_project(self) -> None:
+        if self.controller.document is None:
+            return
+        if not self._confirm_close_project():
+            return
+        if not self.controller.maybe_save():
+            return
+        self.controller.close_document()
+        self._set_status(self.tr("已关闭项目"))
 
     def open_path(self, path: str | Path) -> bool:
         path = Path(path)

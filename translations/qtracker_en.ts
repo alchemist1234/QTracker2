@@ -1021,6 +1021,18 @@ Output: {out}</translation>
         <source>日志目录</source>
         <translation>Log directory</translation>
     </message>
+    <message>
+        <source>关闭项目</source>
+        <translation>Close project</translation>
+    </message>
+    <message>
+        <source>确定要关闭当前项目并返回首页吗？</source>
+        <translation>Close the current project and return to the home page?</translation>
+    </message>
+    <message>
+        <source>已关闭项目</source>
+        <translation>Project closed</translation>
+    </message>
 </context>
 <context>
     <name>ParameterPanel</name>

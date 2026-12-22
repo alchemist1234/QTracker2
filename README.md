@@ -33,6 +33,7 @@ QT_QPA_PLATFORM=offscreen uv run python app.py --smoke-test
 5. 在结果面板查看明细、轨迹汇总、汇总卡片与速度曲线，可切换全部/筛选/选中范围。
 6. Ctrl+E 打开导出向导，导出标注视频（MP4/MOV/AVI/WebM）或数据（CSV/JSON/XLSX）。
 7. Ctrl+S 保存 `.qtrk` 项目；程序定时自动保存，异常退出后可恢复。
+8. 需要返回欢迎页时，使用 **文件 → 关闭项目** 或工具栏 **关闭项目** 并确认；未保存的更改会先提示保存。
 
 ![分析结果界面](docs/images/results.png)
 
