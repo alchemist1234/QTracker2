@@ -10,9 +10,11 @@ import threading
 import time
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING, Callable, Sequence
 
+import numpy as np
 from qtracker.core.detection import DetectionPipeline, DetectionFrame, DetectionPreview
+from qtracker.core.detection.autotune import AutoTuneResult, SampleBox, autotune_parameters
 from qtracker.core.errors import CoreValidationError, FrameOutOfRangeError, OperationCancelled
 from qtracker.core.models import ROI, TrackSet
 from qtracker.core.params import AnalysisParams, DetectionParams
@@ -334,3 +336,99 @@ def run_preview(
         )
     _report(task, 1.0, "完成")
     return preview
+
+
+def sample_autotune_indices(
+    current_frame: int, frame_count: int, max_frames: int = 3
+) -> list[int]:
+    """Choose evenly spread frame indices for auto-tuning (always includes current frame)."""
+    if frame_count <= 0:
+        return [0]
+    count = max(1, min(int(max_frames), int(frame_count)))
+    candidates = [int(current_frame)]
+    if count > 1:
+        for i in range(1, count):
+            idx = int(round((frame_count - 1) * i / max(1, count - 1)))
+            idx = max(0, min(frame_count - 1, idx))
+            candidates.append(idx)
+    # Deduplicate while keeping order, filling with other frames if duplicates arise
+    result: list[int] = []
+    for idx in candidates:
+        if idx not in result:
+            result.append(idx)
+    cursor = 0
+    while len(result) < count and cursor < frame_count:
+        if cursor not in result:
+            result.append(cursor)
+        cursor += 1
+    return result[:count]
+
+
+def run_autotune(
+    task: "TaskContext",
+    *,
+    source_path: str | Path,
+    base_params: AnalysisParams | None = None,
+    roi: ROI | None = None,
+    samples: Sequence[SampleBox] | None = None,
+    frame_indices: Sequence[int] | None = None,
+    source_factory: SourceFactory = create_source,
+) -> AutoTuneResult:
+    """Sample frames from source video and run intelligent parameter inference in background."""
+    _check(task)
+    _report(task, 0.1, "读取视频样本")
+    source = source_factory(source_path)
+    frames_rgb: list[np.ndarray] = []
+    try:
+        meta = source.meta
+        total = meta.frame_count
+        if total is None or total <= 0:
+            total = ensure_frame_count(source, cancel=getattr(task, "cancel_event", None))
+        total = int(total or 0)
+        if total <= 0:
+            raise CoreValidationError("无法读取视频帧信息，无法自动调参")
+        if samples:
+            if frame_indices:
+                chosen = [max(0, min(int(frame_indices[0]), total - 1))]
+            else:
+                chosen = [0]
+        elif frame_indices:
+            chosen = [max(0, min(int(i), total - 1)) for i in frame_indices]
+        else:
+            chosen = sample_autotune_indices(0, total, max_frames=3)
+        # Deduplicate preserving order
+        unique_indices: list[int] = []
+        for idx in chosen:
+            if idx not in unique_indices:
+                unique_indices.append(idx)
+        for pos, idx in enumerate(unique_indices):
+            _check(task)
+            if samples:
+                frame = source.read_frame(idx)
+                frames_rgb.append(frame.rgb)
+            else:
+                # Sequential iteration within one open source is faster than random seeks
+                target = idx
+                frame_iter = source.frames(idx, idx + 1, cancel=getattr(task, "cancel_event", None))
+                got = None
+                for item in frame_iter:
+                    got = item
+                    break
+                if got is None:
+                    got = source.read_frame(target)
+                frames_rgb.append(got.rgb)
+            _report(task, 0.15 + 0.25 * (pos + 1) / max(1, len(unique_indices)), "分析画面特征")
+    finally:
+        source.close()
+    _check(task)
+    if not frames_rgb:
+        raise CoreValidationError("未读取到可用于自动调参的视频帧")
+    _report(task, 0.45, "智能推荐参数中")
+    result = autotune_parameters(
+        frames_rgb,
+        roi=roi,
+        samples=list(samples) if samples else None,
+        base_params=base_params,
+    )
+    _report(task, 1.0, "完成")
+    return result

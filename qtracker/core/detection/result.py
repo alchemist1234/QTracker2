@@ -48,3 +48,4 @@ class DetectionPreview:
     roi: object | None
     elapsed_ms: float
     counts: dict[str, int] = field(default_factory=dict)
+    diagnostics: list[object] = field(default_factory=list)

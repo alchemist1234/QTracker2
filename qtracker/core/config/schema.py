@@ -47,6 +47,8 @@ class AppSettings(_Model):
     window_geometry: str | None = None
     window_state: str | None = None
     display_font_fallbacks: list[str] = Field(default_factory=list)
+    parameter_panel_mode: Literal["simple", "expert"] = "simple"
+    auto_tune_on_open: bool = False
 
 
 class Preset(_Model):

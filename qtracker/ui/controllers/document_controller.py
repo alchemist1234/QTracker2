@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QFileDialog, QMessageBox
 from qtracker import __version__
 from qtracker import app_paths
 from qtracker.core.config import AppSettings, Preset, RecentEntry, list_presets, load_app_settings, load_preset, save_app_settings
+from qtracker.core.detection.autotune import AutoTuneResult, SampleBox
 from qtracker.core.errors import CoreValidationError, ExportError, OperationCancelled, ProjectError, QTrackerError
 from qtracker.core.io.export import DataExportFormat, DataExportOptions
 from qtracker.core.models import Calibration, FrameRange, ROI, TrackSet, VideoMeta
@@ -37,7 +38,7 @@ from qtracker.core.project import (
 )
 from qtracker.core.timebase import TimeBase
 from qtracker.core.video.writer import VideoExportOptions
-from qtracker.engine.analysis_runner import run_analysis
+from qtracker.engine.analysis_runner import run_analysis, run_autotune, sample_autotune_indices
 from qtracker.engine.frame_provider import FrameProvider
 from qtracker.engine.tasks import TaskConflictError, TaskManager, TaskSnapshot, TaskState
 from qtracker.render import resolve_fonts
@@ -117,6 +118,10 @@ class DocumentController(QObject):
     sig_analysis_finished = Signal(bool, str)
     sig_export_finished = Signal(str, object)
     sig_frame_range_changed = Signal()
+    sig_autotune_state_changed = Signal(bool)
+    sig_autotune_finished = Signal(object)
+    sig_autotune_failed = Signal(str)
+    sig_autotune_undone = Signal()
 
     def __init__(
         self,
@@ -184,6 +189,13 @@ class DocumentController(QObject):
         self._analysis_seq = 0
         self._analysis_doc_ref = None
         self._auto_analyze_pending = False
+        self._autotune_task_id: str | None = None
+        self._autotune_seq = 0
+        self._autotune_doc_ref = None
+        self._auto_tune_pending = False
+        self._applying_autotune = False
+        self._params_before_autotune: AnalysisParams | None = None
+        self._last_autotune_result: AutoTuneResult | None = None
         self._session_id = uuid.uuid4().hex[:12]
         self._autosave_task_id: str | None = None
         self._last_autosave_path: Path | None = None
@@ -401,6 +413,18 @@ class DocumentController(QObject):
         return self._analysis_task_id
 
     @property
+    def is_autotuning(self) -> bool:
+        return self._autotune_task_id is not None
+
+    @property
+    def can_undo_autotune(self) -> bool:
+        return self._params_before_autotune is not None
+
+    @property
+    def last_autotune_result(self) -> AutoTuneResult | None:
+        return self._last_autotune_result
+
+    @property
     def meta_ready(self) -> bool:
         doc = self.document
         if doc is None:
@@ -545,6 +569,7 @@ class DocumentController(QObject):
     # ----- task cancellation helper -------------------------------------
     def _cancel_all_tasks(self, wait_ms: int = 2000) -> None:
         had_analysis = self._analysis_task_id is not None
+        had_autotune = self._autotune_task_id is not None
         try:
             self.preview_controller.cancel()
         except Exception:
@@ -564,11 +589,20 @@ class DocumentController(QObject):
         self._analysis_task_id = None
         self._analysis_doc_ref = None
         self._autosave_task_id = None
+        self._autotune_task_id = None
+        self._autotune_doc_ref = None
         self._analysis_seq += 1
+        self._autotune_seq += 1
         self._auto_analyze_pending = False
+        self._auto_tune_pending = False
         if had_analysis:
             try:
                 self.sig_analysis_state_changed.emit(False)
+            except RuntimeError:
+                pass
+        if had_autotune:
+            try:
+                self.sig_autotune_state_changed.emit(False)
             except RuntimeError:
                 pass
 
@@ -597,6 +631,11 @@ class DocumentController(QObject):
         self._recovery_path = None
         self._last_autosave_path = None
         self._auto_analyze_pending = False
+        self._auto_tune_pending = False
+        self._autotune_task_id = None
+        self._autotune_doc_ref = None
+        self._params_before_autotune = None
+        self._last_autotune_result = None
         self.undo_stack.clear()
         self.preview_controller.cancel()
         self.metrics_controller.clear()
@@ -657,6 +696,9 @@ class DocumentController(QObject):
         self._update_recent("video", path)
         self._request_frame(0)
         self._auto_analyze_pending = bool(self.app_settings.auto_analyze_on_open)
+        self._auto_tune_pending = bool(getattr(self.app_settings, "auto_tune_on_open", False))
+        self._params_before_autotune = None
+        self._last_autotune_result = None
         self.sig_document_changed.emit()
         self.sig_display_changed.emit()
         self.sig_params_changed.emit()
@@ -670,8 +712,22 @@ class DocumentController(QObject):
         self.sig_undo_state_changed.emit(False, False)
         self._update_dirty()
         self._update_preview_state()
+        self._maybe_auto_tune()
         self._maybe_auto_analyze()
         return True
+
+    def _maybe_auto_tune(self) -> None:
+        if not self._auto_tune_pending:
+            return
+        if self.document is None or self.is_read_only:
+            self._auto_tune_pending = False
+            return
+        if not self.meta_ready:
+            return
+        if self.is_analyzing or self.is_autotuning:
+            return
+        self._auto_tune_pending = False
+        self.request_autotune()
 
     def _update_metrics_inputs(self, *, schedule: bool = True, debounce_ms: int | None = None) -> None:
         self._schedule_metrics(schedule=schedule, debounce_ms=debounce_ms)
@@ -683,6 +739,8 @@ class DocumentController(QObject):
             self._auto_analyze_pending = False
             return
         if self.document.data.source_meta.frame_count is None or self.document.data.source_meta.frame_count <= 0:
+            return
+        if self.is_autotuning or self._auto_tune_pending:
             return
         self._auto_analyze_pending = False
         self.start_analysis()
@@ -880,6 +938,9 @@ class DocumentController(QObject):
         self.preview_controller.cancel()
         self.metrics_controller.clear()
         self._auto_analyze_pending = False
+        self._auto_tune_pending = False
+        self._params_before_autotune = None
+        self._last_autotune_result = None
         doc = Document(data, path=(original_path if is_recovery else loaded.project_path))
         self.document = doc
         self.mode = mode
@@ -982,6 +1043,8 @@ class DocumentController(QObject):
         if self._recovery_path is not None:
             remove_autosave(self._recovery_path)
             self._recovery_path = None
+        self._params_before_autotune = None
+        self._last_autotune_result = None
         if old_doc_path is None:
             remove_autosave(autosave_path(self._autosave_dir, None, session_id=self._session_id))
         self._last_autosave_path = None
@@ -1105,8 +1168,10 @@ class DocumentController(QObject):
     def _on_autosave_success(self, result: Path, doc_ref: Document) -> None:
         if self.document is doc_ref and self.dirty:
             self._last_autosave_path = Path(result)
-        else:
-            # Document switched/closed or save/discard completed while autosave was in flight.
+        elif self.document is not None:
+            # Document was saved, discarded or replaced while autosave was in flight.
+            # When closed back to the welcome page (document is None), keep the
+            # recovery file so it remains recoverable.
             remove_autosave(result)
 
     def _on_autosave_finish(self, snapshot: TaskSnapshot) -> None:
@@ -1189,6 +1254,7 @@ class DocumentController(QObject):
                 self.sig_frame_changed.emit(self.current_frame)
             if self.document is not None and self.current_frame == 0:
                 self._request_frame(0)
+            self._maybe_auto_tune()
             self._maybe_auto_analyze()
 
     def set_frame(self, frame: int) -> None:
@@ -1320,6 +1386,8 @@ class DocumentController(QObject):
         if normalized == doc.data.params:
             return
         doc.data.params = normalized
+        if not self._applying_autotune:
+            self._params_before_autotune = None
         self._mark_non_undo_dirty()
         self.sig_params_changed.emit()
         if not self.is_analyzing:
@@ -1769,6 +1837,122 @@ class DocumentController(QObject):
         if self._analysis_task_id is None:
             return
         self.task_manager.cancel(self._analysis_task_id)
+
+    # ----- intelligent auto-tuning --------------------------------------
+    def request_autotune(
+        self,
+        *,
+        samples: Iterable[SampleBox] | None = None,
+        frame_indices: Iterable[int] | None = None,
+    ) -> bool:
+        doc = self.document
+        if doc is None:
+            return False
+        if self.is_read_only:
+            self.sig_error.emit(self.tr("无法自动调参"), self.tr("当前处于只读模式，没有可用的源视频"))
+            return False
+        if self.is_analyzing:
+            self.sig_error.emit(self.tr("无法自动调参"), self.tr("分析任务正在进行中"))
+            return False
+        if doc.data.source_path is None or not self.meta_ready:
+            self.sig_error.emit(self.tr("无法自动调参"), self.tr("视频帧信息尚未就绪"))
+            return False
+        sample_list = list(samples) if samples else None
+        indices: list[int] | None
+        if frame_indices is not None:
+            indices = [int(i) for i in frame_indices]
+        elif sample_list:
+            indices = [int(self.current_frame)]
+        else:
+            indices = sample_autotune_indices(
+                int(self.current_frame), int(doc.data.source_meta.frame_count or 1), max_frames=3
+            )
+        # Preserve original params before the first tuning session
+        if self._params_before_autotune is None and not self.is_autotuning:
+            self._params_before_autotune = doc.data.params.model_copy(deep=True)
+        self.preview_controller.cancel()
+        self._autotune_seq += 1
+        seq = self._autotune_seq
+        doc_ref = doc
+        base_params = doc.data.params.model_copy(deep=True)
+        source_path = doc.data.source_path
+        roi = doc.data.analysis_roi
+        try:
+            task_id = self.task_manager.submit(
+                "autotune",
+                self.tr("智能推荐参数"),
+                lambda ctx, sp=source_path, bp=base_params, r=roi, sm=sample_list, idx=indices: run_autotune(
+                    ctx,
+                    source_path=sp,
+                    base_params=bp,
+                    roi=r,
+                    samples=sm,
+                    frame_indices=idx,
+                ),
+                exclusive_key="autotune",
+                replace_existing=True,
+                on_success=lambda result, s=seq, ref=doc_ref: self._on_autotune_success(result, s, ref),
+                on_finish=lambda snapshot, s=seq: self._on_autotune_finish(snapshot, s),
+            )
+        except Exception as exc:
+            logger.exception("提交自动调参任务失败")
+            self._emit_error(self.tr("自动调参失败"), exc)
+            self.sig_autotune_failed.emit(str(exc))
+            return False
+        self._autotune_task_id = task_id
+        self._autotune_doc_ref = doc_ref
+        self.sig_autotune_state_changed.emit(True)
+        return True
+
+    def _on_autotune_success(self, result, seq: int, doc_ref: Document) -> None:
+        if self.document is not doc_ref or seq != self._autotune_seq:
+            logger.info("丢弃过期的智能调参结果: seq=%s", seq)
+            return
+        if not isinstance(result, AutoTuneResult):
+            self.sig_autotune_failed.emit(self.tr("自动调参返回了无效结果"))
+            return
+        self._last_autotune_result = result
+        self._applying_autotune = True
+        try:
+            self.set_params(result.params)
+        finally:
+            self._applying_autotune = False
+        self.sig_autotune_finished.emit(result)
+        self.sig_toast.emit("success", result.summary)
+        self._maybe_auto_analyze()
+
+    def _on_autotune_finish(self, snapshot: TaskSnapshot, seq: int) -> None:
+        if snapshot.id != self._autotune_task_id:
+            return
+        self._autotune_task_id = None
+        self._autotune_doc_ref = None
+        self.sig_autotune_state_changed.emit(False)
+        if snapshot.state == TaskState.FAILED:
+            message = snapshot.error or self.tr("未知错误")
+            self.sig_autotune_failed.emit(message)
+        if self._auto_analyze_pending:
+            self._maybe_auto_analyze()
+
+    def cancel_autotune(self) -> None:
+        if self._autotune_task_id is None:
+            return
+        self.task_manager.cancel(self._autotune_task_id)
+
+    def undo_autotune(self) -> bool:
+        doc = self.document
+        if doc is None or self._params_before_autotune is None:
+            return False
+        previous = self._params_before_autotune.model_copy(deep=True)
+        self._params_before_autotune = None
+        self._last_autotune_result = None
+        self._applying_autotune = True
+        try:
+            self.set_params(previous)
+        finally:
+            self._applying_autotune = False
+        self.sig_autotune_undone.emit()
+        self.sig_toast.emit("info", self.tr("已恢复到智能推荐前的参数"))
+        return True
 
     def display_list(self):
         doc = self.document

@@ -10,6 +10,7 @@ class CanvasTool(str, Enum):
     ADD = "add"
     ROI = "roi"
     MEASURE = "measure"
+    SAMPLE_PICK = "sample_pick"
 
 
 __all__ = ["CanvasTool"]

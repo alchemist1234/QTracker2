@@ -13,6 +13,12 @@
     <file alias="busy">resources/icons/busy.png</file>
     <file alias="combine">resources/icons/vector-combine.png</file>
     <file alias="open_file">resources/icons/open-line.png</file>
+    <file alias="video">resources/icons/video-line.png</file>
+    <file alias="close">resources/icons/close-line.png</file>
+    <file alias="undo">resources/icons/undo-line.png</file>
+    <file alias="redo">resources/icons/redo-line.png</file>
+    <file alias="sample_pick">resources/icons/target-line.png</file>
+    <file alias="tasks">resources/icons/list-line.png</file>
     <file alias="compute">resources/icons/cpu-line.png</file>
     <file alias="settings">resources/icons/settings-line.png</file>
     <file alias="analyze">resources/icons/analyze.png</file>
@@ -20,5 +26,8 @@
     <file alias="export">resources/icons/content-save.png</file>
     <file alias="play">resources/icons/play-circle-outline.png</file>
     <file alias="pause">resources/icons/pause-circle-outline.png</file>
+    <file alias="skip_previous">resources/icons/skip-previous-line.png</file>
+    <file alias="skip_next">resources/icons/skip-next-line.png</file>
+    <file alias="loop">resources/icons/loop-line.png</file>
   </qresource>
 </RCC>

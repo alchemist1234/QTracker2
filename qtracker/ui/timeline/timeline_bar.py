@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QPushButton, QSpinBox, QToolButton, QWidget
+from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QSpinBox, QToolButton, QWidget
 
 from qtracker.core.models import FrameRange
 from qtracker.ui.timeline.timeline_slider import TimelineSlider
@@ -16,20 +17,32 @@ class TimelineBar(QWidget):
     sig_loop_changed = Signal(bool)
     sig_slider_pressed = Signal()
 
+    def _make_icon_button(self, icon_name: str, text: str, tooltip: str) -> QToolButton:
+        button = QToolButton(self)
+        button.setIcon(QIcon(f":/icon/{icon_name}"))
+        button.setIconSize(QSize(18, 18))
+        button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        button.setAutoRaise(True)
+        button.setText(text)
+        button.setToolTip(tooltip)
+        button.setAccessibleName(text)
+        button.setFixedSize(26, 26)
+        return button
+
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(4, 2, 4, 2)
-        self.play_button = QPushButton(self.tr("播放"), self)
-        self.play_button.setToolTip(self.tr("播放/暂停 (Space)"))
-        self.prev_button = QPushButton(self.tr("上一帧"), self)
-        self.next_button = QPushButton(self.tr("下一帧"), self)
+        layout.setSpacing(3)
+        self.play_button = self._make_icon_button("play", self.tr("播放"), self.tr("播放/暂停 (Space)"))
+        self.prev_button = self._make_icon_button("skip_previous", self.tr("上一帧"), self.tr("上一帧"))
+        self.next_button = self._make_icon_button("skip_next", self.tr("下一帧"), self.tr("下一帧"))
         self.speed_combo = QComboBox(self)
         for label, value in (("0.25×", 0.25), ("0.5×", 0.5), ("1×", 1.0), ("2×", 2.0), ("4×", 4.0)):
             self.speed_combo.addItem(label, value)
         self.speed_combo.setCurrentIndex(2)
-        self.loop_button = QToolButton(self)
-        self.loop_button.setText(self.tr("循环"))
+        self.speed_combo.setFixedWidth(66)
+        self.loop_button = self._make_icon_button("loop", self.tr("循环"), self.tr("循环"))
         self.loop_button.setCheckable(True)
         self.slider = TimelineSlider(self)
         self.frame_spin = QSpinBox(self)
@@ -100,6 +113,8 @@ class TimelineBar(QWidget):
 
     def set_playing(self, playing: bool) -> None:
         self.play_button.setText(self.tr("暂停") if playing else self.tr("播放"))
+        self.play_button.setIcon(QIcon(":/icon/pause" if playing else ":/icon/play"))
+        self.play_button.setAccessibleName(self.play_button.text())
 
     def set_speed(self, speed: float) -> None:
         self._updating = True

@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
+    QSizePolicy,
     QSpinBox,
     QSplitter,
     QStackedWidget,
@@ -106,6 +107,8 @@ class MainWindow(QMainWindow):
         self._results_user_closed = False
         self._previous_tool_before_measure: CanvasTool | None = None
         self._task_summary_task_id: str | None = None
+        self._sample_boxes: list = []
+        self._tool_before_sample: CanvasTool | None = None
 
         if controller is None:
             controller = DocumentController(
@@ -178,7 +181,6 @@ class MainWindow(QMainWindow):
             presets_dir=getattr(self.controller, "_presets_dir", None),
             bundled_presets_dir=getattr(self.controller, "_bundled_presets_dir", None),
         )
-        self.parameter_panel.setMinimumWidth(260)
         self.splitter.addWidget(self.parameter_panel)
         self.splitter.setStretchFactor(0, 0)
         self.splitter.setStretchFactor(1, 1)
@@ -191,6 +193,9 @@ class MainWindow(QMainWindow):
         layout = QHBoxLayout(bar)
         layout.setContentsMargins(4, 2, 4, 2)
         self.tool_status_label = QLabel(self.tr("选择：点击选择粒子，拖拽框选或移动"), bar)
+        self.tool_status_label.setMinimumWidth(0)
+        self.tool_status_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.tool_status_label.setToolTip(self.tool_status_label.text())
         layout.addWidget(self.tool_status_label, 1)
         self.tool_options_stack = QStackedWidget(bar)
         layout.addWidget(self.tool_options_stack)
@@ -229,6 +234,19 @@ class MainWindow(QMainWindow):
         l3.setContentsMargins(0, 0, 0, 0)
         l3.addWidget(QLabel(self.tr("测距：在图像上拖拽测量已知长度"), p3))
         self.tool_options_stack.addWidget(p3)
+        # page 4 sample pick (instruction is shown in the shared tool status label)
+        p4 = QWidget(bar)
+        l4 = QHBoxLayout(p4)
+        l4.setContentsMargins(0, 0, 0, 0)
+        l4.addWidget(QLabel(self.tr("Alt 标记噪点"), p4))
+        self.sample_clear_button = QPushButton(self.tr("清除样本"), p4)
+        l4.addWidget(self.sample_clear_button)
+        self.sample_exit_button = QPushButton(self.tr("退出拾取"), p4)
+        self.sample_exit_button.setToolTip(f"{self.tr('退出拾取')} (Esc)")
+        l4.addWidget(self.sample_exit_button)
+        self.tool_options_stack.addWidget(p4)
+        self.sample_clear_button.clicked.connect(self._clear_sample_boxes)
+        self.sample_exit_button.clicked.connect(lambda: self._exit_sample_pick())
         self.next_particle_id_spin.valueChanged.connect(self._sync_canvas_tool_options)
         self.roi_kind_combo.currentIndexChanged.connect(self._sync_canvas_tool_options)
         self.roi_clear_button.clicked.connect(self._clear_current_roi)
@@ -253,16 +271,16 @@ class MainWindow(QMainWindow):
 
     def _build_actions(self) -> None:
         widget_ctx = Qt.ShortcutContext.WidgetShortcut
-        self.action_open_video = self._action(self.tr("打开视频…"), self.open_video_dialog, QKeySequence("Ctrl+O"), icon=":/icon/open_file")
+        self.action_open_video = self._action(self.tr("打开视频…"), self.open_video_dialog, QKeySequence("Ctrl+O"), icon=":/icon/video")
         self.action_open_project = self._action(self.tr("打开项目…"), self.open_project_dialog, QKeySequence("Ctrl+Shift+O"), icon=":/icon/open_file")
-        self.action_close_project = self._action(self.tr("关闭项目"), self.close_project)
+        self.action_close_project = self._action(self.tr("关闭项目"), self.close_project, icon=":/icon/close")
         self.action_save = self._action(self.tr("保存"), self.save_document, QKeySequence.StandardKey.Save, icon=":/icon/export")
         self.action_save_as = self._action(self.tr("另存为…"), self.save_document_as, QKeySequence.StandardKey.SaveAs)
         self.action_export = self._action(self.tr("导出…"), self.open_export_wizard, QKeySequence("Ctrl+E"), icon=":/icon/export")
         self.action_exit = self._action(self.tr("退出"), self.close, QKeySequence.StandardKey.Quit)
         self.action_exit.setMenuRole(QAction.MenuRole.QuitRole)
-        self.action_undo = self._action(self.tr("撤销"), self.controller.undo, QKeySequence.StandardKey.Undo)
-        self.action_redo = self._action(self.tr("重做"), self.controller.redo, QKeySequence.StandardKey.Redo)
+        self.action_undo = self._action(self.tr("撤销"), self.controller.undo, QKeySequence.StandardKey.Undo, icon=":/icon/undo")
+        self.action_redo = self._action(self.tr("重做"), self.controller.redo, QKeySequence.StandardKey.Redo, icon=":/icon/redo")
         self.action_delete = self._action(self.tr("删除所选观测"), self._delete_selected_observations, "Delete", tooltip=self.tr("删除当前帧所选观测 (Delete)"))
         self.action_delete.setShortcutContext(widget_ctx)
         self.action_delete_tracks = self._action(self.tr("删除所选轨迹"), self._delete_selected_tracks, "Ctrl+Delete")
@@ -273,7 +291,8 @@ class MainWindow(QMainWindow):
         self.action_tool_add = self._action(self.tr("添加粒子"), lambda: self._set_tool(CanvasTool.ADD), "A", icon=":/icon/add", checkable=True, tooltip=self.tr("添加粒子 (A)"))
         self.action_tool_roi = self._action(self.tr("ROI 区域"), lambda: self._set_tool(CanvasTool.ROI), "R", icon=":/icon/crop", checkable=True, tooltip=self.tr("ROI 区域 (R)"))
         self.action_tool_measure = self._action(self.tr("测距校准"), lambda: self._set_tool(CanvasTool.MEASURE), "M", icon=":/icon/ray", checkable=True, tooltip=self.tr("测距校准 (M)"))
-        for act in (self.action_tool_select, self.action_tool_add, self.action_tool_roi, self.action_tool_measure):
+        self.action_tool_sample = self._action(self.tr("拾取粒子"), lambda: self._set_tool(CanvasTool.SAMPLE_PICK), "P", icon=":/icon/sample_pick", checkable=True, tooltip=self.tr("拾取粒子样本自动调参 (P)"))
+        for act in (self.action_tool_select, self.action_tool_add, self.action_tool_roi, self.action_tool_measure, self.action_tool_sample):
             act.setShortcutContext(widget_ctx)
             act.setAutoRepeat(False)
         self.action_tool_select.setChecked(True)
@@ -285,7 +304,7 @@ class MainWindow(QMainWindow):
         self.action_analyze = self._action(self.tr("开始分析"), self._on_analyze_action, "F5", icon=":/icon/analyze", tooltip=self.tr("开始分析 (F5)"))
         self.action_cancel_analysis = self._action(self.tr("取消分析"), self.controller.cancel_analysis)
         self.action_results = self._action(self.tr("结果"), self.toggle_results_dock, "Ctrl+R", icon=":/icon/result", checkable=True)
-        self.action_tasks = self._action(self.tr("任务中心"), self.toggle_task_center, "Ctrl+Shift+T")
+        self.action_tasks = self._action(self.tr("任务中心"), self.toggle_task_center, "Ctrl+Shift+T", icon=":/icon/tasks")
         self.action_preferences = self._action(self.tr("偏好设置…"), self.open_preferences, QKeySequence.StandardKey.Preferences)
         self.action_preferences.setMenuRole(QAction.MenuRole.PreferencesRole)
         self.action_about = self._action(self.tr("关于 QTracker"), self.open_about)
@@ -300,7 +319,7 @@ class MainWindow(QMainWindow):
             name: getattr(self, f"action_{name}")
             for name in (
                 "open_video open_project close_project save save_as export exit undo redo delete delete_tracks "
-                "select_all deselect tool_select tool_add tool_roi tool_measure zoom_fit zoom_100 "
+                "select_all deselect tool_select tool_add tool_roi tool_measure tool_sample zoom_fit zoom_100 "
                 "zoom_in zoom_out analyze cancel_analysis results tasks preferences about play"
             ).split()
         }
@@ -323,7 +342,7 @@ class MainWindow(QMainWindow):
             self.menu_edit.addAction(act) if act is not None else self.menu_edit.addSeparator()
         self.menu_view = bar.addMenu(self.tr("视图"))
         for act in (
-            self.action_tool_select, self.action_tool_add, self.action_tool_roi, self.action_tool_measure, None,
+            self.action_tool_select, self.action_tool_add, self.action_tool_roi, self.action_tool_measure, self.action_tool_sample, None,
             self.action_zoom_fit, self.action_zoom_100, self.action_zoom_in, self.action_zoom_out, None,
             self.action_results, self.action_tasks,
         ):
@@ -358,7 +377,7 @@ class MainWindow(QMainWindow):
         self.toolbar.addAction(self.action_undo)
         self.toolbar.addAction(self.action_redo)
         self.toolbar.addSeparator()
-        for act in (self.action_tool_select, self.action_tool_add, self.action_tool_roi, self.action_tool_measure):
+        for act in (self.action_tool_select, self.action_tool_add, self.action_tool_roi, self.action_tool_measure, self.action_tool_sample):
             self.toolbar.addAction(act)
         self.toolbar.addSeparator()
         self.toolbar.addAction(self.action_analyze)
@@ -420,6 +439,7 @@ class MainWindow(QMainWindow):
     def _apply_settings_state(self) -> None:
         settings = self.app_settings
         self.parameter_panel.set_auto_preview(bool(getattr(settings, "auto_preview", True)))
+        self.parameter_panel.set_panel_mode(getattr(settings, "parameter_panel_mode", "simple"))
         if getattr(settings, "window_geometry", None):
             try:
                 self.restoreGeometry(QByteArray.fromBase64(settings.window_geometry.encode("ascii")))
@@ -461,6 +481,10 @@ class MainWindow(QMainWindow):
         c.sig_analysis_state_changed.connect(self._on_analysis_state_changed)
         c.sig_analysis_finished.connect(self._on_analysis_finished)
         c.sig_export_finished.connect(self._on_export_finished)
+        c.sig_autotune_state_changed.connect(self._on_autotune_state_changed)
+        c.sig_autotune_finished.connect(self._on_autotune_finished)
+        c.sig_autotune_failed.connect(self._on_autotune_failed)
+        c.sig_autotune_undone.connect(self._on_autotune_undone)
         c.metrics_controller.sig_metrics_stale.connect(self._on_metrics_stale)
         c.source_locate_handler = self._handle_source_locate
 
@@ -472,6 +496,9 @@ class MainWindow(QMainWindow):
         self.canvas.sig_measure_finished.connect(self._on_canvas_measure_finished)
         self.canvas.sig_context_action.connect(self._on_context_action)
         self.canvas.sig_cursor_moved.connect(self._on_cursor_moved)
+        self.canvas.sig_sample_picked.connect(self._on_canvas_sample_picked)
+        self.canvas.sig_sample_boxes_cleared.connect(self._on_canvas_sample_boxes_cleared)
+        self.canvas.sig_sample_pick_cancelled.connect(self._on_sample_pick_cancelled)
         self.canvas.installEventFilter(self)
 
         # panels
@@ -486,6 +513,11 @@ class MainWindow(QMainWindow):
         self.parameter_panel.sig_analysis_requested.connect(self._on_analyze_action)
         self.parameter_panel.sig_cancel_requested.connect(self.controller.cancel_analysis)
         self.parameter_panel.sig_preview_toggled.connect(self._on_preview_toggled)
+        self.parameter_panel.sig_autotune_requested.connect(self._on_autotune_requested)
+        self.parameter_panel.sig_sample_pick_requested.connect(self._on_sample_pick_requested)
+        self.parameter_panel.sig_undo_autotune_requested.connect(self._on_undo_autotune_requested)
+        self.parameter_panel.sig_panel_mode_changed.connect(self._on_panel_mode_changed)
+        self.parameter_panel.sig_info.connect(lambda msg: self._on_toast("info", msg))
         self.parameter_panel.display_panel.sig_display_changed.connect(self.controller.set_display)
         self.parameter_panel.calibration_panel.sig_calibration_changed.connect(self.controller.set_calibration)
         self.parameter_panel.calibration_panel.sig_measure_requested.connect(self._start_measure_tool)
@@ -655,8 +687,9 @@ class MainWindow(QMainWindow):
         self.action_delete_tracks.setEnabled(editable and not_analyzing and selection_count > 0)
         self.action_select_all.setEnabled(editable)
         self.action_deselect.setEnabled(editable and selection_count > 0)
-        for act in (self.action_tool_select, self.action_tool_add, self.action_tool_roi, self.action_tool_measure):
+        for act in (self.action_tool_select, self.action_tool_add, self.action_tool_roi, self.action_tool_measure, self.action_tool_sample):
             act.setEnabled(editable and not c.is_analyzing)
+        self.action_tool_sample.setEnabled(editable and not c.is_analyzing and not c.is_autotuning)
         self.action_zoom_fit.setEnabled(has_doc)
         self.action_zoom_100.setEnabled(has_doc)
         self.action_zoom_in.setEnabled(has_doc)
@@ -666,6 +699,8 @@ class MainWindow(QMainWindow):
         self.action_cancel_analysis.setEnabled(c.is_analyzing)
         self.action_results.setEnabled(has_doc)
         self.action_tasks.setEnabled(True)
+        self.parameter_panel.set_smart_available(editable and c.meta_ready and not c.is_analyzing and not c.is_autotuning)
+        self.parameter_panel.set_autotune_undo_available(has_doc and c.can_undo_autotune)
         self.selection_count_label.setText(self.tr("已选 {n} 个").format(n=selection_count))
         self.unit_label.setText(
             self.tr("比例尺 {v:.4g} px/µm").format(v=doc.data.calibration.px_per_um)
@@ -690,8 +725,16 @@ class MainWindow(QMainWindow):
         doc = self.controller.document
         self.playback.pause()
         self.canvas.clear_preview_result()
+        self._sample_boxes = []
+        self._tool_before_sample = None
+        self.canvas.set_sample_boxes([])
+        self.parameter_panel.clear_autotune_result()
+        self.parameter_panel.set_autotune_running(False)
         if doc is None:
             self.stack.setCurrentIndex(0)
+            if self.canvas.current_tool() == CanvasTool.SAMPLE_PICK:
+                self.canvas.set_tool(CanvasTool.SELECT)
+            self.parameter_panel.set_sample_pick_checked(False)
             self.canvas.set_image(None)
             self.canvas.set_display_list(None)
             self.particle_list.set_track_set(None)
@@ -1081,6 +1124,7 @@ class MainWindow(QMainWindow):
             self.parameter_panel.set_preview_status(
                 self.tr("预览：{n} 个检测 · {ms:.1f} ms").format(n=count, ms=preview.elapsed_ms)
             )
+            self.parameter_panel.set_diagnostic_hints(getattr(preview, "diagnostics", []) or [])
         except Exception as exc:
             logger.warning("显示预览失败: %s", exc)
             self.parameter_panel.set_preview_status(self.tr("预览失败：{e}").format(e=exc))
@@ -1095,6 +1139,113 @@ class MainWindow(QMainWindow):
     def _on_preview_busy(self, busy: bool) -> None:
         if busy:
             self.parameter_panel.set_preview_status(self.tr("预览：计算中…"))
+
+    # ----- intelligent auto-tuning / sample picking ----------------------
+    def _on_autotune_requested(self) -> None:
+        if self.controller.document is None:
+            self._on_toast("info", self.tr("请先打开视频或项目"))
+            return
+        if self.controller.is_read_only:
+            self._on_toast("warning", self.tr("只读模式下无法自动调参"))
+            return
+        self._sample_boxes = []
+        self.canvas.set_sample_boxes([])
+        if not self.controller.request_autotune():
+            self.parameter_panel.set_autotune_running(False)
+            self._update_actions()
+
+    def _on_sample_pick_requested(self) -> None:
+        if self.controller.document is None or self.controller.is_read_only:
+            self.parameter_panel.set_sample_pick_checked(False)
+            self._on_toast("info", self.tr("请先打开可用视频再进行粒子样本拾取"))
+            return
+        if self.canvas.current_tool() == CanvasTool.SAMPLE_PICK:
+            self._exit_sample_pick(cancel_pending=True)
+            return
+        self._set_tool(CanvasTool.SAMPLE_PICK)
+
+    def _on_undo_autotune_requested(self) -> None:
+        if not self.controller.undo_autotune():
+            self._on_toast("info", self.tr("没有可撤销的智能推荐参数"))
+        self._update_actions()
+
+    def _on_panel_mode_changed(self, mode: str) -> None:
+        self.app_settings.parameter_panel_mode = "expert" if mode == "expert" else "simple"
+        self._persist_settings()
+
+    def _clear_sample_boxes(self) -> None:
+        self._sample_boxes = []
+        self.canvas.set_sample_boxes([])
+        if self.controller.is_autotuning:
+            self.controller.cancel_autotune()
+        self._set_status(self.tr("已清除样本拾取"))
+
+    def _on_canvas_sample_picked(self, box, is_positive: bool) -> None:
+        if self.controller.document is None or self.controller.is_read_only:
+            return
+        self._sample_boxes.append(box)
+        if len(self._sample_boxes) > 8:
+            self._sample_boxes = self._sample_boxes[-8:]
+        self.canvas.set_sample_boxes(self._sample_boxes)
+        kind = self.tr("目标粒子") if is_positive else self.tr("背景/噪点")
+        self._set_status(
+            self.tr("已选取样本（{kind}），正在反推参数…").format(kind=kind)
+        )
+        if not self.controller.request_autotune(samples=tuple(self._sample_boxes)):
+            self.parameter_panel.set_autotune_running(False)
+
+    def _on_canvas_sample_boxes_cleared(self) -> None:
+        self._sample_boxes = []
+        self.parameter_panel.set_autotune_running(False)
+
+    def _on_sample_pick_cancelled(self) -> None:
+        self._exit_sample_pick(cancel_pending=True)
+
+    def _exit_sample_pick(self, *, cancel_pending: bool = False) -> None:
+        if self.canvas.current_tool() != CanvasTool.SAMPLE_PICK:
+            self._sample_boxes = []
+            self.canvas.set_sample_boxes([])
+            self.parameter_panel.set_sample_pick_checked(False)
+            return
+        if cancel_pending and self.controller.is_autotuning:
+            self.controller.cancel_autotune()
+        target = self._tool_before_sample
+        self._tool_before_sample = None
+        self._sample_boxes = []
+        self.canvas.set_sample_boxes([])
+        if target is None or target == CanvasTool.SAMPLE_PICK:
+            target = CanvasTool.SELECT
+        self._set_tool(target)
+        self._set_status(self.tr("已退出粒子拾取"))
+
+    def _on_autotune_state_changed(self, running: bool) -> None:
+        self.parameter_panel.set_autotune_running(bool(running))
+        self._update_actions()
+
+    def _on_autotune_finished(self, result) -> None:
+        self.parameter_panel.set_autotune_running(False)
+        if result is not None:
+            self.parameter_panel.set_autotune_result(result)
+            self._set_status(result.summary)
+        self._update_actions()
+
+    def _on_autotune_failed(self, message: str) -> None:
+        self.parameter_panel.set_autotune_running(False)
+        if message:
+            self._on_toast("error", self.tr("智能调参失败：{m}").format(m=message))
+        self._update_actions()
+
+    def _on_autotune_undone(self) -> None:
+        self.parameter_panel.set_autotune_running(False)
+        self.parameter_panel.clear_autotune_result()
+        doc = self.controller.document
+        if doc is not None:
+            self.parameter_panel.set_params(
+                doc.data.params,
+                frame_range=doc.data.frame_range,
+                analysis_roi=doc.data.analysis_roi,
+            )
+        self._update_actions()
 
     def _on_metrics_updated(self, metrics) -> None:
         doc = self.controller.document
@@ -1177,17 +1328,35 @@ class MainWindow(QMainWindow):
         if self.controller.document is not None and (
             self.controller.is_read_only or self.controller.is_analyzing
         ):
+            self.parameter_panel.set_sample_pick_checked(
+                self.canvas.current_tool() == CanvasTool.SAMPLE_PICK
+            )
             return
+        previous = self.canvas.current_tool()
+        if tool == CanvasTool.SAMPLE_PICK and previous == CanvasTool.SAMPLE_PICK:
+            self._exit_sample_pick(cancel_pending=True)
+            return
+        if previous == CanvasTool.SAMPLE_PICK and tool != CanvasTool.SAMPLE_PICK:
+            self._tool_before_sample = None
+            self._sample_boxes = []
+            self.canvas.set_sample_boxes([])
+        if tool == CanvasTool.SAMPLE_PICK and previous != CanvasTool.SAMPLE_PICK:
+            self._tool_before_sample = previous
+            self._sample_boxes = []
+            self.canvas.set_sample_boxes([])
         self.canvas.set_tool(tool)
+        self.parameter_panel.set_sample_pick_checked(tool == CanvasTool.SAMPLE_PICK)
         self.action_tool_select.setChecked(tool == CanvasTool.SELECT)
         self.action_tool_add.setChecked(tool == CanvasTool.ADD)
         self.action_tool_roi.setChecked(tool == CanvasTool.ROI)
         self.action_tool_measure.setChecked(tool == CanvasTool.MEASURE)
+        self.action_tool_sample.setChecked(tool == CanvasTool.SAMPLE_PICK)
         page = {
             CanvasTool.SELECT: 0,
             CanvasTool.ADD: 1,
             CanvasTool.ROI: 2,
             CanvasTool.MEASURE: 3,
+            CanvasTool.SAMPLE_PICK: 4,
         }.get(tool, 0)
         self.tool_options_stack.setCurrentIndex(page)
         texts = {
@@ -1195,8 +1364,10 @@ class MainWindow(QMainWindow):
             CanvasTool.ADD: self.tr("添加粒子：点击图像放置，编号可在右侧修改"),
             CanvasTool.ROI: self.tr("ROI：拖拽创建，拖动/手柄调整，Esc 或右键清除"),
             CanvasTool.MEASURE: self.tr("测距：在图像上拖拽测量已知长度"),
+            CanvasTool.SAMPLE_PICK: self.tr("拾取样本：点击或框选 1~3 个目标粒子（Alt+点击标记噪点/背景）"),
         }
         self.tool_status_label.setText(texts.get(tool, ""))
+        self.tool_status_label.setToolTip(texts.get(tool, ""))
         self._sync_canvas_tool_options()
         self.canvas.setFocus()
 
@@ -1330,6 +1501,9 @@ class MainWindow(QMainWindow):
         c = self.controller
         doc = c.document
         if doc is None:
+            return
+        if action == "cancel_sample_pick":
+            self._exit_sample_pick(cancel_pending=True)
             return
         selection = frozenset(payload.get("selection", c.selection) or ())
         hit_id = payload.get("track_id")
@@ -1504,6 +1678,9 @@ class MainWindow(QMainWindow):
             return True
         if key == Qt.Key.Key_M:
             self._set_tool(CanvasTool.MEASURE)
+            return True
+        if key == Qt.Key.Key_P:
+            self._set_tool(CanvasTool.SAMPLE_PICK)
             return True
         if key == Qt.Key.Key_F and not ctrl:
             self.canvas.fit_to_window()

@@ -10,11 +10,13 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFontComboBox,
     QFormLayout,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QVBoxLayout,
     QWidget,
@@ -23,11 +25,22 @@ from PySide6.QtWidgets import (
 from qtracker.core.models import Calibration
 from qtracker.core.params import DisplaySettings
 from qtracker.ui.widgets.color_list_editor import ColorListEditor, GradientEditorDialog
+from qtracker.ui.widgets.wheel_guard import install_wheel_guard
+
+
+def _setup_form(form: QFormLayout) -> None:
+    form.setContentsMargins(8, 6, 8, 6)
+    form.setHorizontalSpacing(8)
+    form.setVerticalSpacing(6)
+    form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+    form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
 
 
 def _font_combo(parent) -> QFontComboBox:
     combo = QFontComboBox(parent)
     combo.setEditable(False)
+    combo.setMinimumWidth(0)
+    combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
     # QFontComboBox uses a read-only model; index -1 represents the system default.
     combo.setCurrentIndex(-1)
     combo.setProperty("_qtracker_font_family", "")
@@ -60,15 +73,22 @@ class DisplayPanel(QWidget):
         self._loading = False
         self._display = DisplaySettings()
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(4, 4, 4, 4)
+        outer.setContentsMargins(6, 6, 6, 6)
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         content = QWidget(scroll)
+        content.setMinimumWidth(0)
         layout = QVBoxLayout(content)
+        layout.setContentsMargins(2, 4, 2, 4)
+        layout.setSpacing(8)
         outer.addWidget(scroll)
 
         switches = QGroupBox(self.tr("显示开关"), content)
         sw = QVBoxLayout(switches)
+        sw.setContentsMargins(8, 6, 8, 6)
+        sw.setSpacing(4)
         self.show_particles_check = QCheckBox(self.tr("显示粒子"), switches)
         self.show_marks_check = QCheckBox(self.tr("显示编号"), switches)
         self.show_trajectories_check = QCheckBox(self.tr("显示轨迹"), switches)
@@ -86,6 +106,7 @@ class DisplayPanel(QWidget):
 
         particle_box = QGroupBox(self.tr("粒子"), content)
         pf = QFormLayout(particle_box)
+        _setup_form(pf)
         self.particle_colors_editor = ColorListEditor(["#00FF00"], particle_box)
         pf.addRow(self.tr("颜色"), self.particle_colors_editor)
         self.particle_size_spin = QDoubleSpinBox(particle_box)
@@ -96,6 +117,7 @@ class DisplayPanel(QWidget):
 
         mark_box = QGroupBox(self.tr("编号"), content)
         mf = QFormLayout(mark_box)
+        _setup_form(mf)
         self.mark_colors_editor = ColorListEditor(["#FF0000"], mark_box)
         mf.addRow(self.tr("颜色"), self.mark_colors_editor)
         self.same_mark_color_check = QCheckBox(self.tr("与粒子同色"), mark_box)
@@ -110,6 +132,7 @@ class DisplayPanel(QWidget):
 
         traj_box = QGroupBox(self.tr("轨迹"), content)
         tf = QFormLayout(traj_box)
+        _setup_form(tf)
         self.trajectory_colors_editor = ColorListEditor(["#0000FF"], traj_box)
         tf.addRow(self.tr("颜色"), self.trajectory_colors_editor)
         self.same_trajectory_color_check = QCheckBox(self.tr("与粒子同色"), traj_box)
@@ -121,8 +144,11 @@ class DisplayPanel(QWidget):
         self.color_with_speed_check = QCheckBox(self.tr("随速度着色"), traj_box)
         tf.addRow("", self.color_with_speed_check)
         self.gradient_button = QPushButton(self.tr("编辑速度渐变…"), traj_box)
+        self.gradient_button.setMinimumWidth(0)
+        self.gradient_button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         tf.addRow(self.tr("渐变"), self.gradient_button)
         self.gradient_label = QLabel("", traj_box)
+        self.gradient_label.setWordWrap(True)
         tf.addRow("", self.gradient_label)
         self.min_speed_spin = QDoubleSpinBox(traj_box)
         self.min_speed_spin.setRange(-1e9, 1e9)
@@ -145,6 +171,7 @@ class DisplayPanel(QWidget):
 
         frame_box = QGroupBox(self.tr("帧号"), content)
         ff = QFormLayout(frame_box)
+        _setup_form(ff)
         self.frame_label_colors_editor = ColorListEditor(["#0000FF"], frame_box)
         ff.addRow(self.tr("颜色"), self.frame_label_colors_editor)
         self.frame_label_size_spin = QDoubleSpinBox(frame_box)
@@ -166,6 +193,7 @@ class DisplayPanel(QWidget):
 
         scale_box = QGroupBox(self.tr("比例尺"), content)
         sf = QFormLayout(scale_box)
+        _setup_form(sf)
         self.scale_bar_color_editor = ColorListEditor(["#FFFFFF"], scale_box)
         sf.addRow(self.tr("颜色"), self.scale_bar_color_editor)
         self.scale_bar_font_size_spin = QDoubleSpinBox(scale_box)
@@ -215,6 +243,7 @@ class DisplayPanel(QWidget):
         self.trail_n_spin.valueChanged.connect(self._on_change)
         self.gradient_button.clicked.connect(self._edit_gradient)
         self.set_display(self._display)
+        self._wheel_guard = install_wheel_guard(self)
 
     def display(self) -> DisplaySettings:
         return self._display.model_copy(deep=True)

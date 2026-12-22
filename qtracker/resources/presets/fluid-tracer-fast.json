@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "name": "🌊 流体示踪粒子（高速高密度）",
+  "description": "高密度快速运动示踪粒子（PIV/PTV），开启背景校正、粘连分裂与快速运动预测",
+  "analysis": {
+    "schema_version": 1,
+    "detection": {
+      "mode": "otsu",
+      "threshold": 128,
+      "invert": false,
+      "apply_hist_eq": false,
+      "clahe_clip": null,
+      "gaussian_blur": 3,
+      "median_blur": 0,
+      "bilateral": null,
+      "background_correction": true,
+      "background_kernel": 51,
+      "opening_size": 0,
+      "closing_size": 0,
+      "min_area": 3.0,
+      "max_area": 600.0,
+      "split_enabled": true,
+      "split_radius": 4.0,
+      "subpixel": true,
+      "adaptive_block_size": 21,
+      "adaptive_c": 2.0,
+      "sobel_kernel_size": 5,
+      "sobel_threshold": 5.0,
+      "derivative_order": 1
+    },
+    "tracking": {
+      "search_radius_px": 28.0,
+      "max_missing_frames": 15,
+      "min_confirm_frames": 2,
+      "prediction": "constant_velocity",
+      "process_noise": 2.0,
+      "measurement_noise": 1.0,
+      "adaptive_gate": false,
+      "appearance_weight": 0.0
+    },
+    "roi": null,
+    "frame_range": null
+  },
+  "display": null
+}

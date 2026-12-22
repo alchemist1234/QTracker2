@@ -12,12 +12,14 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QLabel,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
 
 from qtracker.core.models import Calibration, VideoMeta
 from qtracker.core.timebase import TimeBase
+from qtracker.ui.widgets.wheel_guard import install_wheel_guard
 
 
 class CalibrationPanel(QWidget):
@@ -29,8 +31,11 @@ class CalibrationPanel(QWidget):
         self._loading = False
         self._calibration = Calibration()
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(6, 6, 6, 6)
+        layout.setSpacing(8)
         box = QGroupBox(self.tr("比例尺"), self)
         form = QFormLayout(box)
+        self._setup_form(form)
         self.calibrated_check = QCheckBox(self.tr("已设置比例尺"), box)
         form.addRow(self.calibrated_check)
         self.px_per_um_spin = QDoubleSpinBox(box)
@@ -40,13 +45,18 @@ class CalibrationPanel(QWidget):
         self.px_per_um_spin.setValue(1.0)
         form.addRow(self.tr("px/µm"), self.px_per_um_spin)
         self.scale_preview_label = QLabel("", box)
+        self.scale_preview_label.setWordWrap(True)
+        self.scale_preview_label.setMinimumWidth(0)
         form.addRow(self.scale_preview_label)
         self.measure_button = QPushButton(self.tr("画线测量比例尺"), box)
+        self.measure_button.setMinimumWidth(0)
+        self.measure_button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         form.addRow(self.measure_button)
         layout.addWidget(box)
 
         fps_box = QGroupBox(self.tr("帧率"), self)
         ff = QFormLayout(fps_box)
+        self._setup_form(ff)
         self.fps_label = QLabel("—", fps_box)
         self.fps_label.setWordWrap(True)
         ff.addRow(self.tr("视频帧率"), self.fps_label)
@@ -62,11 +72,13 @@ class CalibrationPanel(QWidget):
 
         info = QGroupBox(self.tr("单位与角度约定"), self)
         info_layout = QVBoxLayout(info)
+        info_layout.setContentsMargins(8, 6, 8, 6)
         self.info_label = QLabel(
             self.tr("速度 = 相邻观测位移 / 时间差；角度 0° 指向 +y 方向，顺时针增加。未校准时使用 px / px/s。"),
             info,
         )
         self.info_label.setWordWrap(True)
+        self.info_label.setMinimumWidth(0)
         info_layout.addWidget(self.info_label)
         layout.addWidget(info)
         layout.addStretch(1)
@@ -77,9 +89,18 @@ class CalibrationPanel(QWidget):
         self.fps_spin.valueChanged.connect(self._on_change)
         self.measure_button.clicked.connect(self.sig_measure_requested)
         self.set_calibration(self._calibration)
+        self._wheel_guard = install_wheel_guard(self)
 
     def calibration(self) -> Calibration:
         return self._calibration
+
+    @staticmethod
+    def _setup_form(form: QFormLayout) -> None:
+        form.setContentsMargins(8, 6, 8, 6)
+        form.setHorizontalSpacing(8)
+        form.setVerticalSpacing(6)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
 
     def set_meta(self, meta: VideoMeta | None, timebase: TimeBase | None = None) -> None:
         if meta is None:

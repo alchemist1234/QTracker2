@@ -107,6 +107,13 @@
     </message>
 </context>
 <context>
+    <name>CanvasWidget</name>
+    <message>
+        <source>退出拾取调参</source>
+        <translation>Exit sample picking</translation>
+    </message>
+</context>
+<context>
     <name>ColorListEditor</name>
     <message>
         <source>添加</source>
@@ -309,6 +316,38 @@
     <message>
         <source>未知错误</source>
         <translation>Unknown error</translation>
+    </message>
+    <message>
+        <source>无法自动调参</source>
+        <translation>Cannot auto-tune</translation>
+    </message>
+    <message>
+        <source>当前处于只读模式，没有可用的源视频</source>
+        <translation>Read-only mode: no source video available</translation>
+    </message>
+    <message>
+        <source>分析任务正在进行中</source>
+        <translation>An analysis task is currently running</translation>
+    </message>
+    <message>
+        <source>视频帧信息尚未就绪</source>
+        <translation>Video frame information is not ready</translation>
+    </message>
+    <message>
+        <source>智能推荐参数</source>
+        <translation>Smart recommended parameters</translation>
+    </message>
+    <message>
+        <source>自动调参失败</source>
+        <translation>Auto-tuning failed</translation>
+    </message>
+    <message>
+        <source>自动调参返回了无效结果</source>
+        <translation>Auto-tuning returned an invalid result</translation>
+    </message>
+    <message>
+        <source>已恢复到智能推荐前的参数</source>
+        <translation>Restored parameters from before smart recommendation</translation>
     </message>
 </context>
 <context>
@@ -645,6 +684,17 @@ Output: {out}</translation>
     <message>
         <source>选择颜色</source>
         <translation>Choose color</translation>
+    </message>
+</context>
+<context>
+    <name>HeightResizeHandle</name>
+    <message>
+        <source>拖动调整结果面板高度</source>
+        <translation>Drag to resize the results panel height</translation>
+    </message>
+    <message>
+        <source>调整结果面板高度</source>
+        <translation>Resize results panel height</translation>
     </message>
 </context>
 <context>
@@ -1033,6 +1083,66 @@ Output: {out}</translation>
         <source>已关闭项目</source>
         <translation>Project closed</translation>
     </message>
+    <message>
+        <source>拾取样本：点击或框选 1~3 个目标粒子（Alt+点击标记噪点/背景）</source>
+        <translation>Pick samples: click or drag-select 1-3 target particles (Alt+click marks noise/background)</translation>
+    </message>
+    <message>
+        <source>清除样本</source>
+        <translation>Clear samples</translation>
+    </message>
+    <message>
+        <source>拾取粒子</source>
+        <translation>Pick particles</translation>
+    </message>
+    <message>
+        <source>拾取粒子样本自动调参 (P)</source>
+        <translation>Pick particle samples for auto-tuning (P)</translation>
+    </message>
+    <message>
+        <source>只读模式下无法自动调参</source>
+        <translation>Auto-tuning is unavailable in read-only mode</translation>
+    </message>
+    <message>
+        <source>请先打开可用视频再进行粒子样本拾取</source>
+        <translation>Open a video before picking particle samples</translation>
+    </message>
+    <message>
+        <source>没有可撤销的智能推荐参数</source>
+        <translation>No smart recommendation to undo</translation>
+    </message>
+    <message>
+        <source>已清除样本拾取</source>
+        <translation>Cleared picked samples</translation>
+    </message>
+    <message>
+        <source>目标粒子</source>
+        <translation>target particle</translation>
+    </message>
+    <message>
+        <source>背景/噪点</source>
+        <translation>background/noise</translation>
+    </message>
+    <message>
+        <source>已选取样本（{kind}），正在反推参数…</source>
+        <translation>Picked sample ({kind}), inferring parameters…</translation>
+    </message>
+    <message>
+        <source>智能调参失败：{m}</source>
+        <translation>Auto-tuning failed: {m}</translation>
+    </message>
+    <message>
+        <source>Alt 标记噪点</source>
+        <translation>Alt marks noise</translation>
+    </message>
+    <message>
+        <source>退出拾取</source>
+        <translation>Exit picking</translation>
+    </message>
+    <message>
+        <source>已退出粒子拾取</source>
+        <translation>Exited particle picking</translation>
+    </message>
 </context>
 <context>
     <name>ParameterPanel</name>
@@ -1070,7 +1180,7 @@ Output: {out}</translation>
     </message>
     <message>
         <source>帧范围</source>
-        <translation>Frame range</translation>
+        <translation type="vanished">Frame range</translation>
     </message>
     <message>
         <source>整帧</source>
@@ -1304,6 +1414,162 @@ Output: {out}</translation>
         <source>QTracker 预设 (*.qpreset)</source>
         <translation>QTracker preset (*.qpreset)</translation>
     </message>
+    <message>
+        <source>参数模式：</source>
+        <translation type="vanished">Parameter mode:</translation>
+    </message>
+    <message>
+        <source>智能简明</source>
+        <translation>Smart Simple</translation>
+    </message>
+    <message>
+        <source>专业完整</source>
+        <translation>Expert Full</translation>
+    </message>
+    <message>
+        <source>✨ 智能推荐参数</source>
+        <translation>✨ Smart recommended parameters</translation>
+    </message>
+    <message>
+        <source>自动分析抽样画面的明暗极性、光照不均、噪声与典型粒径，生成推荐参数</source>
+        <translation>Analyzes sampled frames for polarity, uneven lighting, noise and typical particle size to recommend parameters</translation>
+    </message>
+    <message>
+        <source>🎯 拾取粒子调参</source>
+        <translation>🎯 Tune by picking particles</translation>
+    </message>
+    <message>
+        <source>在画布上点击或框选 1~3 个目标粒子（Alt+点击可标记噪点/背景），自动反推参数</source>
+        <translation>Click or drag-select 1-3 target particles on the canvas (Alt+click marks noise/background) to infer parameters</translation>
+    </message>
+    <message>
+        <source>撤销推荐</source>
+        <translation>Undo recommendation</translation>
+    </message>
+    <message>
+        <source>点击「✨ 智能推荐参数」或将粒子样本框选给软件，即可自动配置。</source>
+        <translation>Click &quot;✨ Smart recommended parameters&quot; or pick particle samples on the canvas to configure automatically.</translation>
+    </message>
+    <message>
+        <source>只需描述画面中的粒子特征，系统会自动推导面积、分裂半径与背景/自适应核等底层参数。</source>
+        <translation>Describe the particles only; the system derives area bounds, split radius, background/adaptive kernels and other low-level parameters automatically.</translation>
+    </message>
+    <message>
+        <source>1. 目标外观</source>
+        <translation>1. Target appearance</translation>
+    </message>
+    <message>
+        <source>自动识别（推荐）</source>
+        <translation>Auto detect (recommended)</translation>
+    </message>
+    <message>
+        <source>深色背景上的亮粒子/荧光</source>
+        <translation>Bright particles/fluorescence on dark background</translation>
+    </message>
+    <message>
+        <source>亮色背景上的暗微球/细胞</source>
+        <translation>Dark beads/cells on bright background</translation>
+    </message>
+    <message>
+        <source>粒子明暗</source>
+        <translation>Particle polarity</translation>
+    </message>
+    <message>
+        <source>2. 粒子大小范围（像素直径）</source>
+        <translation>2. Particle size range (pixels)</translation>
+    </message>
+    <message>
+        <source>最小</source>
+        <translation>Min</translation>
+    </message>
+    <message>
+        <source>最大</source>
+        <translation>Max</translation>
+    </message>
+    <message>
+        <source>粒径范围</source>
+        <translation type="vanished">Diameter range</translation>
+    </message>
+    <message>
+        <source>3. 检测灵敏度</source>
+        <translation>3. Detection sensitivity</translation>
+    </message>
+    <message>
+        <source>漏检往右，噪点往左</source>
+        <translation>Missed detections → right, noise → left</translation>
+    </message>
+    <message>
+        <source>4. 场景增强</source>
+        <translation>4. Scene enhancement</translation>
+    </message>
+    <message>
+        <source>光照不均 / 阴影校正</source>
+        <translation>Uneven lighting / shadow correction</translation>
+    </message>
+    <message>
+        <source>平滑去噪（减少背景噪点）</source>
+        <translation>Smoothing denoise (reduce background noise)</translation>
+    </message>
+    <message>
+        <source>粘连 / 重叠粒子自动拆分</source>
+        <translation>Split touching / overlapping particles</translation>
+    </message>
+    <message>
+        <source>5. 粒子运动特点</source>
+        <translation>5. Particle motion</translation>
+    </message>
+    <message>
+        <source>慢速 / 微动</source>
+        <translation>Slow / subtle motion</translation>
+    </message>
+    <message>
+        <source>中速（默认）</source>
+        <translation>Medium (default)</translation>
+    </message>
+    <message>
+        <source>高速 / 剧烈运动</source>
+        <translation>Fast / vigorous motion</translation>
+    </message>
+    <message>
+        <source>允许短暂闪烁或遮挡（不轻易断轨）</source>
+        <translation>Allow short blinking or occlusion (avoid track breaks)</translation>
+    </message>
+    <message>
+        <source>典型速度</source>
+        <translation>Typical motion</translation>
+    </message>
+    <message>
+        <source>提示：当前参数经过专业模式自定义微调；调整以上简明控件将按简明规则重新生成参数。</source>
+        <translation>Note: parameters were customized in Expert mode; adjusting the Simple controls above regenerates them using Simple rules.</translation>
+    </message>
+    <message>
+        <source>正在分析画面特征并生成推荐参数…</source>
+        <translation>Analyzing image features and generating recommendations…</translation>
+    </message>
+    <message>
+        <source>低 · 严格</source>
+        <translation>Low · strict</translation>
+    </message>
+    <message>
+        <source>中 · 平衡</source>
+        <translation>Medium · balanced</translation>
+    </message>
+    <message>
+        <source>高 · 灵敏</source>
+        <translation>High · sensitive</translation>
+    </message>
+    <message>
+        <source>点击应用系统根据当前画面给出的修复参数</source>
+        <translation>Apply the suggested fix for the current frame</translation>
+    </message>
+    <message>
+        <source>已应用诊断修复：{label}</source>
+        <translation>Applied diagnostic fix: {label}</translation>
+    </message>
+    <message>
+        <source>已应用修复：{label}</source>
+        <translation>Applied fix: {label}</translation>
+    </message>
 </context>
 <context>
     <name>ParticleListPanel</name>
@@ -1389,6 +1655,22 @@ Output: {out}</translation>
     <message>
         <source>默认预设</source>
         <translation>Default preset</translation>
+    </message>
+    <message>
+        <source>打开视频后自动智能推荐参数</source>
+        <translation>Auto-suggest parameters when opening a video</translation>
+    </message>
+    <message>
+        <source>智能简明（推荐）</source>
+        <translation>Smart Simple (recommended)</translation>
+    </message>
+    <message>
+        <source>专业完整</source>
+        <translation>Expert Full</translation>
+    </message>
+    <message>
+        <source>参数面板默认模式</source>
+        <translation>Default parameter panel mode</translation>
     </message>
 </context>
 <context>
@@ -1633,11 +1915,15 @@ Expected video: {w}×{h}, fps {fps}.</translation>
     <name>TimelineSlider</name>
     <message>
         <source>第 0 帧</source>
-        <translation>Frame 0</translation>
+        <translation type="vanished">Frame 0</translation>
     </message>
     <message>
         <source>第 {n} 帧</source>
         <translation>Frame {n}</translation>
+    </message>
+    <message>
+        <source>第 1 帧</source>
+        <translation>Frame 1</translation>
     </message>
 </context>
 <context>

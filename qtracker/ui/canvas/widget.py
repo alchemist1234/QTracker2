@@ -25,6 +25,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QMenu, QWidget
 
+from qtracker.core.detection.autotune import SampleBox
 from qtracker.core.models import ROI
 from qtracker.core.render import DisplayList, DrawPoint
 from qtracker.render import paint_display_list, resolve_fonts_for_display_list
@@ -70,6 +71,9 @@ class CanvasWidget(QWidget):
     sig_roi_changed = Signal(str, object, bool)
     sig_measure_finished = Signal(float, float, float, float)
     sig_cursor_moved = Signal(float, float, bool)
+    sig_sample_picked = Signal(object, bool)
+    sig_sample_boxes_cleared = Signal()
+    sig_sample_pick_cancelled = Signal()
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -114,6 +118,8 @@ class CanvasWidget(QWidget):
         self._drag_delta: tuple[float, float] = (0.0, 0.0)
         self._roi_drag: dict | None = None
         self._measure_drag: dict | None = None
+        self._sample_boxes: list[SampleBox] = []
+        self._sample_drag: dict | None = None
         self._preview_mask: QImage | None = None
         self._preview_mask_roi: ROI | None = None
         self._preview_points: list[tuple[float, float]] = []
@@ -261,6 +267,32 @@ class CanvasWidget(QWidget):
     def clear_measure(self) -> None:
         self._measure_line = None
         self._measure_drag = None
+        self.update()
+
+    def set_sample_boxes(self, boxes) -> None:
+        cleaned: list[SampleBox] = []
+        for box in boxes or ():
+            if isinstance(box, SampleBox):
+                cleaned.append(box)
+            elif isinstance(box, dict):
+                cleaned.append(
+                    SampleBox(
+                        x=int(box.get("x", 0)),
+                        y=int(box.get("y", 0)),
+                        w=max(1, int(box.get("w", 1))),
+                        h=max(1, int(box.get("h", 1))),
+                        is_positive=bool(box.get("is_positive", True)),
+                    )
+                )
+        self._sample_boxes = cleaned
+        self.update()
+
+    def sample_boxes(self) -> list[SampleBox]:
+        return list(self._sample_boxes)
+
+    def clear_sample_boxes(self) -> None:
+        self._sample_boxes = []
+        self._sample_drag = None
         self.update()
 
     def set_preview_result(self, mask=None, roi: ROI | None = None, points=None) -> None:
@@ -584,6 +616,38 @@ class CanvasWidget(QWidget):
             painter.setPen(QColor("#FFD400"))
             painter.drawText(QPointF((v1.x() + v2.x()) / 2.0 + 6.0, (v1.y() + v2.y()) / 2.0 - 6.0), f"{length:.1f} px")
 
+        # sample-pick boxes (positive = green, negative = red)
+        for box in self._sample_boxes:
+            tl = self.image_to_view(QPointF(box.x, box.y))
+            br = self.image_to_view(QPointF(box.x + box.w, box.y + box.h))
+            rect = QRectF(tl, br).normalized()
+            color = QColor("#33DD66") if box.is_positive else QColor("#FF4455")
+            pen = QPen(color, 2.0)
+            pen.setStyle(Qt.PenStyle.DashLine if not box.is_positive else Qt.PenStyle.SolidLine)
+            fill = QColor(color)
+            fill.setAlpha(45)
+            painter.setPen(pen)
+            painter.setBrush(fill)
+            painter.drawRect(rect)
+        if self._sample_drag is not None:
+            drag = self._sample_drag
+            start_img = drag["start_img"]
+            cur_img = drag["current_img"]
+            tl = self.image_to_view(start_img)
+            br = self.image_to_view(cur_img)
+            rect = QRectF(tl, br).normalized()
+            if rect.width() < 4.0 and rect.height() < 4.0:
+                r = 10.0 * max(self._scale, 1e-6)
+                rect = QRectF(tl.x() - r, tl.y() - r, 2 * r, 2 * r)
+            color = QColor("#FF6677") if drag.get("alt") else QColor("#66FF99")
+            pen = QPen(color, 2.0)
+            pen.setStyle(Qt.PenStyle.DashLine)
+            painter.setPen(pen)
+            fill = QColor(color)
+            fill.setAlpha(35)
+            painter.setBrush(fill)
+            painter.drawRect(rect)
+
         # drag delta hint
         if self._select_press is not None and self._select_press.get("dragging"):
             painter.setPen(QColor("#FFFFFF"))
@@ -603,6 +667,8 @@ class CanvasWidget(QWidget):
         elif self._tool == CanvasTool.ROI:
             self.setCursor(Qt.CursorShape.CrossCursor)
         elif self._tool == CanvasTool.MEASURE:
+            self.setCursor(Qt.CursorShape.CrossCursor)
+        elif self._tool == CanvasTool.SAMPLE_PICK:
             self.setCursor(Qt.CursorShape.CrossCursor)
         else:
             self.setCursor(Qt.CursorShape.ArrowCursor)
@@ -640,6 +706,7 @@ class CanvasWidget(QWidget):
         if self._measure_drag is not None:
             self._measure_line = self._measure_drag.get("old_line")
             self._measure_drag = None
+        self._sample_drag = None
         self._update_cursor()
 
     # ----- mouse events --------------------------------------------------
@@ -682,6 +749,17 @@ class CanvasWidget(QWidget):
             return
         if self._tool == CanvasTool.MEASURE:
             self._measure_press(pos, image_pt, modifiers)
+            event.accept()
+            return
+        if self._tool == CanvasTool.SAMPLE_PICK:
+            self._sample_drag = {
+                "start_view": QPointF(pos),
+                "start_img": QPointF(image_pt),
+                "current_view": QPointF(pos),
+                "current_img": QPointF(image_pt),
+                "alt": bool(modifiers & Qt.KeyboardModifier.AltModifier),
+            }
+            self.update()
             event.accept()
             return
 
@@ -764,6 +842,13 @@ class CanvasWidget(QWidget):
             self._measure_move(pos, self.view_to_image(pos), event.modifiers())
             event.accept()
             return
+        if self._tool == CanvasTool.SAMPLE_PICK and self._sample_drag is not None:
+            current_img = self.view_to_image(pos)
+            self._sample_drag["current_view"] = QPointF(pos)
+            self._sample_drag["current_img"] = current_img
+            self.update()
+            event.accept()
+            return
         if self._tool == CanvasTool.SELECT and self._select_press is not None:
             press = self._select_press
             if press.get("hit") is None:
@@ -837,6 +922,33 @@ class CanvasWidget(QWidget):
             return
         if self._tool == CanvasTool.MEASURE and self._measure_drag is not None:
             self._measure_release(event.modifiers())
+            event.accept()
+            return
+        if self._tool == CanvasTool.SAMPLE_PICK and self._sample_drag is not None:
+            drag = self._sample_drag
+            self._sample_drag = None
+            start_img = drag["start_img"]
+            end_img = self.view_to_image(pos)
+            dx_view = abs(pos.x() - drag["start_view"].x())
+            dy_view = abs(pos.y() - drag["start_view"].y())
+            is_positive = not bool(drag.get("alt")) and not bool(
+                event.modifiers() & Qt.KeyboardModifier.AltModifier
+            )
+            if dx_view < 4.0 and dy_view < 4.0:
+                box = SampleBox.from_point(
+                    start_img.x(), start_img.y(), half_size=10, is_positive=is_positive
+                )
+            else:
+                x0 = int(round(min(start_img.x(), end_img.x())))
+                y0 = int(round(min(start_img.y(), end_img.y())))
+                x1 = int(round(max(start_img.x(), end_img.x())))
+                y1 = int(round(max(start_img.y(), end_img.y())))
+                x1 = max(x0 + 4, x1)
+                y1 = max(y0 + 4, y1)
+                box = SampleBox(x=x0, y=y0, w=x1 - x0, h=y1 - y0, is_positive=is_positive)
+            self._sample_boxes.append(box)
+            self.update()
+            self.sig_sample_picked.emit(box, is_positive)
             event.accept()
             return
         if self._tool == CanvasTool.SELECT and self._select_press is not None:
@@ -1026,6 +1138,11 @@ class CanvasWidget(QWidget):
             event.accept()
             return
         if key == Qt.Key.Key_Escape:
+            if self._sample_drag is not None:
+                self._sample_drag = None
+                self.update()
+                event.accept()
+                return
             if self._roi_drag is not None or self._measure_drag is not None:
                 # cancel current drag and restore previous state
                 if self._roi_drag is not None:
@@ -1052,6 +1169,14 @@ class CanvasWidget(QWidget):
             if self._tool == CanvasTool.MEASURE:
                 self._measure_line = None
                 self.update()
+                event.accept()
+                return
+            if self._tool == CanvasTool.SAMPLE_PICK:
+                if self._sample_boxes:
+                    self._sample_boxes = []
+                    self.update()
+                    self.sig_sample_boxes_cleared.emit()
+                self.sig_sample_pick_cancelled.emit()
                 event.accept()
                 return
             if self._select_press is not None:
@@ -1163,6 +1288,8 @@ class CanvasWidget(QWidget):
             )
             return action
 
+        if self._tool == CanvasTool.SAMPLE_PICK:
+            add_action(self.tr("退出拾取调参"), "cancel_sample_pick")
         add_action(
             "删除所选观测",
             "delete_observations",

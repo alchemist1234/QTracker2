@@ -121,7 +121,7 @@ class DetectionPipeline:
         started = time.perf_counter()
         detections, binary, counts = self._detect_internal(frame_rgb, frame_index, roi)
         elapsed_ms = (time.perf_counter() - started) * 1000.0
-        return DetectionPreview(
+        preview = DetectionPreview(
             frame=int(frame_index),
             detections=detections,
             mask=binary,
@@ -129,3 +129,14 @@ class DetectionPipeline:
             elapsed_ms=elapsed_ms,
             counts=counts,
         )
+        try:
+            from qtracker.core.detection.autotune import diagnose_preview
+            from qtracker.core.params import AnalysisParams
+
+            gray_ref = to_gray(frame_rgb[roi.y:roi.y1, roi.x:roi.x1] if roi is not None else frame_rgb)
+            preview.diagnostics = diagnose_preview(
+                preview, AnalysisParams(detection=self.params), gray_ref
+            )
+        except Exception:
+            preview.diagnostics = []
+        return preview

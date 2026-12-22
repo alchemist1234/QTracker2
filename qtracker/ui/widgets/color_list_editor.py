@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QListWidget,
     QListWidgetItem,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -40,17 +41,34 @@ class ColorListEditor(QWidget):
         self.list_widget = QListWidget(self)
         self.list_widget.setMaximumHeight(96)
         layout.addWidget(self.list_widget)
-        row = QHBoxLayout()
-        row.setContentsMargins(0, 0, 0, 0)
+        row1 = QHBoxLayout()
+        row1.setContentsMargins(0, 0, 0, 0)
+        row1.setSpacing(4)
         self.add_button = QPushButton(self.tr("添加"), self)
-        self.remove_button = QPushButton(self.tr("删除"), self)
+        self.edit_button = QPushButton(self.tr("编辑颜色"), self)
+        row1.addWidget(self.add_button, 1)
+        row1.addWidget(self.edit_button, 1)
+        layout.addLayout(row1)
+
+        row2 = QHBoxLayout()
+        row2.setContentsMargins(0, 0, 0, 0)
+        row2.setSpacing(4)
         self.up_button = QPushButton(self.tr("上移"), self)
         self.down_button = QPushButton(self.tr("下移"), self)
-        self.edit_button = QPushButton(self.tr("编辑颜色"), self)
-        for b in (self.add_button, self.remove_button, self.up_button, self.down_button, self.edit_button):
-            row.addWidget(b)
-        row.addStretch(1)
-        layout.addLayout(row)
+        self.remove_button = QPushButton(self.tr("删除"), self)
+        row2.addWidget(self.up_button, 1)
+        row2.addWidget(self.down_button, 1)
+        row2.addWidget(self.remove_button, 1)
+        layout.addLayout(row2)
+        for button in (
+            self.add_button,
+            self.edit_button,
+            self.up_button,
+            self.down_button,
+            self.remove_button,
+        ):
+            button.setMinimumWidth(0)
+            button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.add_button.clicked.connect(self._add)
         self.remove_button.clicked.connect(self._remove)
         self.up_button.clicked.connect(lambda: self._move(-1))

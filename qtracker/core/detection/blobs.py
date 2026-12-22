@@ -174,6 +174,11 @@ def detect_components(
     counts = {
         "components": 0,
         "rejected_area": 0,
+        "rejected_too_small": 0,
+        "rejected_too_large": 0,
+        "rejected_small_max_area": 0,
+        "rejected_large_min_area": 0,
+        "large_unsplit": 0,
         "split": 0,
         "split_rejected": 0,
         "split_failed": 0,
@@ -194,8 +199,19 @@ def detect_components(
     for label in range(1, num):
         x, y, w, h, area = (int(v) for v in stats[label])
         area_f = float(area)
-        if area_f < params.min_area or area_f > params.max_area:
+        if area_f < params.min_area:
             counts["rejected_area"] += 1
+            counts["rejected_too_small"] += 1
+            counts["rejected_small_max_area"] = max(
+                int(counts["rejected_small_max_area"]), int(area_f)
+            )
+            continue
+        if area_f > params.max_area:
+            counts["rejected_area"] += 1
+            counts["rejected_too_large"] += 1
+            prev_large_min = int(counts["rejected_large_min_area"])
+            if prev_large_min <= 0 or area_f < prev_large_min:
+                counts["rejected_large_min_area"] = int(area_f)
             continue
         comp_mask = labels[y:y + h, x:x + w] == label
         gray_crop = gray[y:y + h, x:x + w]
