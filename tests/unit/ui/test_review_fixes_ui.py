@@ -158,18 +158,123 @@ def test_particle_list_columns_stay_compact_when_panel_widens(qtbot):
     # Rebuilding data refits columns without stretching them.
     panel.set_track_set(_track_set())
     qtbot.wait(20)
-    assert header.sectionSize(5) < 100
+    assert header.sectionSize(2) < 100
 
 
-def test_particle_list_uses_row_text_color_and_no_color_column():
+def test_particle_list_uses_row_text_color_and_compact_columns():
     model = ParticleListModel(track_set=_track_set())
     assert "颜色" not in ParticleListModel.HEADERS
-    assert model.columnCount() == 6
+    assert ParticleListModel.HEADERS == ["ID", "帧数", "帧"]
+    assert model.columnCount() == 3
     model.set_particle_colors(["#ff0000", "#00ff00", "#0000ff"])
     assert model.data(model.index(0, 0), Qt.ItemDataRole.ForegroundRole).name() == "#ff0000"
-    assert model.data(model.index(1, 5), Qt.ItemDataRole.ForegroundRole).name() == "#00ff00"
-    assert model.data(model.index(2, 3), Qt.ItemDataRole.ForegroundRole).name() == "#0000ff"
+    assert model.data(model.index(1, 2), Qt.ItemDataRole.ForegroundRole).name() == "#00ff00"
+    assert model.data(model.index(2, 1), Qt.ItemDataRole.ForegroundRole).name() == "#0000ff"
     assert model.data(model.index(0, 1), Qt.ItemDataRole.DisplayRole) == 2
-    # Sorting uses the new column layout (col 1 = observation count).
+    assert model.data(model.index(0, 2), Qt.ItemDataRole.DisplayRole) == "1-2"
+    assert model.data(model.index(2, 2), Qt.ItemDataRole.DisplayRole) == "1-1"
+    # Sorting works on frame count; the frame-range column is ignored.
     model.sort(1, Qt.SortOrder.DescendingOrder)
     assert model.track_id_at(0) == 2
+    order = list(model.filtered_ids)
+    model.sort(2, Qt.SortOrder.AscendingOrder)
+    assert model.filtered_ids == order
+
+
+def test_manual_track_row_is_bold_without_manual_column():
+    tracks = TrackSet.from_tracks(
+        [
+            Track(1, [0, 1], [10.0, 12.0], [20.0, 22.0], sources=[0, 0]),
+            Track(2, [0, 1], [30.0, 32.0], [40.0, 42.0], sources=[0, 1]),
+        ],
+        next_id=3,
+    )
+    model = ParticleListModel(track_set=tracks)
+    assert "手工" not in ParticleListModel.HEADERS
+    assert model.columnCount() == 3
+    assert model.data(model.index(0, 0), Qt.ItemDataRole.FontRole) is None
+    font = model.data(model.index(1, 2), Qt.ItemDataRole.FontRole)
+    assert font is not None and font.bold() is True
+    assert model.data(model.index(0, 2), Qt.ItemDataRole.DisplayRole) == "1-2"
+
+
+def test_particle_list_frame_column_is_not_sortable_and_fits_narrow_panel(qapp, qtbot):
+    from PySide6.QtCore import QPoint
+    from PySide6.QtTest import QTest
+
+    panel = ParticleListPanel()
+    qtbot.addWidget(panel)
+    panel.resize(160, 400)
+    panel.set_track_set(_track_set())
+    panel.show()
+    qtbot.waitExposed(panel)
+    qapp.processEvents()
+    view = panel.table_view
+    header = view.horizontalHeader()
+    model = panel.model
+    assert model.columnCount() == 3
+    widths = [header.sectionSize(col) for col in range(3)]
+    assert sum(widths) < 160
+    assert view.horizontalScrollBar().maximum() == 0
+
+    # Clicking the 帧 column must not sort or move the sort indicator.
+    before = list(model.filtered_ids)
+    indicator_before = (header.sortIndicatorSection(), header.sortIndicatorOrder())
+    x = header.sectionViewportPosition(2) + header.sectionSize(2) // 2
+    QTest.mouseClick(
+        header.viewport(),
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+        QPoint(x, header.height() // 2),
+    )
+    qapp.processEvents()
+    assert model.filtered_ids == before
+    assert (header.sortIndicatorSection(), header.sortIndicatorOrder()) == indicator_before
+
+
+def test_particle_list_max_width_fits_four_digit_frames_and_ranges(qapp, qtbot):
+    frames = list(range(1888, 1888 + 1200))
+    track = Track(
+        1234,
+        frames,
+        [float(i % 500) for i in range(1200)],
+        [float(i % 300) for i in range(1200)],
+    )
+    panel = ParticleListPanel()
+    qtbot.addWidget(panel)
+    panel.set_track_set(TrackSet.from_tracks([track], next_id=1235))
+    max_width = panel.content_max_width()
+    # Enough for 4-digit frame count and xxxx-xxxx range, without being excessive.
+    assert max_width <= 320
+    panel.resize(max_width, 250)
+    panel.show()
+    qtbot.waitExposed(panel)
+    view = panel.table_view
+    view.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+    qapp.processEvents()
+    assert view.horizontalScrollBar().maximum() == 0
+    model = panel.model
+    assert model.data(model.index(0, 1), Qt.ItemDataRole.DisplayRole) == 1200
+    assert model.data(model.index(0, 2), Qt.ItemDataRole.DisplayRole) == "1889-3088"
+    assert view.horizontalScrollBar().maximum() == 0
+
+
+def test_main_window_caps_particle_sidebar_to_content_width(qapp, qtbot, tmp_path):
+    from qtracker.core.config import AppSettings
+    from qtracker.ui.controllers import DocumentController
+    from qtracker.ui.main_window import MainWindow
+
+    ctrl = DocumentController(
+        app_settings=AppSettings(auto_analyze_on_open=False, auto_preview=False),
+        app_settings_path=tmp_path / "settings.json",
+        autosave_dir=tmp_path / "autosave",
+        presets_dir=tmp_path / "presets",
+    )
+    window = MainWindow(ctrl)
+    qtbot.addWidget(window)
+    try:
+        assert window.left_window.maximumWidth() == window.particle_list.content_max_width() + 2
+        assert window.left_window.maximumWidth() <= 330
+    finally:
+        ctrl.shutdown()
+        window.close()

@@ -115,3 +115,45 @@ def test_disabled_toolbar_icon_is_lightened(qapp):
     disabled = dominant_rgb(icon.pixmap(32, 32, QIcon.Mode.Disabled).toImage())
     assert sum(normal) / 3 < 60
     assert sum(disabled) / 3 >= 150
+
+
+def test_hand_tool_on_toolbar_and_shortcut_pans_view(qapp, qtbot, tmp_path):
+    from PySide6.QtCore import QPoint, QPointF
+    from PySide6.QtTest import QTest
+
+    ctrl = DocumentController(
+        app_settings=AppSettings(auto_analyze_on_open=False, auto_preview=False),
+        app_settings_path=tmp_path / "settings.json",
+        autosave_dir=tmp_path / "autosave",
+        presets_dir=tmp_path / "presets",
+    )
+    window = MainWindow(ctrl)
+    qtbot.addWidget(window)
+    window.resize(1000, 720)
+    window.show()
+    qtbot.waitExposed(window)
+    try:
+        video = make_video(tmp_path / "v.avi", width=160, height=120, frame_count=4, fps=10, pattern="blobs")
+        ready = []
+        ctrl.sig_frame_ready.connect(lambda i, g, a: ready.append(i))
+        assert window.open_path(video) is True
+        qtbot.waitUntil(lambda: ctrl.meta_ready and 0 in ready, timeout=5000)
+        qapp.processEvents()
+        assert not window.action_tool_pan.icon().isNull()
+        assert window.toolbar.widgetForAction(window.action_tool_pan) is not None
+        window.canvas.set_zoom(1.0, QPointF(window.canvas.width() / 2, window.canvas.height() / 2))
+        window.canvas.setFocus()
+        QTest.keyClick(window.canvas, Qt.Key.Key_H)
+        assert window.canvas.current_tool() == CanvasTool.PAN
+        assert window.action_tool_pan.isChecked()
+        offset0 = QPointF(window.canvas._offset)
+        QTest.mousePress(window.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(200, 150))
+        QTest.mouseMove(window.canvas, QPoint(240, 170))
+        QTest.mouseRelease(window.canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(240, 170))
+        assert window.canvas._offset.x() == offset0.x() + 40
+        assert window.canvas._offset.y() == offset0.y() + 20
+        assert window.action_tool_pan.isChecked()
+    finally:
+        ctrl._ask_save_changes = lambda: "discard"
+        ctrl.shutdown()
+        window.close()

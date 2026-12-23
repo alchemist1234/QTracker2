@@ -429,6 +429,7 @@ def run_autotune(
         roi=roi,
         samples=list(samples) if samples else None,
         base_params=base_params,
+        frame_indices=unique_indices,
     )
     _report(task, 1.0, "完成")
     return result

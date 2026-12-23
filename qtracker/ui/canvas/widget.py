@@ -23,7 +23,7 @@ from PySide6.QtGui import (
     QTransform,
     QWheelEvent,
 )
-from PySide6.QtWidgets import QMenu, QWidget
+from PySide6.QtWidgets import QMenu, QToolButton, QWidget
 
 from qtracker.core.detection.autotune import SampleBox
 from qtracker.core.models import ROI
@@ -125,6 +125,31 @@ class CanvasWidget(QWidget):
         self._preview_points: list[tuple[float, float]] = []
         self._context_menu: QMenu | None = None
         self._context_menu_guard_until = 0.0
+        self.fit_overlay_button = QToolButton(self)
+        self.fit_overlay_button.setObjectName("canvasFitOverlay")
+        self.fit_overlay_button.setText(self.tr("适配窗口"))
+        self.fit_overlay_button.setToolTip(self.tr("恢复为最合适大小并居中（F）"))
+        self.fit_overlay_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.fit_overlay_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.fit_overlay_button.setStyleSheet(
+            "QToolButton#canvasFitOverlay {"
+            " background-color: rgba(22, 22, 26, 190);"
+            " color: #f2f2f5;"
+            " border: 1px solid rgba(255, 255, 255, 55);"
+            " border-radius: 11px;"
+            " padding: 4px 10px;"
+            " font-size: 12px;"
+            " }"
+            "QToolButton#canvasFitOverlay:hover {"
+            " background-color: rgba(38, 38, 46, 225);"
+            " border-color: #3d8bfd;"
+            " }"
+            "QToolButton#canvasFitOverlay:pressed {"
+            " background-color: rgba(61, 139, 253, 220);"
+            " }"
+        )
+        self.fit_overlay_button.clicked.connect(self.fit_to_window)
+        self.fit_overlay_button.hide()
         self._update_cursor()
 
     # ----- input setters -------------------------------------------------
@@ -134,6 +159,7 @@ class CanvasWidget(QWidget):
             self._pixmap_cache = None
             self._pixmap_image_ref = None
             self.update()
+            self._update_fit_overlay()
             return
         if isinstance(image, np.ndarray):
             image = _ndarray_to_qimage(image)
@@ -154,6 +180,7 @@ class CanvasWidget(QWidget):
         if image.width() > 0 and image.height() > 0:
             self._set_frame_size(image.width(), image.height(), refit=self._fit_mode)
         self.update()
+        self._update_fit_overlay()
 
     def image(self) -> QImage | None:
         return self._image
@@ -191,6 +218,8 @@ class CanvasWidget(QWidget):
         if width == self._image_width and height == self._image_height:
             if refit:
                 self.fit_to_window()
+            else:
+                self._update_fit_overlay()
             return
         self._image_width = width
         self._image_height = height
@@ -199,6 +228,7 @@ class CanvasWidget(QWidget):
             self.fit_to_window()
         else:
             self.update()
+            self._update_fit_overlay()
 
     def set_tool(self, tool: CanvasTool | str) -> None:
         if not isinstance(tool, CanvasTool):
@@ -376,6 +406,7 @@ class CanvasWidget(QWidget):
             self._offset = QPointF(0.0, 0.0)
             self._fit_mode = True
             self.update()
+            self._update_fit_overlay()
             return
         t = ViewTransform.fit(
             (self._image_width, self._image_height),
@@ -386,6 +417,37 @@ class CanvasWidget(QWidget):
         self._offset = QPointF(t.ox, t.oy)
         self._fit_mode = True
         self.update()
+        self._update_fit_overlay()
+
+    def _update_fit_overlay(self) -> None:
+        visible = (
+            self._image is not None
+            and self._image_width > 0
+            and self._image_height > 0
+            and not self._fit_mode
+        )
+        if not visible:
+            self.fit_overlay_button.hide()
+            return
+        self.fit_overlay_button.setText(self.tr("适配窗口"))
+        self.fit_overlay_button.setToolTip(
+            self.tr("恢复为最合适大小并居中（F） · 当前缩放 {pct:.0f}%").format(
+                pct=self._scale * 100.0
+            )
+        )
+        self.fit_overlay_button.adjustSize()
+        self.fit_overlay_button.show()
+        self._position_fit_overlay()
+        self.fit_overlay_button.raise_()
+
+    def _position_fit_overlay(self) -> None:
+        if not hasattr(self, "fit_overlay_button"):
+            return
+        self.fit_overlay_button.adjustSize()
+        margin = 12
+        x = max(0, self.width() - self.fit_overlay_button.width() - margin)
+        y = max(0, self.height() - self.fit_overlay_button.height() - margin)
+        self.fit_overlay_button.move(x, y)
 
     def _zoom_limits(self) -> tuple[float, float]:
         fit = self._fit_scale()
@@ -429,6 +491,7 @@ class CanvasWidget(QWidget):
         )
         self._fit_mode = False
         self.update()
+        self._update_fit_overlay()
 
     def zoom_by(self, factor: float, anchor_view_pos: QPointF) -> None:
         try:
@@ -662,6 +725,9 @@ class CanvasWidget(QWidget):
         if self._space_down or self._panning:
             self.setCursor(Qt.CursorShape.OpenHandCursor if not self._panning else Qt.CursorShape.ClosedHandCursor)
             return
+        if self._tool == CanvasTool.PAN:
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+            return
         if self._tool == CanvasTool.ADD:
             self.setCursor(Qt.CursorShape.CrossCursor)
         elif self._tool == CanvasTool.ROI:
@@ -718,7 +784,8 @@ class CanvasWidget(QWidget):
         modifiers = event.modifiers()
 
         if button == Qt.MouseButton.MiddleButton or (
-            button == Qt.MouseButton.LeftButton and self._space_down
+            button == Qt.MouseButton.LeftButton
+            and (self._space_down or self._tool == CanvasTool.PAN)
         ):
             self._panning = True
             self._pan_origin = QPointF(pos)
@@ -830,7 +897,10 @@ class CanvasWidget(QWidget):
         if self._panning:
             delta = pos - self._pan_origin
             self._offset = QPointF(self._pan_offset_start.x() + delta.x(), self._pan_offset_start.y() + delta.y())
+            was_fit = self._fit_mode
             self._fit_mode = False
+            if was_fit:
+                self._update_fit_overlay()
             self.update()
             event.accept()
             return
@@ -1233,6 +1303,7 @@ class CanvasWidget(QWidget):
             self.fit_to_window()
         else:
             self.update()
+            self._update_fit_overlay()
 
     def focusOutEvent(self, event) -> None:  # noqa: N802
         self._space_down = False

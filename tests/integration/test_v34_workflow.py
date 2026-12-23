@@ -179,6 +179,7 @@ def test_full_ui_flow_analysis_results_edit_save_export(qapp, qtbot, tmp_path, m
 def test_ui_shortcuts_tools_playback_and_save_prompt(qapp, qtbot, tmp_path, monkeypatch):
     monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
     monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
     window, ctrl = _make_window(tmp_path, qtbot, auto_preview=False)
     try:
         video = make_video(tmp_path / "v.avi", width=160, height=120, frame_count=10, fps=10, pattern="blobs")

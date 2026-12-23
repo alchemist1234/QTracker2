@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import time
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QDockWidget,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -20,30 +19,30 @@ from PySide6.QtWidgets import (
 from qtracker.engine.tasks import TaskManager, TaskSnapshot, TaskState
 
 
-class TaskCenter(QDockWidget):
+class TaskCenter(QWidget):
+    sig_close_requested = Signal()
+
     def __init__(self, task_manager: TaskManager | None = None, parent: QWidget | None = None):
-        super().__init__(self.tr("任务中心"), parent)
+        super().__init__(parent)
         self.setObjectName("task_center")
         self._task_manager: TaskManager | None = None
-        content = QWidget(self)
-        layout = QVBoxLayout(content)
+        layout = QVBoxLayout(self)
         layout.setContentsMargins(4, 4, 4, 4)
-        self.list_widget = QListWidget(content)
+        self.list_widget = QListWidget(self)
         self.list_widget.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         layout.addWidget(self.list_widget, 1)
         row = QHBoxLayout()
-        self.cancel_button = QPushButton(self.tr("取消任务"), content)
-        self.clear_button = QPushButton(self.tr("清除已完成"), content)
-        self.close_button = QPushButton(self.tr("关闭"), content)
+        self.cancel_button = QPushButton(self.tr("取消任务"), self)
+        self.clear_button = QPushButton(self.tr("清除已完成"), self)
+        self.close_button = QPushButton(self.tr("隐藏面板"), self)
         row.addWidget(self.cancel_button)
         row.addWidget(self.clear_button)
         row.addStretch(1)
         row.addWidget(self.close_button)
         layout.addLayout(row)
-        self.setWidget(content)
         self.cancel_button.clicked.connect(self._cancel_selected)
         self.clear_button.clicked.connect(self.clear_finished)
-        self.close_button.clicked.connect(self.hide)
+        self.close_button.clicked.connect(self.sig_close_requested.emit)
         if task_manager is not None:
             self.set_task_manager(task_manager)
 

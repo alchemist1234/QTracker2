@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QFont
 
 from qtracker.core.analysis.metrics import MetricsResult
 from qtracker.core.models import TrackSet
 
 
 class ParticleListModel(QAbstractTableModel):
-    HEADERS = ["ID", "观测数", "首帧", "末帧", "手工", "平均速度"]
+    HEADERS = ["ID", "帧数", "帧"]
+    SORTABLE_COLUMNS = frozenset({0, 1})
+    NON_SORTABLE_COLUMNS = frozenset({2})
 
     def __init__(self, parent=None, *, track_set: TrackSet | None = None, metrics: MetricsResult | None = None):
         parent_obj = parent
@@ -116,24 +118,13 @@ class ParticleListModel(QAbstractTableModel):
                 return (0, tid)
             if col == 1:
                 return (len(track), tid)
-            if col == 2:
-                return (int(track.frames[0]) if len(track) else 0, tid)
-            if col == 3:
-                return (int(track.frames[-1]) if len(track) else 0, tid)
-            if col == 4:
-                manual = bool(any(int(v) == 1 for v in track.sources.tolist()))
-                return (int(manual), tid)
-            if col == 5:
-                summary = self._metrics.summaries.get(tid) if self._metrics else None
-                speed = summary.mean_speed if summary is not None else float("-inf")
-                if speed != speed:
-                    speed = float("-inf")
-                return (speed, tid)
             return (tid,)
         self._ids.sort(key=key, reverse=reverse)
 
     def sort(self, column: int, order: Qt.SortOrder = Qt.SortOrder.AscendingOrder) -> None:
         if column < 0 or column >= len(self.HEADERS):
+            return
+        if column not in self.SORTABLE_COLUMNS:
             return
         old_ids = list(self._ids)
         self.layoutAboutToBeChanged.emit()
@@ -182,21 +173,19 @@ class ParticleListModel(QAbstractTableModel):
             if col == 1:
                 return len(track)
             if col == 2:
-                return int(track.frames[0]) + 1 if len(track) else None
-            if col == 3:
-                return int(track.frames[-1]) + 1 if len(track) else None
-            if col == 4:
-                return "是" if any(int(v) == 1 for v in track.sources.tolist()) else ""
-            if col == 5:
-                if self._metrics is None:
+                if len(track) == 0:
                     return "—"
-                summary = self._metrics.summaries.get(tid)
-                if summary is None or summary.mean_speed != summary.mean_speed:
-                    return "—"
-                unit = self._metrics.units.speed
-                return f"{summary.mean_speed:.3g} {unit}"
+                first = int(track.frames[0]) + 1
+                last = int(track.frames[-1]) + 1
+                return f"{first}-{last}"
         if role == Qt.ItemDataRole.ForegroundRole:
             return self._color_for_track(tid)
+        if role == Qt.ItemDataRole.FontRole:
+            if any(int(v) == 1 for v in track.sources.tolist()):
+                font = QFont()
+                font.setBold(True)
+                return font
+            return None
         if role == Qt.ItemDataRole.TextAlignmentRole:
             if 0 <= col < len(self.HEADERS):
                 return int(Qt.AlignmentFlag.AlignCenter)

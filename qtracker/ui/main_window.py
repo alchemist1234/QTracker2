@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (
     QApplication,
     QAbstractSpinBox,
     QComboBox,
-    QDockWidget,
     QDoubleSpinBox,
     QFileDialog,
     QHBoxLayout,
@@ -30,7 +29,6 @@ from PySide6.QtWidgets import (
     QPushButton,
     QSizePolicy,
     QSpinBox,
-    QSplitter,
     QStackedWidget,
     QTableView,
     QTextEdit,
@@ -49,12 +47,19 @@ from qtracker.ui.canvas import CanvasTool, CanvasWidget
 from qtracker.ui.controllers import DocumentController, DocumentMode
 from qtracker.ui.dialogs import AboutDialog, ExportWizard, PreferencesDialog, SourceLocateDialog
 from qtracker.ui.panels import ParticleListPanel, ResultsDock, TaskCenter
+from qtracker.ui.panels.message_panel import MessagePanel
 from qtracker.ui.panels.parameter_panel import ParameterPanel
 from qtracker.ui.playback import PlaybackController
 from qtracker.ui.theme import apply_theme, install_system_theme_watcher
 from qtracker.ui.timeline import TimelineBar
 from qtracker.ui.welcome_page import WelcomePage
 from qtracker.ui.widgets import BusyOverlay, ToastWidget
+from qtracker.ui.widgets.tool_window import (
+    BottomToolWindow,
+    ToolSplitter,
+    ToolWindowFrame,
+    ToolWindowStripButton,
+)
 
 logger = logging.getLogger(__name__)
 try:
@@ -146,6 +151,11 @@ class MainWindow(QMainWindow):
         self._task_summary_task_id: str | None = None
         self._sample_boxes: list = []
         self._tool_before_sample: CanvasTool | None = None
+        self._left_tool_width = 260
+        self._right_tool_width = 280
+        self._bottom_expanded_height = 200
+        self._unread_messages = 0
+        self._applying_workspace_layout = False
 
         if controller is None:
             controller = DocumentController(
@@ -193,12 +203,32 @@ class MainWindow(QMainWindow):
         self.editor_page = QWidget(self)
         editor_layout = QVBoxLayout(self.editor_page)
         editor_layout.setContentsMargins(0, 0, 0, 0)
-        self.splitter = QSplitter(Qt.Orientation.Horizontal, self.editor_page)
-        editor_layout.addWidget(self.splitter)
+        editor_layout.setSpacing(0)
 
-        self.particle_list = ParticleListPanel(self.splitter)
+        self.main_v_splitter = ToolSplitter(Qt.Orientation.Vertical, self.editor_page)
+        editor_layout.addWidget(self.main_v_splitter)
+
+        self.top_area = QWidget(self.main_v_splitter)
+        top_layout = QHBoxLayout(self.top_area)
+        top_layout.setContentsMargins(0, 0, 0, 0)
+        top_layout.setSpacing(0)
+
+        self.left_strip = ToolWindowStripButton(self.tr("粒子列表"), side="left", parent=self.top_area)
+        self.left_strip.setToolTip(self.tr("显示/隐藏粒子列表"))
+        top_layout.addWidget(self.left_strip)
+
+        self.splitter = ToolSplitter(Qt.Orientation.Horizontal, self.top_area)
+        top_layout.addWidget(self.splitter, 1)
+
+        self.particle_list = ParticleListPanel()
         self.particle_list.setMinimumWidth(160)
-        self.splitter.addWidget(self.particle_list)
+        particle_max_width = max(160, self.particle_list.content_max_width())
+        self.particle_list.setMaximumWidth(particle_max_width)
+        self.left_window = ToolWindowFrame(self.tr("粒子列表"), self.particle_list, self.splitter)
+        self.left_window.setMinimumWidth(164)
+        self.left_window.setMaximumWidth(particle_max_width + 2)
+        self._left_tool_width = min(self._left_tool_width, particle_max_width + 2)
+        self.splitter.addWidget(self.left_window)
 
         center = QWidget(self.splitter)
         center_layout = QVBoxLayout(center)
@@ -214,15 +244,48 @@ class MainWindow(QMainWindow):
         self.center_panel = center
 
         self.parameter_panel = ParameterPanel(
-            self.splitter,
+            None,
             presets_dir=getattr(self.controller, "_presets_dir", None),
             bundled_presets_dir=getattr(self.controller, "_bundled_presets_dir", None),
         )
-        self.splitter.addWidget(self.parameter_panel)
+        self.right_window = ToolWindowFrame(self.tr("参数设置"), self.parameter_panel, self.splitter)
+        self.right_window.setMaximumWidth(self.parameter_panel.maximumWidth() + 2)
+        self.splitter.addWidget(self.right_window)
         self.splitter.setStretchFactor(0, 0)
         self.splitter.setStretchFactor(1, 1)
         self.splitter.setStretchFactor(2, 0)
-        self.splitter.setSizes([260, 760, 280])
+        self.splitter.setSizes([self._left_tool_width, 760, 280])
+
+        self.right_strip = ToolWindowStripButton(self.tr("参数设置"), side="right", parent=self.top_area)
+        self.right_strip.setToolTip(self.tr("显示/隐藏参数设置"))
+        top_layout.addWidget(self.right_strip)
+
+        self.bottom_tool_window = BottomToolWindow(self.main_v_splitter)
+        self.main_v_splitter.addWidget(self.top_area)
+        self.main_v_splitter.addWidget(self.bottom_tool_window)
+        self.main_v_splitter.setStretchFactor(0, 1)
+        self.main_v_splitter.setStretchFactor(1, 0)
+        self.main_v_splitter.setSizes([600, self.bottom_tool_window.header_height()])
+
+        self.left_window.sig_collapse_requested.connect(
+            lambda: self._set_side_tool_visible("left", False)
+        )
+        self.right_window.sig_collapse_requested.connect(
+            lambda: self._set_side_tool_visible("right", False)
+        )
+        self.left_strip.toggled.connect(
+            lambda checked: self._set_side_tool_visible("left", bool(checked))
+        )
+        self.right_strip.toggled.connect(
+            lambda checked: self._set_side_tool_visible("right", bool(checked))
+        )
+        self.bottom_tool_window.sig_hide_requested.connect(self._hide_bottom_tool_window)
+        self.bottom_tool_window.sig_collapsed_changed.connect(self._on_bottom_collapsed_changed)
+        self.bottom_tool_window.sig_tab_changed.connect(self._on_bottom_tab_changed)
+        self.left_strip.setChecked(False)
+        self.right_strip.setChecked(False)
+        self.left_strip.hide()
+        self.right_strip.hide()
         self.stack.addWidget(self.editor_page)
 
     def _build_tool_options_bar(self, parent: QWidget) -> QWidget:
@@ -282,6 +345,15 @@ class MainWindow(QMainWindow):
         self.sample_exit_button.setToolTip(f"{self.tr('退出拾取')} (Esc)")
         l4.addWidget(self.sample_exit_button)
         self.tool_options_stack.addWidget(p4)
+        # page 5 pan / hand tool
+        p5 = QWidget(bar)
+        l5 = QHBoxLayout(p5)
+        l5.setContentsMargins(0, 0, 0, 0)
+        l5.addWidget(QLabel(self.tr("按住左键拖动画面"), p5))
+        self.pan_fit_button = QPushButton(self.tr("适配窗口"), p5)
+        l5.addWidget(self.pan_fit_button)
+        self.tool_options_stack.addWidget(p5)
+        self.pan_fit_button.clicked.connect(lambda _=False: self.canvas.fit_to_window())
         self.sample_clear_button.clicked.connect(self._clear_sample_boxes)
         self.sample_exit_button.clicked.connect(lambda: self._exit_sample_pick())
         self.next_particle_id_spin.valueChanged.connect(self._sync_canvas_tool_options)
@@ -325,11 +397,12 @@ class MainWindow(QMainWindow):
         self.action_select_all = self._action(self.tr("全选可见粒子"), self.select_all_visible, QKeySequence("Ctrl+A"))
         self.action_deselect = self._action(self.tr("取消选择"), self.clear_selection, QKeySequence("Ctrl+Shift+A"))
         self.action_tool_select = self._action(self.tr("选择/移动"), lambda: self._set_tool(CanvasTool.SELECT), "V", icon=":/icon/cursor", checkable=True, tooltip=self.tr("选择/移动 (V)"))
+        self.action_tool_pan = self._action(self.tr("手型移动"), lambda: self._set_tool(CanvasTool.PAN), "H", icon=":/icon/hand", checkable=True, tooltip=self.tr("手型移动 (H)"))
         self.action_tool_add = self._action(self.tr("添加粒子"), lambda: self._set_tool(CanvasTool.ADD), "A", icon=":/icon/add", checkable=True, tooltip=self.tr("添加粒子 (A)"))
         self.action_tool_roi = self._action(self.tr("ROI 区域"), lambda: self._set_tool(CanvasTool.ROI), "R", icon=":/icon/crop", checkable=True, tooltip=self.tr("ROI 区域 (R)"))
         self.action_tool_measure = self._action(self.tr("测距校准"), lambda: self._set_tool(CanvasTool.MEASURE), "M", icon=":/icon/ray", checkable=True, tooltip=self.tr("测距校准 (M)"))
         self.action_tool_sample = self._action(self.tr("拾取粒子"), lambda: self._set_tool(CanvasTool.SAMPLE_PICK), "P", icon=":/icon/sample_pick", checkable=True, tooltip=self.tr("拾取粒子样本自动调参 (P)"))
-        for act in (self.action_tool_select, self.action_tool_add, self.action_tool_roi, self.action_tool_measure, self.action_tool_sample):
+        for act in (self.action_tool_select, self.action_tool_pan, self.action_tool_add, self.action_tool_roi, self.action_tool_measure, self.action_tool_sample):
             act.setShortcutContext(widget_ctx)
             act.setAutoRepeat(False)
         self.action_tool_select.setChecked(True)
@@ -341,7 +414,8 @@ class MainWindow(QMainWindow):
         self.action_analyze = self._action(self.tr("开始分析"), self._on_analyze_action, "F5", icon=":/icon/analyze", tooltip=self.tr("开始分析 (F5)"))
         self.action_cancel_analysis = self._action(self.tr("取消分析"), self.controller.cancel_analysis)
         self.action_results = self._action(self.tr("结果"), self.toggle_results_dock, "Ctrl+R", icon=":/icon/result", checkable=True)
-        self.action_tasks = self._action(self.tr("任务中心"), self.toggle_task_center, "Ctrl+Shift+T", icon=":/icon/tasks")
+        self.action_tasks = self._action(self.tr("任务中心"), self.toggle_task_center, "Ctrl+Shift+T", icon=":/icon/tasks", checkable=True)
+        self.action_messages = self._action(self.tr("消息"), lambda: self._open_bottom_tab("messages"), icon=":/icon/messages")
         self.action_preferences = self._action(self.tr("偏好设置…"), self.open_preferences, QKeySequence.StandardKey.Preferences)
         self.action_preferences.setMenuRole(QAction.MenuRole.PreferencesRole)
         self.action_about = self._action(self.tr("关于 QTracker"), self.open_about)
@@ -356,8 +430,8 @@ class MainWindow(QMainWindow):
             name: getattr(self, f"action_{name}")
             for name in (
                 "open_video open_project close_project save save_as export exit undo redo delete delete_tracks "
-                "select_all deselect tool_select tool_add tool_roi tool_measure tool_sample zoom_fit zoom_100 "
-                "zoom_in zoom_out analyze cancel_analysis results tasks preferences about play"
+                "select_all deselect tool_select tool_pan tool_add tool_roi tool_measure tool_sample zoom_fit zoom_100 "
+                "zoom_in zoom_out analyze cancel_analysis results tasks messages preferences about play"
             ).split()
         }
 
@@ -379,19 +453,16 @@ class MainWindow(QMainWindow):
             self.menu_edit.addAction(act) if act is not None else self.menu_edit.addSeparator()
         self.menu_view = bar.addMenu(self.tr("视图"))
         for act in (
-            self.action_tool_select, self.action_tool_add, self.action_tool_roi, self.action_tool_measure, self.action_tool_sample, None,
+            self.action_tool_select, self.action_tool_pan, self.action_tool_add, self.action_tool_roi, self.action_tool_measure, self.action_tool_sample, None,
             self.action_zoom_fit, self.action_zoom_100, self.action_zoom_in, self.action_zoom_out, None,
-            self.action_results, self.action_tasks,
+            self.action_results, self.action_tasks, self.action_messages,
         ):
             self.menu_view.addAction(act) if act is not None else self.menu_view.addSeparator()
-        self.menu_analysis = bar.addMenu(self.tr("分析"))
+        self.menu_operations = bar.addMenu(self.tr("操作"))
         for act in (
-            self.action_analyze, self.action_cancel_analysis,
+            self.action_analyze, self.action_cancel_analysis, self.action_export,
         ):
-            self.menu_analysis.addAction(act)
-        self.menu_results = bar.addMenu(self.tr("结果"))
-        for act in (self.action_results, self.action_export):
-            self.menu_results.addAction(act)
+            self.menu_operations.addAction(act)
         self.menu_help = bar.addMenu(self.tr("帮助"))
         for act in (
             self.action_user_guide,
@@ -414,7 +485,7 @@ class MainWindow(QMainWindow):
         self.toolbar.addAction(self.action_undo)
         self.toolbar.addAction(self.action_redo)
         self.toolbar.addSeparator()
-        for act in (self.action_tool_select, self.action_tool_add, self.action_tool_roi, self.action_tool_measure, self.action_tool_sample):
+        for act in (self.action_tool_select, self.action_tool_pan, self.action_tool_add, self.action_tool_roi, self.action_tool_measure, self.action_tool_sample):
             self.toolbar.addAction(act)
         self.toolbar.addSeparator()
         self.toolbar.addAction(self.action_analyze)
@@ -454,12 +525,13 @@ class MainWindow(QMainWindow):
 
     def _build_docks(self) -> None:
         self.results_dock = ResultsDock(self)
-        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.results_dock)
-        self.results_dock.hide()
-        self.results_dock.visibilityChanged.connect(self._on_results_visibility_changed)
         self.task_center = TaskCenter(self.task_manager, self)
-        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self.task_center)
-        self.task_center.hide()
+        self.message_panel = MessagePanel(self)
+        self.bottom_tool_window.add_tab("results", self.tr("结果"), self.results_dock)
+        self.bottom_tool_window.add_tab("tasks", self.tr("任务"), self.task_center)
+        self.bottom_tool_window.add_tab("messages", self.tr("消息"), self.message_panel)
+        self.bottom_tool_window.set_active_tab("results")
+        self.task_center.sig_close_requested.connect(self._hide_bottom_tool_window)
         self.toast_widget = ToastWidget(self)
         self.toast_widget.hide()
         self.toast_widget.sig_layout_changed.connect(self._position_toast_widget)
@@ -488,6 +560,7 @@ class MainWindow(QMainWindow):
                 self.restoreState(QByteArray.fromBase64(settings.window_state.encode("ascii")))
             except Exception:
                 pass
+        self._apply_workspace_layout(getattr(settings, "workspace_layout", None) or {})
 
     # ----- signal wiring -------------------------------------------------
     def _connect_signals(self) -> None:
@@ -544,6 +617,7 @@ class MainWindow(QMainWindow):
         self.particle_list.sig_filter_changed.connect(self._on_particle_filter_changed)
         self.particle_list.sig_context_action.connect(self._on_context_action)
         self.particle_list.sig_track_activated.connect(lambda tid: self.controller.set_selection([tid]))
+        self.particle_list.table_view.installEventFilter(self)
         self.parameter_panel.sig_params_changed.connect(self._on_panel_params_changed)
         self.parameter_panel.sig_frame_range_changed.connect(self._on_panel_frame_range_changed)
         self.parameter_panel.sig_roi_requested.connect(self._on_roi_tool_requested)
@@ -637,6 +711,17 @@ class MainWindow(QMainWindow):
             self.status_message_label.setText(self.tr("就绪"))
 
     def _on_toast(self, level: str, message: str) -> None:
+        if hasattr(self, "message_panel"):
+            self.message_panel.add_message(level, message)
+        if hasattr(self, "bottom_tool_window"):
+            visible_messages = (
+                self.bottom_tool_window.isVisible()
+                and not self.bottom_tool_window.is_collapsed()
+                and self.bottom_tool_window.active_tab() == "messages"
+            )
+            if not visible_messages:
+                self._unread_messages += 1
+                self.bottom_tool_window.set_tab_badge("messages", self._unread_messages)
         self.toast_widget.show_toast(level, message)
         self._position_toast_widget()
         self.toast_widget.show()
@@ -644,6 +729,8 @@ class MainWindow(QMainWindow):
         self.status_message_label.setText(message)
 
     def _position_toast_widget(self) -> None:
+        # Keep notifications pinned to the bottom-right corner of the whole
+        # window, overlaying the bottom tool window when it is expanded.
         width = max(1, self.toast_widget.width())
         height = max(1, self.toast_widget.height())
         self.toast_widget.move(
@@ -735,8 +822,9 @@ class MainWindow(QMainWindow):
         self.action_delete_tracks.setEnabled(editable and not_analyzing and selection_count > 0)
         self.action_select_all.setEnabled(editable)
         self.action_deselect.setEnabled(editable and selection_count > 0)
-        for act in (self.action_tool_select, self.action_tool_add, self.action_tool_roi, self.action_tool_measure, self.action_tool_sample):
+        for act in (self.action_tool_select, self.action_tool_pan, self.action_tool_add, self.action_tool_roi, self.action_tool_measure, self.action_tool_sample):
             act.setEnabled(editable and not c.is_analyzing)
+        self.action_tool_pan.setEnabled(has_doc)
         self.action_tool_sample.setEnabled(editable and not c.is_analyzing and not c.is_autotuning)
         self.action_zoom_fit.setEnabled(has_doc)
         self.action_zoom_100.setEnabled(has_doc)
@@ -746,7 +834,8 @@ class MainWindow(QMainWindow):
         self.action_analyze.setText(self.tr("取消分析") if c.is_analyzing else self.tr("开始分析"))
         self.action_cancel_analysis.setEnabled(c.is_analyzing)
         self.action_results.setEnabled(has_doc)
-        self.action_tasks.setEnabled(True)
+        self.action_tasks.setEnabled(has_doc)
+        self.action_messages.setEnabled(has_doc)
         self.parameter_panel.set_smart_available(editable and c.meta_ready and not c.is_analyzing and not c.is_autotuning)
         self.parameter_panel.set_autotune_undo_available(has_doc and c.can_undo_autotune)
         self.selection_count_label.setText(self.tr("已选 {n} 个").format(n=selection_count))
@@ -798,6 +887,7 @@ class MainWindow(QMainWindow):
             self._update_actions()
             return
         self.stack.setCurrentIndex(1)
+        QTimer.singleShot(0, self._apply_current_tool_layout)
         self.parameter_panel.set_analysis_running(self.controller.is_analyzing)
         self.particle_list.filter_edit.blockSignals(True)
         self.particle_list.filter_edit.clear()
@@ -1040,6 +1130,7 @@ class MainWindow(QMainWindow):
 
     def _on_selection_changed(self, ids) -> None:
         self.canvas.set_selection(ids)
+        self.canvas.set_display_list(self.controller.display_list())
         self.particle_list.set_selection(ids)
         self.results_dock.set_selection(ids)
         self._update_actions()
@@ -1326,31 +1417,220 @@ class MainWindow(QMainWindow):
         self._update_actions()
         if success:
             if not self._results_user_closed:
-                self.results_dock.show()
-                self.action_results.setChecked(True)
+                self._open_bottom_tab("results")
             self._update_analysis_range()
 
-    def _on_results_visibility_changed(self, visible: bool) -> None:
-        if not visible:
-            self._results_user_closed = True
+    def _on_bottom_tab_changed(self, tab_id: str) -> None:
+        if tab_id == "messages":
+            self._unread_messages = 0
+            self.bottom_tool_window.set_tab_badge("messages", 0)
+        self._update_bottom_action_states()
+
+    def _on_bottom_collapsed_changed(self, collapsed: bool) -> None:
+        self._apply_bottom_splitter_sizes(bool(collapsed))
+        self._update_bottom_action_states()
+
+    def _apply_bottom_splitter_sizes(self, collapsed: bool) -> None:
+        bottom = self.bottom_tool_window
+        header = bottom.header_height()
+        sizes = self.main_v_splitter.sizes()
+        total = max(1, sum(sizes) if sizes and sum(sizes) > 0 else self.editor_page.height())
+        if collapsed:
+            if (
+                not self._applying_workspace_layout
+                and len(sizes) >= 2
+                and sizes[1] > header + 20
+            ):
+                self._bottom_expanded_height = max(120, int(sizes[1]))
+            self.main_v_splitter.setSizes([max(1, total - header), header])
+        else:
+            target = max(
+                header + 90,
+                min(self._bottom_expanded_height, max(header + 90, total - 160)),
+            )
+            self.main_v_splitter.setSizes([max(1, total - target), target])
+
+    def _apply_current_tool_layout(self) -> None:
+        left_visible = self.left_window.isVisible()
+        right_visible = self.right_window.isVisible()
+        total = max(1, self.splitter.width())
+        left = self._left_tool_width if left_visible else 0
+        right = self._right_tool_width if right_visible else 0
+        available = total - left - right
+        if available < 300:
+            deficit = 300 - available
+            if right_visible and right > 242:
+                take = min(right - 242, deficit)
+                right -= take
+                deficit -= take
+            if deficit > 0 and left_visible and left > 180:
+                take = min(left - 180, deficit)
+                left -= take
+                deficit -= take
+        self.splitter.setSizes([left, max(200, total - left - right), right])
+        self._apply_bottom_splitter_sizes(self.bottom_tool_window.is_collapsed())
+
+    def _update_bottom_action_states(self) -> None:
+        if not hasattr(self, "action_results"):
+            return
+        bottom = self.bottom_tool_window
+        results_open = (
+            bottom.isVisible()
+            and not bottom.is_collapsed()
+            and bottom.active_tab() == "results"
+        )
+        tasks_open = (
+            bottom.isVisible()
+            and not bottom.is_collapsed()
+            and bottom.active_tab() == "tasks"
+        )
         self.action_results.blockSignals(True)
-        self.action_results.setChecked(bool(visible))
+        self.action_results.setChecked(results_open)
         self.action_results.blockSignals(False)
+        if self.action_tasks.isCheckable():
+            self.action_tasks.blockSignals(True)
+            self.action_tasks.setChecked(tasks_open)
+            self.action_tasks.blockSignals(False)
+
+    def _open_bottom_tab(self, tab_id: str) -> None:
+        bottom = self.bottom_tool_window
+        bottom.setVisible(True)
+        if bottom.active_tab() != tab_id:
+            bottom.set_active_tab(tab_id)
+        if bottom.is_collapsed():
+            self._set_bottom_collapsed(False)
+        self._update_bottom_action_states()
+
+    def _set_bottom_collapsed(self, collapsed: bool) -> None:
+        bottom = self.bottom_tool_window
+        if bottom.is_collapsed() == bool(collapsed):
+            self._apply_bottom_splitter_sizes(bool(collapsed))
+        else:
+            bottom.set_collapsed(bool(collapsed))
+        self._update_bottom_action_states()
+
+    def _hide_bottom_tool_window(self) -> None:
+        self.bottom_tool_window.setVisible(False)
+        self._results_user_closed = True
+        self._update_bottom_action_states()
 
     def _on_results_track_activated(self, tid: int) -> None:
         self.controller.set_selection([tid])
 
     def toggle_results_dock(self) -> None:
-        visible = not self.results_dock.isVisible()
-        if visible:
+        bottom = self.bottom_tool_window
+        results_open = (
+            bottom.isVisible()
+            and not bottom.is_collapsed()
+            and bottom.active_tab() == "results"
+        )
+        if results_open:
+            self._results_user_closed = True
+            self._set_bottom_collapsed(True)
+        else:
             self._results_user_closed = False
-        self.results_dock.setVisible(visible)
-        self.action_results.setChecked(visible)
+            self._open_bottom_tab("results")
 
     def toggle_task_center(self) -> None:
-        self.task_center.setVisible(not self.task_center.isVisible())
-        if self.task_center.isVisible():
+        bottom = self.bottom_tool_window
+        tasks_open = (
+            bottom.isVisible()
+            and not bottom.is_collapsed()
+            and bottom.active_tab() == "tasks"
+        )
+        if tasks_open:
+            self._set_bottom_collapsed(True)
+        else:
+            self._open_bottom_tab("tasks")
             self.task_center.refresh()
+
+    # ----- tool window layout helpers -----------------------------------
+    def _set_side_tool_visible(self, side: str, visible: bool, *, persist: bool = True) -> None:
+        frame = self.left_window if side == "left" else self.right_window
+        strip = self.left_strip if side == "left" else self.right_strip
+        visible = bool(visible)
+        if visible == frame.isVisible():
+            strip.blockSignals(True)
+            strip.setChecked(False)
+            strip.blockSignals(False)
+            strip.setVisible(not visible)
+            return
+        sizes = self.splitter.sizes()
+        if len(sizes) == 3:
+            if self.left_window.isVisible():
+                self._left_tool_width = max(140, int(sizes[0]))
+            if self.right_window.isVisible():
+                self._right_tool_width = max(200, int(sizes[2]))
+        frame.setVisible(visible)
+        strip.blockSignals(True)
+        strip.setChecked(False)
+        strip.blockSignals(False)
+        strip.setVisible(not visible)
+        left_visible = self.left_window.isVisible()
+        right_visible = self.right_window.isVisible()
+        total = max(1, self.splitter.width())
+        left = self._left_tool_width if left_visible else 0
+        right = self._right_tool_width if right_visible else 0
+        center = max(200, total - left - right)
+        self.splitter.setSizes([left, center, right])
+
+    def _apply_workspace_layout(self, layout: dict) -> None:
+        self._applying_workspace_layout = True
+        try:
+            self._apply_workspace_layout_impl(layout)
+        finally:
+            self._applying_workspace_layout = False
+
+    def _apply_workspace_layout_impl(self, layout: dict) -> None:
+        try:
+            self._left_tool_width = max(140, int(layout.get("left_width", 260)))
+            self._right_tool_width = max(200, int(layout.get("right_width", 280)))
+            self._bottom_expanded_height = max(120, int(layout.get("bottom_height", 200)))
+        except (TypeError, ValueError):
+            pass
+        left_visible = bool(layout.get("left_visible", True))
+        right_visible = bool(layout.get("right_visible", True))
+        self.left_window.setVisible(left_visible)
+        self.left_strip.blockSignals(True)
+        self.left_strip.setChecked(False)
+        self.left_strip.blockSignals(False)
+        self.left_strip.setVisible(not left_visible)
+        self.right_window.setVisible(right_visible)
+        self.right_strip.blockSignals(True)
+        self.right_strip.setChecked(False)
+        self.right_strip.blockSignals(False)
+        self.right_strip.setVisible(not right_visible)
+        tab_id = str(layout.get("bottom_tab", "results"))
+        if tab_id in self.bottom_tool_window.tab_ids():
+            self.bottom_tool_window.set_active_tab(tab_id)
+        bottom_visible = bool(layout.get("bottom_visible", True))
+        self.bottom_tool_window.setVisible(bottom_visible)
+        self._set_bottom_collapsed(bool(layout.get("bottom_collapsed", True)))
+        total = max(1, self.splitter.width())
+        left = self._left_tool_width if self.left_window.isVisible() else 0
+        right = self._right_tool_width if self.right_window.isVisible() else 0
+        self.splitter.setSizes([left, max(200, total - left - right), right])
+        self._update_bottom_action_states()
+
+    def _capture_workspace_layout(self) -> dict:
+        sizes = self.main_v_splitter.sizes()
+        bottom_height = self._bottom_expanded_height
+        if (
+            len(sizes) >= 2
+            and not self.bottom_tool_window.is_collapsed()
+            and sizes[1] > self.bottom_tool_window.header_height() + 20
+        ):
+            bottom_height = int(sizes[1])
+        return {
+            "left_visible": bool(self.left_window.isVisible()),
+            "right_visible": bool(self.right_window.isVisible()),
+            "left_width": int(self._left_tool_width),
+            "right_width": int(self._right_tool_width),
+            "bottom_visible": bool(self.bottom_tool_window.isVisible()),
+            "bottom_collapsed": bool(self.bottom_tool_window.is_collapsed()),
+            "bottom_tab": self.bottom_tool_window.active_tab() or "results",
+            "bottom_height": int(bottom_height),
+        }
 
     # ----- export --------------------------------------------------------
     def open_export_wizard(self, initial_scope_ids=None, initial_type=None) -> None:
@@ -1381,8 +1661,10 @@ class MainWindow(QMainWindow):
 
     # ----- canvas / tools ------------------------------------------------
     def _set_tool(self, tool: CanvasTool) -> None:
-        if self.controller.document is not None and (
-            self.controller.is_read_only or self.controller.is_analyzing
+        if (
+            tool not in (CanvasTool.SELECT, CanvasTool.PAN)
+            and self.controller.document is not None
+            and (self.controller.is_read_only or self.controller.is_analyzing)
         ):
             self.parameter_panel.set_sample_pick_checked(
                 self.canvas.current_tool() == CanvasTool.SAMPLE_PICK
@@ -1403,6 +1685,7 @@ class MainWindow(QMainWindow):
         self.canvas.set_tool(tool)
         self.parameter_panel.set_sample_pick_checked(tool == CanvasTool.SAMPLE_PICK)
         self.action_tool_select.setChecked(tool == CanvasTool.SELECT)
+        self.action_tool_pan.setChecked(tool == CanvasTool.PAN)
         self.action_tool_add.setChecked(tool == CanvasTool.ADD)
         self.action_tool_roi.setChecked(tool == CanvasTool.ROI)
         self.action_tool_measure.setChecked(tool == CanvasTool.MEASURE)
@@ -1413,6 +1696,7 @@ class MainWindow(QMainWindow):
             CanvasTool.ROI: 2,
             CanvasTool.MEASURE: 3,
             CanvasTool.SAMPLE_PICK: 4,
+            CanvasTool.PAN: 5,
         }.get(tool, 0)
         self.tool_options_stack.setCurrentIndex(page)
         texts = {
@@ -1421,6 +1705,7 @@ class MainWindow(QMainWindow):
             CanvasTool.ROI: self.tr("ROI：拖拽创建，拖动/手柄调整，Esc 或右键清除"),
             CanvasTool.MEASURE: self.tr("测距：在图像上拖拽测量已知长度"),
             CanvasTool.SAMPLE_PICK: self.tr("拾取样本：点击或框选 1~3 个目标粒子（Alt+点击标记噪点/背景）"),
+            CanvasTool.PAN: self.tr("手型移动：按住左键拖动画面，滚轮缩放"),
         }
         self.tool_status_label.setText(texts.get(tool, ""))
         self.tool_status_label.setToolTip(texts.get(tool, ""))
@@ -1500,10 +1785,55 @@ class MainWindow(QMainWindow):
         else:
             self.coord_label.setText(f"{x:.2f}, {y:.2f} px")
 
+    def _confirm_delete(self, title: str, text: str) -> bool:
+        answer = QMessageBox.question(
+            self,
+            title,
+            text,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        return answer == QMessageBox.StandardButton.Yes
+
     def _delete_selected_observations(self) -> None:
-        self.controller.delete_selected_observations(self.controller.current_frame)
+        doc = self.controller.document
+        if doc is None or not self.controller.selection:
+            return
+        frame = int(self.controller.current_frame)
+        tracks = doc.data.tracks
+        affected = [
+            tid
+            for tid in self.controller.selection
+            if tracks.get(tid) is not None and tracks.get(tid).index_of(frame) is not None
+        ]
+        if not affected:
+            return
+        if not self._confirm_delete(
+            self.tr("确认删除观测"),
+            self.tr("确定要删除当前帧所选粒子的 {n} 个观测吗？\n\n删除后可以使用撤销恢复。").format(
+                n=len(affected)
+            ),
+        ):
+            return
+        self.controller.delete_selected_observations(frame)
 
     def _delete_selected_tracks(self) -> None:
+        doc = self.controller.document
+        if doc is None or not self.controller.selection:
+            return
+        tracks = doc.data.tracks
+        affected = [
+            tid for tid in self.controller.selection if tracks.get(tid) is not None
+        ]
+        if not affected:
+            return
+        if not self._confirm_delete(
+            self.tr("确认删除轨迹"),
+            self.tr(
+                "确定要删除所选的 {n} 条轨迹吗？\n\n将同时删除这些轨迹的全部观测，删除后可以使用撤销恢复。"
+            ).format(n=len(affected)),
+        ):
+            return
         self.controller.delete_selected_tracks()
 
     def select_all_visible(self) -> None:
@@ -1552,6 +1882,7 @@ class MainWindow(QMainWindow):
         self.canvas._offset = QPointF(width / 2.0 - cx * scale, height / 2.0 - cy * scale)
         self.canvas._fit_mode = False
         self.canvas.update()
+        self.canvas._update_fit_overlay()
 
     def _on_context_action(self, action: str, payload: dict) -> None:
         c = self.controller
@@ -1570,14 +1901,14 @@ class MainWindow(QMainWindow):
                 ids = {int(hit_id)}
             if ids:
                 c.set_selection(ids)
-                c.delete_selected_observations(current)
+                self._delete_selected_observations()
         elif action == "delete_tracks":
             ids = set(selection)
             if not ids and hit_id is not None:
                 ids = {int(hit_id)}
             if ids:
                 c.set_selection(ids)
-                c.delete_selected_tracks()
+                self._delete_selected_tracks()
         elif action == "merge_selected":
             c.merge_selected()
         elif action == "split_track":
@@ -1691,9 +2022,16 @@ class MainWindow(QMainWindow):
 
     # ----- event filters / shortcuts ------------------------------------
     def eventFilter(self, obj, event):  # noqa: N802
-        if event.type() == event.Type.KeyPress and obj is self.canvas:
-            focus = QApplication.focusWidget()
-            if not _is_text_input(focus):
+        if event.type() == event.Type.KeyPress:
+            if obj is self.canvas:
+                focus = QApplication.focusWidget()
+                if not _is_text_input(focus):
+                    if self._handle_shortcut_key(event):
+                        return True
+            elif obj is self.particle_list.table_view and event.key() in (
+                Qt.Key.Key_Delete,
+                Qt.Key.Key_Backspace,
+            ):
                 if self._handle_shortcut_key(event):
                     return True
         return super().eventFilter(obj, event)
@@ -1725,6 +2063,9 @@ class MainWindow(QMainWindow):
             return True
         if key == Qt.Key.Key_V:
             self._set_tool(CanvasTool.SELECT)
+            return True
+        if key == Qt.Key.Key_H:
+            self._set_tool(CanvasTool.PAN)
             return True
         if key == Qt.Key.Key_A:
             self._set_tool(CanvasTool.ADD)
@@ -1835,6 +2176,7 @@ class MainWindow(QMainWindow):
         try:
             self.app_settings.window_geometry = bytes(self.saveGeometry().toBase64()).decode("ascii")
             self.app_settings.window_state = bytes(self.saveState().toBase64()).decode("ascii")
+            self.app_settings.workspace_layout = self._capture_workspace_layout()
             self._persist_settings()
         except Exception:
             logger.debug("保存窗口几何失败", exc_info=True)

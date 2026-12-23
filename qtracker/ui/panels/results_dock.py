@@ -1,17 +1,13 @@
-"""Results dock with detail table, summary cards/table and speed chart."""
+"""Results panel with detail table, summary cards/table and speed chart."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QPainter, QPalette
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
-    QDockWidget,
     QHBoxLayout,
     QLabel,
-    QLayout,
-    QMainWindow,
     QPushButton,
     QTableView,
     QTabWidget,
@@ -24,115 +20,33 @@ from qtracker.ui.models import MetricsTableModel, TrackSummaryModel
 from qtracker.ui.widgets.speed_chart import SpeedChartWidget
 
 
-class HeightResizeHandle(QWidget):
-    """Thin draggable grip at the top of the results dock for adjusting its height."""
-
-    sig_drag_started = Signal()
-    sig_drag_moved = Signal(int)
-    sig_drag_finished = Signal()
-
-    def __init__(self, parent: QWidget | None = None):
-        super().__init__(parent)
-        self.setObjectName("results_height_handle")
-        self.setFixedHeight(9)
-        self.setCursor(Qt.CursorShape.SizeVerCursor)
-        self.setToolTip(self.tr("拖动调整结果面板高度"))
-        self.setAccessibleName(self.tr("调整结果面板高度"))
-        self._press_y: float | None = None
-        self._hover = False
-
-    def enterEvent(self, event) -> None:  # noqa: N802
-        self._hover = True
-        self.update()
-        super().enterEvent(event)
-
-    def leaveEvent(self, event) -> None:  # noqa: N802
-        self._hover = False
-        self.update()
-        super().leaveEvent(event)
-
-    def mousePressEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._press_y = float(event.globalPosition().y())
-            self.sig_drag_started.emit()
-            self.update()
-            event.accept()
-            return
-        super().mousePressEvent(event)
-
-    def mouseMoveEvent(self, event) -> None:  # noqa: N802
-        if self._press_y is not None and (event.buttons() & Qt.MouseButton.LeftButton):
-            delta = int(round(float(event.globalPosition().y()) - self._press_y))
-            self.sig_drag_moved.emit(delta)
-            event.accept()
-            return
-        super().mouseMoveEvent(event)
-
-    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton and self._press_y is not None:
-            self._press_y = None
-            self.sig_drag_finished.emit()
-            self.update()
-            event.accept()
-            return
-        super().mouseReleaseEvent(event)
-
-    def paintEvent(self, event) -> None:  # noqa: N802
-        painter = QPainter(self)
-        try:
-            palette = self.palette()
-            divider = QColor(palette.color(QPalette.ColorRole.Mid))
-            divider.setAlpha(110)
-            painter.fillRect(0, 0, self.width(), 1, divider)
-            role = (
-                QPalette.ColorRole.Highlight
-                if (self._hover or self._press_y is not None)
-                else QPalette.ColorRole.Mid
-            )
-            color = QColor(palette.color(role))
-            if self._press_y is None and not self._hover:
-                color.setAlpha(170)
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(color)
-            cx = self.width() / 2.0
-            cy = self.height() / 2.0 + 0.5
-            painter.drawRoundedRect(QRectF(cx - 18.0, cy - 1.5, 36.0, 3.0), 1.5, 1.5)
-        finally:
-            painter.end()
-
-
-class ResultsDock(QDockWidget):
+class ResultsDock(QWidget):
     sig_export_requested = Signal(object)
     sig_track_activated = Signal(int)
     sig_scope_changed = Signal(object)
 
     def __init__(self, parent: QWidget | None = None):
-        super().__init__(self.tr("结果"), parent)
+        super().__init__(parent)
         self.setObjectName("results_dock")
         self._metrics: MetricsResult | None = None
         self._filter_ids: frozenset[int] | None = None
         self._selection: frozenset[int] = frozenset()
         self._scope_ids: tuple[int, ...] | None = None
         self._updating = False
-        self._resize_start_height = 0
 
-        content = QWidget(self)
-        layout = QVBoxLayout(content)
-        layout.setContentsMargins(4, 0, 4, 4)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(4, 4, 4, 4)
         layout.setSpacing(3)
-        self.resize_handle = HeightResizeHandle(content)
-        layout.addWidget(self.resize_handle)
         top = QHBoxLayout()
-        self.scope_combo = QComboBox(content)
+        self.scope_combo = QComboBox(self)
         self.scope_combo.addItem(self.tr("全部粒子"), "all")
         self.scope_combo.addItem(self.tr("当前筛选"), "filter")
         self.scope_combo.addItem(self.tr("选中的 0 个"), "selection")
-        self.status_label = QLabel(self.tr("等待计算…"), content)
-        self.units_note_label = QLabel("", content)
-        self.calibration_button = QPushButton(self.tr("去校准"), content)
-        self.export_button = QPushButton(self.tr("导出数据…"), content)
-        top.addWidget(QLabel(self.tr("范围"), content))
+        self.status_label = QLabel(self.tr("等待计算…"), self)
+        self.units_note_label = QLabel("", self)
+        self.calibration_button = QPushButton(self.tr("去校准"), self)
+        self.export_button = QPushButton(self.tr("导出数据…"), self)
+        top.addWidget(QLabel(self.tr("范围"), self))
         top.addWidget(self.scope_combo)
         top.addWidget(self.status_label, 1)
         top.addWidget(self.units_note_label)
@@ -140,7 +54,7 @@ class ResultsDock(QDockWidget):
         top.addWidget(self.export_button)
         layout.addLayout(top)
 
-        self.tabs = QTabWidget(content)
+        self.tabs = QTabWidget(self)
         # details
         self.details_model = MetricsTableModel(self)
         self.details_view = QTableView(self)
@@ -187,21 +101,14 @@ class ResultsDock(QDockWidget):
         self.chart_widget = SpeedChartWidget(self)
         self.tabs.addTab(self.chart_widget, self.tr("图表"))
         layout.addWidget(self.tabs, 1)
-        self.setWidget(content)
 
-        # Keep the dock compactable so the user can shrink or expand it freely.
         self.details_view.setMinimumHeight(40)
         self.summary_view.setMinimumHeight(40)
         self.summary_page.setMinimumHeight(40)
         self.chart_widget.setMinimumHeight(40)
-        self.tabs.setMinimumHeight(60)
-        content.setMinimumHeight(72)
-        layout.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
-        self.setMinimumHeight(110)
+        self.tabs.setMinimumHeight(50)
+        self.setMinimumHeight(70)
 
-        self.resize_handle.sig_drag_started.connect(self._on_height_drag_started)
-        self.resize_handle.sig_drag_moved.connect(self._on_height_drag_moved)
-        self.resize_handle.sig_drag_finished.connect(self._on_height_drag_finished)
         self.scope_combo.currentIndexChanged.connect(self._on_scope_changed)
         self.export_button.clicked.connect(self._on_export_clicked)
         self.details_view.doubleClicked.connect(self._on_details_double_clicked)
@@ -211,27 +118,6 @@ class ResultsDock(QDockWidget):
     @property
     def metrics(self) -> MetricsResult | None:
         return self._metrics
-
-    # ----- height resize handle ------------------------------------------
-    def _on_height_drag_started(self) -> None:
-        self._resize_start_height = int(self.height())
-
-    def _on_height_drag_moved(self, delta_y: int) -> None:
-        if self._resize_start_height <= 0:
-            return
-        # Dragging upward (negative delta) increases the dock height.
-        target = max(int(self.minimumHeight()), int(self._resize_start_height - int(delta_y)))
-        window = self.window()
-        if isinstance(window, QMainWindow):
-            try:
-                window.resizeDocks([self], [target], Qt.Orientation.Vertical)
-                return
-            except Exception:
-                pass
-        self.resize(self.width(), target)
-
-    def _on_height_drag_finished(self) -> None:
-        self._resize_start_height = 0
 
     def set_metrics(self, metrics: MetricsResult | None) -> None:
         self._metrics = metrics

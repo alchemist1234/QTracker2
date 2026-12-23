@@ -7,6 +7,7 @@ from enum import Enum
 
 class CanvasTool(str, Enum):
     SELECT = "select"
+    PAN = "pan"
     ADD = "add"
     ROI = "roi"
     MEASURE = "measure"

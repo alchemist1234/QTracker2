@@ -254,3 +254,21 @@ def test_verify_bundle_detects_missing_and_complete(tmp_path):
     (bundle / "platforms" / "qwindows.dll").unlink()
     problems = verify_bundle(bundle, run_executable=False)
     assert any("Qt platform plugin" in p for p in problems)
+
+
+def test_autotune_sample_video_particles_not_oversplit():
+    from qtracker.core.detection import DetectionPipeline, autotune_parameters
+    from qtracker.core.video.source import create_source
+
+    sample = app_paths.bundled_sample_video()
+    assert sample is not None
+    source = create_source(sample)
+    try:
+        frame = source.read_frame(0).rgb
+    finally:
+        source.close()
+    result = autotune_parameters([frame])
+    assert result.profile.polarity == "bright_on_dark"
+    dets = DetectionPipeline(result.params.detection).detect(frame, 0)
+    assert len(dets.xs) == 7
+    assert result.params.detection.invert is False

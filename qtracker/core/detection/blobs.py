@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 
 import cv2
 import numpy as np
@@ -104,32 +105,100 @@ def _split_component(
     mask_u8 = (mask.astype(np.uint8) * 255)
     if int(mask_u8.sum()) == 0:
         return None
-    dist = cv2.distanceTransform(mask_u8, cv2.DIST_L2, 5)
-    # Strict > avoids bridging two markers when the valley equals the threshold.
-    core = (dist > 0.75 * split_radius).astype(np.uint8)
-    num_markers, markers = cv2.connectedComponents(core, connectivity=8)
-    seed_region = core
-    if num_markers - 1 < 2:
-        # Fallback: use local maxima of the distance transform as markers. This
-        # splits smooth/overlapping blobs whose 0.75*r core is still connected.
-        kernel_size = max(3, int(round(split_radius)) | 1)
-        kernel = np.ones((kernel_size, kernel_size), np.uint8)
-        dilated = cv2.dilate(dist, kernel)
-        peaks = (
-            (dist >= dilated - 1e-6)
-            & (dist >= 0.75 * split_radius)
-            & mask
-        ).astype(np.uint8)
-        num_markers, markers = cv2.connectedComponents(peaks, connectivity=8)
-        seed_region = peaks
-    if num_markers - 1 < 2:
+    # Pad with a zero border so the tight component crop does not inflate
+    # distance-transform values near the bounding-box edges.
+    padded = np.pad(mask_u8, 1, mode="constant", constant_values=0)
+    dist = cv2.distanceTransform(padded, cv2.DIST_L2, 5)[1:-1, 1:-1]
+    # Smoothing suppresses discrete-grid plateaus in the distance transform so
+    # one round blob does not produce multiple spurious markers.
+    dist_smooth = cv2.GaussianBlur(dist, (0, 0), 0.6)
+    kernel_size = max(3, int(round(split_radius)) | 1)
+    kernel = np.ones((kernel_size, kernel_size), np.uint8)
+    dilated = cv2.dilate(dist_smooth, kernel)
+    peaks = (
+        (dist_smooth >= dilated - 1e-4)
+        & (dist >= 0.75 * split_radius)
+        & mask
+    ).astype(np.uint8)
+    num_peaks, peak_labels, _, peak_centroids = cv2.connectedComponentsWithStats(
+        peaks, connectivity=8
+    )
+    candidates: list[tuple[float, int, int]] = []
+    for lbl in range(1, num_peaks):
+        px = int(round(float(peak_centroids[lbl][0])))
+        py = int(round(float(peak_centroids[lbl][1])))
+        px = max(0, min(px, mask.shape[1] - 1))
+        py = max(0, min(py, mask.shape[0] - 1))
+        if not mask[py, px]:
+            continue
+        candidates.append((float(dist_smooth[py, px]), px, py))
+    marker_pixels: list[tuple[int, int]] = []
+    if len(candidates) >= 2:
+        # Suppress weak peaks that sit too close to a stronger peak (same blob).
+        candidates.sort(reverse=True)
+        min_sep = max(2.0, 1.2 * float(split_radius))
+        min_sep2 = min_sep * min_sep
+        kept: list[tuple[float, int, int]] = []
+        for height, px, py in candidates:
+            if all((px - kx) ** 2 + (py - ky) ** 2 >= min_sep2 for _, kx, ky in kept):
+                kept.append((height, px, py))
+        marker_pixels = [(px, py) for _, px, py in kept]
+    if len(marker_pixels) < 2:
+        # Fallback for elongated merged shapes whose distance transform forms a
+        # single plateau (e.g. two overlapping flat disks): split along the
+        # principal axis when the component is clearly larger than one particle.
+        ys, xs = np.nonzero(mask)
+        area = float(xs.size)
+        ref_area = math.pi * float(split_radius) ** 2
+        if area >= 1.45 * ref_area and xs.size >= 4:
+            coords = np.column_stack((xs, ys)).astype(np.float64)
+            centered = coords - coords.mean(axis=0)
+            cov = (centered.T @ centered) / max(1.0, float(len(coords)))
+            eigvals, eigvecs = np.linalg.eigh(cov)
+            minor = max(float(eigvals[0]), 1e-9)
+            major = max(float(eigvals[1]), 1e-9)
+            elongation = math.sqrt(major / minor)
+            axis = eigvecs[:, 1]
+            proj = centered @ axis
+            span = float(proj.max() - proj.min()) + 1.0
+            count_est = int(round(span / max(1.0, 2.0 * float(split_radius))))
+            if elongation >= 1.35 and count_est >= 2:
+                count_est = min(count_est, 8)
+                lo, hi = float(proj.min()), float(proj.max())
+                centers = [lo + (i + 0.5) * (hi - lo) / count_est for i in range(count_est)]
+                assign = np.zeros(proj.shape[0], dtype=np.int32)
+                for _ in range(5):
+                    assign = np.abs(proj[None, :] - np.asarray(centers)[:, None]).argmin(axis=0)
+                    new_centers = []
+                    for i in range(count_est):
+                        sel = proj[assign == i]
+                        new_centers.append(float(sel.mean()) if sel.size else centers[i])
+                    if np.allclose(new_centers, centers):
+                        break
+                    centers = new_centers
+                marker_pixels = []
+                for i in range(count_est):
+                    pts = coords[assign == i]
+                    if not len(pts):
+                        continue
+                    centroid = pts.mean(axis=0)
+                    idx = int(np.argmin(np.sum((pts - centroid) ** 2, axis=1)))
+                    marker_pixels.append((int(pts[idx, 0]), int(pts[idx, 1])))
+    if len(marker_pixels) < 2:
         return None
-    seed_mask = seed_region > 0
-    if not np.any(seed_mask):
+    markers = np.zeros(mask.shape, dtype=np.int32)
+    next_label = 1
+    used: set[tuple[int, int]] = set()
+    for px, py in marker_pixels:
+        if (px, py) in used:
+            continue
+        used.add((px, py))
+        markers[py, px] = next_label
+        next_label += 1
+    if next_label <= 2:
         return None
-    # Marker-based watershed partition: assign every mask pixel to its nearest
-    # distance-transform marker. This is equivalent to watershed flooding on the
-    # inverted distance map and is numerically robust for overlapping circles.
+    seed_mask = markers > 0
+    # Marker-based partition: assign every mask pixel to its nearest marker.
     try:
         nearest_indices = ndimage.distance_transform_edt(
             ~seed_mask, return_distances=False, return_indices=True

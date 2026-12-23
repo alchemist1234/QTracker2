@@ -13,7 +13,7 @@
     </message>
     <message>
         <source>日志目录：</source>
-        <translation>Log directory:</translation>
+        <translation type="vanished">Log directory:</translation>
     </message>
     <message>
         <source>打开日志目录</source>
@@ -33,7 +33,22 @@
     </message>
     <message>
         <source>未找到第三方许可文件</source>
-        <translation>Third-party license file not found</translation>
+        <translation type="vanished">Third-party license file not found</translation>
+    </message>
+</context>
+<context>
+    <name>BottomToolWindow</name>
+    <message>
+        <source>折叠底部面板</source>
+        <translation>Collapse bottom panel</translation>
+    </message>
+    <message>
+        <source>隐藏底部面板</source>
+        <translation>Hide bottom panel</translation>
+    </message>
+    <message>
+        <source>展开底部面板</source>
+        <translation>Expand bottom panel</translation>
     </message>
 </context>
 <context>
@@ -112,32 +127,68 @@
         <source>退出拾取调参</source>
         <translation>Exit sample picking</translation>
     </message>
+    <message>
+        <source>恢复为最合适大小并居中（F）</source>
+        <translation>Restore best fit and center (F)</translation>
+    </message>
+    <message>
+        <source>恢复为最合适大小并居中（F） · 当前缩放 {pct:.0f}%</source>
+        <translation>Restore best fit and center (F) · Current zoom {pct:.0f}%</translation>
+    </message>
+    <message>
+        <source>适配窗口</source>
+        <translation>Fit to window</translation>
+    </message>
 </context>
 <context>
     <name>ColorListEditor</name>
     <message>
         <source>添加</source>
-        <translation>Add</translation>
+        <translation type="vanished">Add</translation>
     </message>
     <message>
         <source>删除</source>
-        <translation>Remove</translation>
+        <translation type="vanished">Remove</translation>
     </message>
     <message>
         <source>上移</source>
-        <translation>Move up</translation>
+        <translation type="vanished">Move up</translation>
     </message>
     <message>
         <source>下移</source>
-        <translation>Move down</translation>
+        <translation type="vanished">Move down</translation>
     </message>
     <message>
         <source>编辑颜色</source>
-        <translation>Edit color</translation>
+        <translation type="vanished">Edit color</translation>
     </message>
     <message>
         <source>选择颜色</source>
         <translation>Choose color</translation>
+    </message>
+    <message>
+        <source>点击编辑，右键更多</source>
+        <translation type="vanished">Click to edit, right-click for more</translation>
+    </message>
+    <message>
+        <source>添加颜色</source>
+        <translation>Add color</translation>
+    </message>
+    <message>
+        <source>拖动排序，点击编辑，右键更多</source>
+        <translation>Drag to reorder, click to edit, right-click for more</translation>
+    </message>
+    <message>
+        <source>删除颜色</source>
+        <translation type="vanished">Remove color</translation>
+    </message>
+    <message>
+        <source>拖到此处删除颜色</source>
+        <translation>Drop here to remove color</translation>
+    </message>
+    <message>
+        <source>至少保留一个颜色</source>
+        <translation>Keep at least one color</translation>
     </message>
 </context>
 <context>
@@ -216,15 +267,15 @@
     </message>
     <message>
         <source>速度下限</source>
-        <translation>Min speed</translation>
+        <translation type="vanished">Min speed</translation>
     </message>
     <message>
         <source>速度上限</source>
-        <translation>Max speed</translation>
+        <translation type="vanished">Max speed</translation>
     </message>
     <message>
         <source>速度单位</source>
-        <translation>Speed unit</translation>
+        <translation type="vanished">Speed unit</translation>
     </message>
     <message>
         <source>最近 N 帧</source>
@@ -253,6 +304,14 @@
     <message>
         <source>比例尺</source>
         <translation>Scale</translation>
+    </message>
+    <message>
+        <source>速度</source>
+        <translation>Speed</translation>
+    </message>
+    <message>
+        <source>速度范围：下限 ~ 上限</source>
+        <translation>Speed range: lower ~ upper</translation>
     </message>
 </context>
 <context>
@@ -690,11 +749,11 @@ Output: {out}</translation>
     <name>HeightResizeHandle</name>
     <message>
         <source>拖动调整结果面板高度</source>
-        <translation>Drag to resize the results panel height</translation>
+        <translation type="vanished">Drag to resize the results panel height</translation>
     </message>
     <message>
         <source>调整结果面板高度</source>
-        <translation>Resize results panel height</translation>
+        <translation type="vanished">Resize results panel height</translation>
     </message>
 </context>
 <context>
@@ -877,7 +936,7 @@ Output: {out}</translation>
     </message>
     <message>
         <source>分析</source>
-        <translation>Analyze</translation>
+        <translation type="vanished">Analyze</translation>
     </message>
     <message>
         <source>帮助</source>
@@ -1142,6 +1201,101 @@ Output: {out}</translation>
     <message>
         <source>已退出粒子拾取</source>
         <translation>Exited particle picking</translation>
+    </message>
+    <message>
+        <source>粒子列表</source>
+        <translation>Particle list</translation>
+    </message>
+    <message>
+        <source>显示/隐藏粒子列表</source>
+        <translation>Show/hide particle list</translation>
+    </message>
+    <message>
+        <source>参数设置</source>
+        <translation>Settings</translation>
+    </message>
+    <message>
+        <source>显示/隐藏参数设置</source>
+        <translation>Show/hide settings</translation>
+    </message>
+    <message>
+        <source>消息</source>
+        <translation>Messages</translation>
+    </message>
+    <message>
+        <source>按住左键拖动画面</source>
+        <translation>Drag with the left mouse button to pan</translation>
+    </message>
+    <message>
+        <source>手型移动</source>
+        <translation>Hand tool</translation>
+    </message>
+    <message>
+        <source>手型移动 (H)</source>
+        <translation>Hand tool (H)</translation>
+    </message>
+    <message>
+        <source>手型移动：按住左键拖动画面，滚轮缩放</source>
+        <translation>Hand tool: drag with the left mouse button to pan, scroll to zoom</translation>
+    </message>
+    <message>
+        <source>确认删除观测</source>
+        <translation>Confirm observation deletion</translation>
+    </message>
+    <message>
+        <source>确定要删除当前帧所选粒子的 {n} 个观测吗？
+
+删除后可以使用撤销恢复。</source>
+        <translation>Delete {n} selected observations on the current frame?
+
+You can restore them with Undo.</translation>
+    </message>
+    <message>
+        <source>确认删除轨迹</source>
+        <translation>Confirm track deletion</translation>
+    </message>
+    <message>
+        <source>确定要删除所选的 {n} 条轨迹吗？
+
+将同时删除这些轨迹的全部观测，删除后可以使用撤销恢复。</source>
+        <translation>Delete {n} selected tracks?
+
+All observations in these tracks will also be deleted. You can restore them with Undo.</translation>
+    </message>
+    <message>
+        <source>操作</source>
+        <translation>Operations</translation>
+    </message>
+</context>
+<context>
+    <name>MessagePanel</name>
+    <message>
+        <source>共 0 条消息</source>
+        <translation>No messages</translation>
+    </message>
+    <message>
+        <source>清空消息</source>
+        <translation>Clear messages</translation>
+    </message>
+    <message>
+        <source>成功</source>
+        <translation>Success</translation>
+    </message>
+    <message>
+        <source>错误</source>
+        <translation>Error</translation>
+    </message>
+    <message>
+        <source>警告</source>
+        <translation>Warning</translation>
+    </message>
+    <message>
+        <source>信息</source>
+        <translation>Info</translation>
+    </message>
+    <message>
+        <source>共 {n} 条消息</source>
+        <translation>{n} messages</translation>
     </message>
 </context>
 <context>
@@ -1725,7 +1879,7 @@ Output: {out}</translation>
     <name>ResultsDock</name>
     <message>
         <source>结果</source>
-        <translation>Results</translation>
+        <translation type="vanished">Results</translation>
     </message>
     <message>
         <source>全部粒子</source>
@@ -1790,6 +1944,14 @@ Output: {out}</translation>
     <message>
         <source>未设置比例尺，结果以像素为单位</source>
         <translation>No scale is set; results are in pixels</translation>
+    </message>
+    <message>
+        <source>停靠回主窗口</source>
+        <translation type="vanished">Dock back to main window</translation>
+    </message>
+    <message>
+        <source>将结果面板停靠回主窗口底部</source>
+        <translation type="vanished">Dock the results panel back to the bottom of the main window</translation>
     </message>
 </context>
 <context>
@@ -1873,7 +2035,7 @@ Expected video: {w}×{h}, fps {fps}.</translation>
     <name>TaskCenter</name>
     <message>
         <source>任务中心</source>
-        <translation>Task center</translation>
+        <translation type="vanished">Task center</translation>
     </message>
     <message>
         <source>取消任务</source>
@@ -1885,7 +2047,7 @@ Expected video: {w}×{h}, fps {fps}.</translation>
     </message>
     <message>
         <source>关闭</source>
-        <translation>Close</translation>
+        <translation type="vanished">Close</translation>
     </message>
     <message>
         <source>排队</source>
@@ -1914,6 +2076,10 @@ Expected video: {w}×{h}, fps {fps}.</translation>
     <message>
         <source>日志目录</source>
         <translation>Log directory</translation>
+    </message>
+    <message>
+        <source>隐藏面板</source>
+        <translation>Hide panel</translation>
     </message>
 </context>
 <context>
@@ -1976,6 +2142,20 @@ Expected video: {w}×{h}, fps {fps}.</translation>
     <message>
         <source>第 1 帧</source>
         <translation>Frame 1</translation>
+    </message>
+</context>
+<context>
+    <name>ToolWindowHeader</name>
+    <message>
+        <source>折叠面板</source>
+        <translation>Collapse panel</translation>
+    </message>
+</context>
+<context>
+    <name>ToolWindowStripButton</name>
+    <message>
+        <source>显示/隐藏{t}</source>
+        <translation>Show/hide {t}</translation>
     </message>
 </context>
 <context>

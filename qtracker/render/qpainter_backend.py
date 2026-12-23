@@ -233,10 +233,10 @@ def paint_display_list(
         for prim in dl.primitives:
             if isinstance(prim, DrawPoint) and prim.selected:
                 halo = QColor(_qcolor(prim.fill))
-                halo.setAlpha(90)
+                halo.setAlpha(105)
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(halo)
-                r = prim.radius + 3.0
+                r = prim.radius + 4.0
                 painter.drawEllipse(QPointF(prim.x, prim.y), r, r)
 
         # 2. Trajectories
@@ -276,6 +276,16 @@ def paint_display_list(
                 painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(_qcolor(prim.fill))
             painter.drawEllipse(QPointF(prim.x, prim.y), prim.radius, prim.radius)
+
+        # 3.5 Selection rings keep selected particles visible on both dark
+        # and bright backgrounds regardless of the particle fill color.
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        ring_pen = _plain_pen("#00E5FF", pen_width(1.8))
+        for prim in dl.primitives:
+            if isinstance(prim, DrawPoint) and prim.selected:
+                painter.setPen(ring_pen)
+                r = prim.radius + 4.0
+                painter.drawEllipse(QPointF(prim.x, prim.y), r, r)
 
         # 4. Labels
         for prim in dl.primitives:

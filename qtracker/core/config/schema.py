@@ -46,6 +46,7 @@ class AppSettings(_Model):
     export_defaults: ExportDefaults = Field(default_factory=ExportDefaults)
     window_geometry: str | None = None
     window_state: str | None = None
+    workspace_layout: dict[str, object] = Field(default_factory=dict)
     display_font_fallbacks: list[str] = Field(default_factory=list)
     parameter_panel_mode: Literal["simple", "expert"] = "simple"
     auto_tune_on_open: bool = False

@@ -193,3 +193,20 @@ def test_offscreen_render_in_worker_thread(qapp):
     thread.join(timeout=10)
     assert "error" not in result, result.get("error")
     assert np.array_equal(result["image"], expected)
+
+
+def test_selected_point_has_highlight_ring_and_halo(qapp):
+    bg = _bg(40, 30)
+    unselected = render_offscreen(
+        bg, _dl([DrawPoint(20, 15, 3, "#FF0000", None, 0.0, 1, selected=False)])
+    )
+    selected = render_offscreen(
+        bg, _dl([DrawPoint(20, 15, 3, "#FF0000", None, 0.0, 1, selected=True)])
+    )
+    assert not np.array_equal(selected, unselected)
+    # Outside the particle radius but inside the halo/selection ring.
+    assert np.any(selected[15, 24:28] != 0)
+    assert np.all(unselected[15, 24:28] == 0)
+    # Selection highlight uses a bright ring color visible on light and dark scenes.
+    ring = selected[15, 24:28]
+    assert np.any(ring[:, 2] > 100)

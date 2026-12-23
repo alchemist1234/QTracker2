@@ -18,6 +18,8 @@ CANVAS_BACKGROUND = QColor("#202020")
 # 禁用态图标颜色：比默认生成的深灰色更浅，和正常图标区分更明显。
 DISABLED_ICON_LIGHT = QColor(176, 176, 184)
 DISABLED_ICON_DARK = QColor(86, 86, 96)
+DISABLED_TEXT_LIGHT = QColor(154, 154, 162)
+DISABLED_TEXT_DARK = QColor(120, 120, 132)
 
 
 class _ThemeStyle(QProxyStyle):
@@ -55,6 +57,16 @@ def _is_dark_system(app: QApplication) -> bool:
         return False
 
 
+
+def _set_disabled_text(palette: QPalette, color: QColor) -> None:
+    for role in (
+        QPalette.ColorRole.WindowText,
+        QPalette.ColorRole.Text,
+        QPalette.ColorRole.ButtonText,
+        QPalette.ColorRole.ToolTipText,
+    ):
+        palette.setColor(QPalette.ColorGroup.Disabled, role, color)
+
 def _light_palette() -> QPalette:
     palette = QPalette()
     palette.setColor(QPalette.ColorRole.Window, QColor(245, 245, 247))
@@ -68,6 +80,7 @@ def _light_palette() -> QPalette:
     palette.setColor(QPalette.ColorRole.HighlightedText, QColor(255, 255, 255))
     palette.setColor(QPalette.ColorRole.ToolTipBase, QColor(255, 255, 220))
     palette.setColor(QPalette.ColorRole.ToolTipText, QColor(0, 0, 0))
+    _set_disabled_text(palette, DISABLED_TEXT_LIGHT)
     return palette
 
 
@@ -84,6 +97,7 @@ def _dark_palette() -> QPalette:
     palette.setColor(QPalette.ColorRole.HighlightedText, QColor(255, 255, 255))
     palette.setColor(QPalette.ColorRole.ToolTipBase, QColor(45, 45, 52))
     palette.setColor(QPalette.ColorRole.ToolTipText, QColor(235, 235, 238))
+    _set_disabled_text(palette, DISABLED_TEXT_DARK)
     return palette
 
 

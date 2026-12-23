@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 from qtracker.core.models import Calibration
 from qtracker.core.params import DisplaySettings
 from qtracker.ui.widgets.color_list_editor import ColorListEditor, GradientEditorDialog
+from qtracker.ui.widgets.flow_layout import FlowLayout
 from qtracker.ui.widgets.wheel_guard import install_wheel_guard
 
 
@@ -34,6 +35,14 @@ def _setup_form(form: QFormLayout) -> None:
     form.setVerticalSpacing(5)
     form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
     form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+
+
+def _flow_row(parent: QWidget, *widgets: QWidget, hspacing: int = 6, vspacing: int = 4) -> QWidget:
+    row = QWidget(parent)
+    flow = FlowLayout(row, hspacing=hspacing, vspacing=vspacing)
+    for widget in widgets:
+        flow.addWidget(widget)
+    return row
 
 
 def _font_combo(parent) -> QFontComboBox:
@@ -88,12 +97,13 @@ class DisplayPanel(QWidget):
         switches = QGroupBox(self.tr("显示开关"), content)
         sw = QVBoxLayout(switches)
         sw.setContentsMargins(6, 5, 6, 5)
-        sw.setSpacing(4)
+        sw.setSpacing(0)
         self.show_particles_check = QCheckBox(self.tr("显示粒子"), switches)
         self.show_marks_check = QCheckBox(self.tr("显示编号"), switches)
         self.show_trajectories_check = QCheckBox(self.tr("显示轨迹"), switches)
         self.show_frame_label_check = QCheckBox(self.tr("显示帧号"), switches)
         self.show_scale_bar_check = QCheckBox(self.tr("显示比例尺"), switches)
+        switch_flow = FlowLayout(hspacing=8, vspacing=4)
         for cb in (
             self.show_particles_check,
             self.show_marks_check,
@@ -101,7 +111,8 @@ class DisplayPanel(QWidget):
             self.show_frame_label_check,
             self.show_scale_bar_check,
         ):
-            sw.addWidget(cb)
+            switch_flow.addWidget(cb)
+        sw.addLayout(switch_flow)
         layout.addWidget(switches)
 
         particle_box = QGroupBox(self.tr("粒子"), content)
@@ -119,9 +130,9 @@ class DisplayPanel(QWidget):
         mf = QFormLayout(mark_box)
         _setup_form(mf)
         self.mark_colors_editor = ColorListEditor(["#FF0000"], mark_box)
-        mf.addRow(self.tr("颜色"), self.mark_colors_editor)
         self.same_mark_color_check = QCheckBox(self.tr("与粒子同色"), mark_box)
-        mf.addRow("", self.same_mark_color_check)
+        mark_color_row = _flow_row(mark_box, self.mark_colors_editor, self.same_mark_color_check)
+        mf.addRow(self.tr("颜色"), mark_color_row)
         self.mark_size_spin = QDoubleSpinBox(mark_box)
         self.mark_size_spin.setRange(0.1, 200.0)
         self.mark_size_spin.setDecimals(2)
@@ -134,32 +145,52 @@ class DisplayPanel(QWidget):
         tf = QFormLayout(traj_box)
         _setup_form(tf)
         self.trajectory_colors_editor = ColorListEditor(["#0000FF"], traj_box)
-        tf.addRow(self.tr("颜色"), self.trajectory_colors_editor)
         self.same_trajectory_color_check = QCheckBox(self.tr("与粒子同色"), traj_box)
-        tf.addRow("", self.same_trajectory_color_check)
+        traj_color_row = _flow_row(traj_box, self.trajectory_colors_editor, self.same_trajectory_color_check)
+        tf.addRow(self.tr("颜色"), traj_color_row)
         self.trajectory_width_spin = QDoubleSpinBox(traj_box)
         self.trajectory_width_spin.setRange(0.1, 50.0)
         self.trajectory_width_spin.setDecimals(2)
-        tf.addRow(self.tr("线宽 (px)"), self.trajectory_width_spin)
         self.color_with_speed_check = QCheckBox(self.tr("随速度着色"), traj_box)
-        tf.addRow("", self.color_with_speed_check)
+        traj_width_row = _flow_row(traj_box, self.trajectory_width_spin, self.color_with_speed_check)
+        tf.addRow(self.tr("线宽 (px)"), traj_width_row)
         self.gradient_button = QPushButton(self.tr("编辑速度渐变…"), traj_box)
         self.gradient_button.setMinimumWidth(64)
-        self.gradient_button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        tf.addRow(self.tr("渐变"), self.gradient_button)
+        self.gradient_button.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
         self.gradient_label = QLabel("", traj_box)
-        self.gradient_label.setWordWrap(True)
-        tf.addRow("", self.gradient_label)
+        self.gradient_label.setWordWrap(False)
+        self.gradient_label.setMinimumHeight(14)
+        self.gradient_label.setMaximumHeight(16)
+        self.gradient_label.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        gradient_row = QWidget(traj_box)
+        gradient_layout = QHBoxLayout(gradient_row)
+        gradient_layout.setContentsMargins(0, 0, 0, 0)
+        gradient_layout.setSpacing(6)
+        gradient_layout.addWidget(self.gradient_button)
+        gradient_layout.addWidget(self.gradient_label, 1)
+        tf.addRow(self.tr("渐变"), gradient_row)
         self.min_speed_spin = QDoubleSpinBox(traj_box)
         self.min_speed_spin.setRange(-1e9, 1e9)
         self.min_speed_spin.setDecimals(3)
         self.max_speed_spin = QDoubleSpinBox(traj_box)
         self.max_speed_spin.setRange(-1e9, 1e9)
         self.max_speed_spin.setDecimals(3)
-        tf.addRow(self.tr("速度下限"), self.min_speed_spin)
-        tf.addRow(self.tr("速度上限"), self.max_speed_spin)
+        self.min_speed_spin.setMinimumWidth(44)
+        self.max_speed_spin.setMinimumWidth(44)
+        self.min_speed_spin.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.max_speed_spin.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self.speed_unit_label = QLabel("px/s", traj_box)
-        tf.addRow(self.tr("速度单位"), self.speed_unit_label)
+        speed_row = QWidget(traj_box)
+        speed_layout = QHBoxLayout(speed_row)
+        speed_layout.setContentsMargins(0, 0, 0, 0)
+        speed_layout.setSpacing(4)
+        speed_layout.addWidget(QLabel(self.tr("速度"), speed_row))
+        speed_layout.addWidget(self.min_speed_spin, 1)
+        speed_layout.addWidget(QLabel("~", speed_row))
+        speed_layout.addWidget(self.max_speed_spin, 1)
+        speed_layout.addWidget(self.speed_unit_label)
+        speed_row.setToolTip(self.tr("速度范围：下限 ~ 上限"))
+        tf.addRow(speed_row)
         self.trail_mode_combo = QComboBox(traj_box)
         self.trail_mode_combo.addItem(self.tr("最近 N 帧"), "last_n_frames")
         self.trail_mode_combo.addItem(self.tr("全部历史"), "all")
@@ -194,7 +225,7 @@ class DisplayPanel(QWidget):
         scale_box = QGroupBox(self.tr("比例尺"), content)
         sf = QFormLayout(scale_box)
         _setup_form(sf)
-        self.scale_bar_color_editor = ColorListEditor(["#FFFFFF"], scale_box)
+        self.scale_bar_color_editor = ColorListEditor(["#FFFFFF"], scale_box, maximum=1)
         sf.addRow(self.tr("颜色"), self.scale_bar_color_editor)
         self.scale_bar_font_size_spin = QDoubleSpinBox(scale_box)
         self.scale_bar_font_size_spin.setRange(0.1, 100.0)
@@ -205,8 +236,6 @@ class DisplayPanel(QWidget):
             self.particle_size_spin,
             self.mark_size_spin,
             self.trajectory_width_spin,
-            self.min_speed_spin,
-            self.max_speed_spin,
             self.trail_n_spin,
             self.frame_label_size_spin,
             self.scale_bar_font_size_spin,
@@ -304,9 +333,7 @@ class DisplayPanel(QWidget):
             self.frame_label_pos_combo.setCurrentIndex(max(0, idx))
             self.scale_bar_color_editor.set_colors([display.scale_bar_color])
             self.scale_bar_font_size_spin.setValue(float(display.scale_bar_font_size_pt))
-            self.gradient_label.setText(
-                " → ".join(f"{s.pos:g}:{s.color}" for s in display.speed_gradient)
-            )
+            self._update_gradient_preview(display.speed_gradient)
             self._update_enabled()
         finally:
             self._loading = False
@@ -322,6 +349,19 @@ class DisplayPanel(QWidget):
         last_n = self.trail_mode_combo.currentData() == "last_n_frames"
         self.trail_n_spin.setEnabled(last_n)
 
+    def _update_gradient_preview(self, stops) -> None:
+        ordered = sorted(stops, key=lambda s: s.pos)
+        text = " → ".join(f"{s.pos:g}:{s.color}" for s in ordered)
+        self.gradient_label.setToolTip(text)
+        if not ordered:
+            self.gradient_label.setStyleSheet("")
+            return
+        stops_css = ", ".join(f"stop:{s.pos:g} {s.color}" for s in ordered)
+        self.gradient_label.setStyleSheet(
+            "QLabel { border: 1px solid #888; border-radius: 2px; "
+            f"background: qlineargradient(x1:0,y1:0,x2:1,y2:0, {stops_css}); }}"
+        )
+
     def _edit_gradient(self) -> None:
         dialog = GradientEditorDialog(self._display.speed_gradient, self)
         if dialog.exec():
@@ -329,7 +369,7 @@ class DisplayPanel(QWidget):
             try:
                 updated = self._display.model_copy(update={"speed_gradient": stops})
                 self._display = updated
-                self.gradient_label.setText(" → ".join(f"{s.pos:g}:{s.color}" for s in stops))
+                self._update_gradient_preview(stops)
                 self.sig_display_changed.emit(updated.model_copy(deep=True))
             except Exception as exc:
                 self.sig_error.emit(str(exc))

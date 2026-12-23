@@ -437,3 +437,78 @@ def test_grab_smoke_and_pixmap_cache_and_empty(qtbot):
     empty.resize(100, 80)
     empty.show()
     assert not empty.grab().isNull()
+
+
+def test_fit_overlay_appears_after_zoom_or_pan_and_restores_fit(qtbot):
+    widget = CanvasWidget()
+    qtbot.addWidget(widget)
+    widget.resize(400, 300)
+    widget.set_frame_size(200, 100)
+    widget.set_image(_image(200, 100), frame_index=0)
+    widget.fit_to_window()
+    widget.show()
+    qtbot.waitExposed(widget)
+    QApplication.processEvents()
+    assert not widget.fit_overlay_button.isVisible()
+    fit_scale = widget.current_scale()
+    fit_offset = QPointF(widget._offset)
+
+    event = QWheelEvent(
+        QPointF(200, 150),
+        QPointF(200, 150),
+        QPoint(0, 0),
+        QPoint(0, 120),
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,
+    )
+    QApplication.sendEvent(widget, event)
+    QApplication.processEvents()
+    assert widget.current_scale() > fit_scale
+    assert widget._fit_mode is False
+    assert widget.fit_overlay_button.isVisible()
+    assert widget.fit_overlay_button.text() == "适配窗口"
+    assert "当前缩放" in widget.fit_overlay_button.toolTip()
+    rect = widget.fit_overlay_button.geometry()
+    assert rect.right() <= widget.width() - 10
+    assert rect.bottom() <= widget.height() - 10
+
+    QTest.mouseClick(widget.fit_overlay_button, Qt.MouseButton.LeftButton)
+    QApplication.processEvents()
+    assert widget._fit_mode is True
+    assert widget.current_scale() == pytest.approx(fit_scale)
+    assert widget._offset.x() == pytest.approx(fit_offset.x())
+    assert widget._offset.y() == pytest.approx(fit_offset.y())
+    assert not widget.fit_overlay_button.isVisible()
+
+    # Panning also leaves the fit state and shows the restore entry.
+    QTest.mousePress(widget, Qt.MouseButton.MiddleButton, Qt.KeyboardModifier.NoModifier, QPoint(100, 100))
+    QTest.mouseMove(widget, QPoint(140, 125))
+    QTest.mouseRelease(widget, Qt.MouseButton.MiddleButton, Qt.KeyboardModifier.NoModifier, QPoint(140, 125))
+    QApplication.processEvents()
+    assert widget._fit_mode is False
+    assert widget.fit_overlay_button.isVisible()
+    widget.fit_overlay_button.click()
+    QApplication.processEvents()
+    assert widget._fit_mode is True
+    assert widget.current_scale() == pytest.approx(fit_scale)
+    assert widget._offset.x() == pytest.approx(fit_offset.x())
+    assert widget._offset.y() == pytest.approx(fit_offset.y())
+
+
+def test_pan_tool_drags_with_left_mouse_and_uses_hand_cursor(qtbot):
+    widget = _make_widget(qtbot)
+    widget.set_zoom(1.0, QPointF(200, 150))
+    widget.set_tool(CanvasTool.PAN)
+    assert widget.cursor().shape() == Qt.CursorShape.OpenHandCursor
+    offset0 = QPointF(widget._offset)
+    QTest.mousePress(widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(100, 100))
+    assert widget.cursor().shape() == Qt.CursorShape.ClosedHandCursor
+    QTest.mouseMove(widget, QPoint(135, 120))
+    QTest.mouseRelease(widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(135, 120))
+    assert widget._offset.x() == pytest.approx(offset0.x() + 35)
+    assert widget._offset.y() == pytest.approx(offset0.y() + 20)
+    assert widget._fit_mode is False
+    assert widget.fit_overlay_button.isVisible()
+    assert widget.cursor().shape() == Qt.CursorShape.OpenHandCursor

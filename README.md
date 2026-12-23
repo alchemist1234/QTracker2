@@ -54,7 +54,7 @@ QT_QPA_PLATFORM=offscreen uv run python app.py --smoke-test
 - 旧版 `src/` 界面已退役删除；旧导出格式（AVI/FLV/OGV 等）改为 MP4/MOV/AVI/WebM；数据导出列名随校准单位动态变化。
 
 ## 快捷键
-打开视频 `Ctrl+O`、打开项目 `Ctrl+Shift+O`、保存 `Ctrl+S`、另存为 `Ctrl+Shift+S`、导出向导 `Ctrl+E`、撤销 `Ctrl+Z`、重做 `Ctrl+Y`（macOS `Cmd+Shift+Z`）、删除观测 `Delete`、删除轨迹 `Ctrl+Delete`、全选可见粒子 `Ctrl+A`、取消选择 `Ctrl+Shift+A`、选择/添加/ROI/测距工具 `V`/`A`/`R`/`M`、适配窗口 `F`、100% `Ctrl+1`、放大/缩小 `Ctrl+=`/`Ctrl+-`、开始分析 `F5`、播放/暂停 `Space`、步进 `←`/`→`（有选中粒子时微调）、首/末帧 `Home`/`End`。
+打开视频 `Ctrl+O`、打开项目 `Ctrl+Shift+O`、保存 `Ctrl+S`、另存为 `Ctrl+Shift+S`、导出向导 `Ctrl+E`、撤销 `Ctrl+Z`、重做 `Ctrl+Y`（macOS `Cmd+Shift+Z`）、删除观测 `Delete`、删除轨迹 `Ctrl+Delete`、全选可见粒子 `Ctrl+A`、取消选择 `Ctrl+Shift+A`、选择/手型移动/添加/ROI/测距工具 `V`/`H`/`A`/`R`/`M`、适配窗口 `F`、100% `Ctrl+1`、放大/缩小 `Ctrl+=`/`Ctrl+-`、开始分析 `F5`、播放/暂停 `Space`、步进 `←`/`→`（有选中粒子时微调）、首/末帧 `Home`/`End`。
 
 ## 文件格式
 - `.qtrk` 项目（`project.json` schema_version=1 + `tracks.npz` CSR-v1 + `thumbnail.png`）。

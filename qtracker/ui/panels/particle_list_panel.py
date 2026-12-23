@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMenu,
+    QStyle,
     QTableView,
     QVBoxLayout,
     QWidget,
@@ -17,6 +18,25 @@ from PySide6.QtWidgets import (
 
 from qtracker.core.util import split_indexes_text
 from qtracker.ui.models import ParticleListModel
+
+
+class _ParticleHeaderView(QHeaderView):
+    """Header that ignores clicks on non-sortable columns."""
+
+    def __init__(self, orientation, parent=None):
+        super().__init__(orientation, parent)
+        self._non_sortable: frozenset[int] = frozenset()
+
+    def set_non_sortable_sections(self, sections) -> None:
+        self._non_sortable = frozenset(int(s) for s in sections)
+
+    def mousePressEvent(self, event) -> None:  # noqa: N802
+        if self.orientation() == Qt.Orientation.Horizontal:
+            section = self.logicalIndexAt(event.position().toPoint())
+            if section in self._non_sortable:
+                event.ignore()
+                return
+        super().mousePressEvent(event)
 
 
 class ParticleListPanel(QWidget):
@@ -40,6 +60,10 @@ class ParticleListPanel(QWidget):
         layout.addWidget(self.filter_hint)
         self.table_view = QTableView(self)
         self.model = ParticleListModel(self)
+        header = _ParticleHeaderView(Qt.Orientation.Horizontal, self.table_view)
+        header.setSectionsClickable(True)
+        header.set_non_sortable_sections(self.model.NON_SORTABLE_COLUMNS)
+        self.table_view.setHorizontalHeader(header)
         self.table_view.setModel(self.model)
         self.table_view.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table_view.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
@@ -48,7 +72,6 @@ class ParticleListPanel(QWidget):
         self.table_view.setTextElideMode(Qt.TextElideMode.ElideRight)
         self.table_view.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.table_view.verticalHeader().setVisible(False)
-        header = self.table_view.horizontalHeader()
         header.setStretchLastSection(False)
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         header.setMinimumSectionSize(24)
@@ -85,6 +108,25 @@ class ParticleListPanel(QWidget):
             clamped = max(28, min(width, 120))
             if clamped != width:
                 self.table_view.setColumnWidth(column, clamped)
+
+    def content_max_width(self) -> int:
+        """Recommended sidebar width for 4-digit frame counts and xxxx-xxxx ranges."""
+        view = self.table_view
+        header = view.horizontalHeader()
+        cell_metrics = view.fontMetrics()
+        samples = ("9999", "9999", "9999-9999")
+        columns_total = 0
+        for index, sample in enumerate(samples):
+            header_width = header.sectionSizeHint(index)
+            cell_width = cell_metrics.horizontalAdvance(sample) + 8
+            columns_total += max(28, header_width, cell_width)
+        scrollbar = self.style().pixelMetric(
+            QStyle.PixelMetric.PM_ScrollBarExtent, None, view.verticalScrollBar()
+        )
+        margins = self.layout().contentsMargins()
+        frame = view.frameWidth() * 2
+        # Extra 4px keeps the last column clear of the scrollbar edge at high DPI.
+        return int(columns_total + margins.left() + margins.right() + frame + scrollbar + 4)
 
     def _apply_view_selection(self, selection: frozenset[int]) -> None:
         selection_model = self.table_view.selectionModel()

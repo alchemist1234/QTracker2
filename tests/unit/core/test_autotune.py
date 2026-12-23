@@ -235,3 +235,89 @@ def test_diagnose_preview_catches_common_user_mistakes():
     fix2 = next(h for h in prev2.diagnostics if h.code == "all_rejected_too_small").suggested_params
     assert fix2 is not None
     assert len(DetectionPipeline(fix2.detection).detect(frame, 0)) == 2
+
+
+def test_close_bright_particles_are_not_merged():
+    sigma = 3.0
+    sep = 2.5 * sigma
+    centers = []
+    for r in range(2):
+        for c in range(2):
+            x0 = 25 + c * 70
+            y0 = 30 + r * 60
+            centers += [(x0, y0), (x0 + sep, y0)]
+    frame = draw_gaussian_blobs(
+        (140, 190), centers, sigma=sigma, amplitude=200, background=15, noise_std=1.5, seed=7
+    )
+    result = autotune_parameters([frame])
+    assert result.profile.touching_fraction >= 0.2
+    assert result.profile.illumination_nonuniformity < 0.2
+    dets = DetectionPipeline(result.params.detection).detect(frame, 0)
+    f1, _ = _f1_and_error(dets.xs, dets.ys, centers, tol=3.5)
+    assert f1 == pytest.approx(1.0)
+    assert len(dets.xs) == len(centers)
+
+
+def test_close_darkfield_particles_with_gradient():
+    sigma = 3.0
+    sep = 2.5 * sigma
+    centers = []
+    for r in range(2):
+        for c in range(2):
+            x0 = 25 + c * 70
+            y0 = 30 + r * 60
+            centers += [(x0, y0), (x0 + sep, y0)]
+    frame = draw_gaussian_blobs(
+        (140, 190),
+        centers,
+        sigma=sigma,
+        amplitude=-180,
+        background=220,
+        gradient=60,
+        noise_std=2.0,
+        seed=13,
+    )
+    result = autotune_parameters([frame])
+    assert result.params.detection.invert is True
+    dets = DetectionPipeline(result.params.detection).detect(frame, 0)
+    f1, _ = _f1_and_error(dets.xs, dets.ys, centers, tol=3.5)
+    assert f1 == pytest.approx(1.0)
+    assert len(dets.xs) == len(centers)
+
+
+def test_overlapping_flat_disks_split_without_extra_markers():
+    from tests.fixtures.synthetic_images import draw_binary_disks
+
+    centers = [(25.0, 30.0), (32.5, 30.0), (25.0, 80.0), (32.5, 80.0)]
+    gray = draw_binary_disks((110, 110), centers, 5.0, background=15, foreground=210)
+    frame = np.repeat(gray[:, :, None], 3, axis=2)
+    result = autotune_parameters([frame])
+    dets = DetectionPipeline(result.params.detection).detect(frame, 0)
+    f1, _ = _f1_and_error(dets.xs, dets.ys, centers, tol=3.0)
+    assert f1 == pytest.approx(1.0)
+    assert len(dets.xs) == len(centers)
+
+
+def test_candidate_evaluation_preserves_real_frame_indices():
+    from qtracker.core.detection.autotune import _evaluate_candidate_frames
+
+    centers = [(30.0, 30.0), (90.0, 30.0)]
+    frame = draw_gaussian_blobs((60, 120), centers, sigma=2.5, amplitude=200, background=15)
+    params = DetectionParams(mode=DetectionMode.THRESHOLD, threshold=90, min_area=5, max_area=500)
+    det_frames, _, _ = _evaluate_candidate_frames(params, [frame, frame], [12, 37], None)
+    assert [int(d.frame) for d in det_frames] == [12, 37]
+
+
+def test_sparse_bright_particles_polarity_and_no_oversplit():
+    from tests.fixtures.synthetic_images import draw_binary_disks
+
+    centers = [(203, 64), (553, 92), (122, 116), (407, 137), (268, 242), (506, 264), (324, 306)]
+    gray = draw_binary_disks((360, 640), centers, 5.0, background=26, foreground=255)
+    rng = np.random.default_rng(0)
+    gray = np.clip(gray.astype(np.int16) + rng.normal(0, 1.5, size=gray.shape), 0, 255).astype(np.uint8)
+    frame = np.repeat(gray[:, :, None], 3, axis=2)
+    result = autotune_parameters([frame])
+    assert result.profile.polarity == "bright_on_dark"
+    assert result.params.detection.invert is False
+    dets = DetectionPipeline(result.params.detection).detect(frame, 0)
+    assert len(dets.xs) == len(centers)

@@ -6,8 +6,8 @@ from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QDialog,
-    QDialogButtonBox,
     QFormLayout,
+    QHBoxLayout,
     QLabel,
     QPushButton,
     QVBoxLayout,
@@ -43,30 +43,30 @@ class AboutDialog(QDialog):
         form.addRow("PyAV / FFmpeg", self.ffmpeg_label)
         form.addRow(self.tr("构建时间"), self.build_time_label)
         layout.addLayout(form)
-        self.log_dir_label = QLabel(str(app_paths.logs_dir()), self)
-        self.log_dir_label.setWordWrap(True)
-        layout.addWidget(QLabel(self.tr("日志目录："), self))
-        layout.addWidget(self.log_dir_label)
+        layout.addStretch(1)
         self.open_log_button = QPushButton(self.tr("打开日志目录"), self)
         self.open_log_button.clicked.connect(self._open_logs)
-        layout.addWidget(self.open_log_button)
-        button_row = QVBoxLayout()
         self.user_guide_button = QPushButton(self.tr("用户指南"), self)
-        self.third_party_button = QPushButton(self.tr("第三方许可与声明"), self)
         self.user_guide_button.clicked.connect(self._open_user_guide)
+        self.third_party_button = QPushButton(self.tr("第三方许可与声明"), self)
         self.third_party_button.clicked.connect(self._open_third_party)
-        button_row.addWidget(self.user_guide_button)
-        button_row.addWidget(self.third_party_button)
-        layout.addLayout(button_row)
-        self.notice_path_label = QLabel(
-            str(app_paths.third_party_notices_path() or self.tr("未找到第三方许可文件")), self
+        action_buttons = (
+            self.open_log_button,
+            self.user_guide_button,
+            self.third_party_button,
         )
-        self.notice_path_label.setWordWrap(True)
-        layout.addWidget(self.notice_path_label)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, parent=self)
-        buttons.rejected.connect(self.reject)
-        buttons.accepted.connect(self.accept)
-        layout.addWidget(buttons)
+        button_width = max(128, max(button.sizeHint().width() for button in action_buttons) + 8)
+        for button in action_buttons:
+            button.setFixedWidth(button_width)
+        button_row = QHBoxLayout()
+        button_row.setSpacing(8)
+        button_row.addStretch(1)
+        for button in action_buttons:
+            button_row.addWidget(button)
+        button_row.addStretch(1)
+        layout.addLayout(button_row)
+        dialog_width = max(440, button_width * 3 + 8 * 2 + 64)
+        self.setFixedSize(dialog_width, 300)
 
     def _open_path(self, path) -> None:
         if path is None:

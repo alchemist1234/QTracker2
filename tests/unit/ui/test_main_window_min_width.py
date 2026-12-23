@@ -56,7 +56,7 @@ def test_main_window_minimum_width_fits_compact_screen(qapp, qtbot, tmp_path):
         qapp.processEvents()
         assert panel.width() <= 360
         assert panel.width() >= 240
-        assert panel.geometry().right() + 1 == window.splitter.width()
+        assert window.right_window.geometry().right() + 1 == window.splitter.width()
     finally:
         ctrl._ask_save_changes = lambda: "discard"
         ctrl.shutdown()
