@@ -50,7 +50,7 @@ from qtracker.ui.panels import ParticleListPanel, ResultsDock, TaskCenter
 from qtracker.ui.panels.message_panel import MessagePanel
 from qtracker.ui.panels.parameter_panel import ParameterPanel
 from qtracker.ui.playback import PlaybackController
-from qtracker.ui.theme import apply_theme, install_system_theme_watcher
+from qtracker.ui.theme import apply_theme, install_system_theme_watcher, themed_icon
 from qtracker.ui.timeline import TimelineBar
 from qtracker.ui.welcome_page import WelcomePage
 from qtracker.ui.widgets import BusyOverlay, ToastWidget
@@ -373,7 +373,8 @@ class MainWindow(QMainWindow):
         action.setStatusTip(tip)
         action.setWhatsThis(tip)
         if icon:
-            action.setIcon(QIcon(icon))
+            name = str(icon).rsplit("/", 1)[-1]
+            action.setIcon(themed_icon(name))
         if slot is not None:
             action.triggered.connect(slot)
         return action

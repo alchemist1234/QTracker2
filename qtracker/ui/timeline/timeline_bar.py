@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QSpinBox, QToolButton, QWidget
 
 from qtracker.core.models import FrameRange
+from qtracker.ui.theme import themed_icon
 from qtracker.ui.timeline.timeline_slider import TimelineSlider
 
 
@@ -19,7 +19,7 @@ class TimelineBar(QWidget):
 
     def _make_icon_button(self, icon_name: str, text: str, tooltip: str) -> QToolButton:
         button = QToolButton(self)
-        button.setIcon(QIcon(f":/icon/{icon_name}"))
+        button.setIcon(themed_icon(icon_name))
         button.setIconSize(QSize(18, 18))
         button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         button.setAutoRaise(True)
@@ -113,7 +113,7 @@ class TimelineBar(QWidget):
 
     def set_playing(self, playing: bool) -> None:
         self.play_button.setText(self.tr("暂停") if playing else self.tr("播放"))
-        self.play_button.setIcon(QIcon(":/icon/pause" if playing else ":/icon/play"))
+        self.play_button.setIcon(themed_icon("pause" if playing else "play"))
         self.play_button.setAccessibleName(self.play_button.text())
 
     def set_speed(self, speed: float) -> None:

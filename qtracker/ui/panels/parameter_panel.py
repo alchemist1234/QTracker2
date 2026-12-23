@@ -6,7 +6,6 @@ import logging
 from pathlib import Path
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QButtonGroup,
     QCheckBox,
@@ -49,6 +48,7 @@ from qtracker.core.params import (
 )
 from qtracker.ui.panels.calibration_panel import CalibrationPanel
 from qtracker.ui.panels.display_panel import DisplayPanel
+from qtracker.ui.theme import themed_icon
 from qtracker.ui.widgets.wheel_guard import install_wheel_guard
 
 logger = logging.getLogger(__name__)
@@ -193,7 +193,7 @@ class ParameterPanel(QWidget):
             (self.save_preset_button, "preset_save", self.tr("保存预设"), self.tr("保存预设")),
             (self.delete_preset_button, "preset_delete", self.tr("删除"), self.tr("删除预设")),
         ):
-            button.setIcon(QIcon(f":/icon/{icon_name}"))
+            button.setIcon(themed_icon(icon_name))
             button.setIconSize(QSize(18, 18))
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
             button.setAutoRaise(True)

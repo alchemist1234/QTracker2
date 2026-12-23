@@ -2,8 +2,16 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QObject, Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPalette, QPixmap
+from PySide6.QtCore import QObject, QSize, Qt, Signal
+from PySide6.QtGui import (
+    QColor,
+    QIcon,
+    QIconEngine,
+    QImage,
+    QPainter,
+    QPalette,
+    QPixmap,
+)
 from PySide6.QtWidgets import QApplication, QProxyStyle, QStyleOption
 
 SEMANTIC_COLORS = {
@@ -80,6 +88,7 @@ def _light_palette() -> QPalette:
     palette.setColor(QPalette.ColorRole.HighlightedText, QColor(255, 255, 255))
     palette.setColor(QPalette.ColorRole.ToolTipBase, QColor(255, 255, 220))
     palette.setColor(QPalette.ColorRole.ToolTipText, QColor(0, 0, 0))
+    palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(138, 138, 148))
     _set_disabled_text(palette, DISABLED_TEXT_LIGHT)
     return palette
 
@@ -97,8 +106,36 @@ def _dark_palette() -> QPalette:
     palette.setColor(QPalette.ColorRole.HighlightedText, QColor(255, 255, 255))
     palette.setColor(QPalette.ColorRole.ToolTipBase, QColor(45, 45, 52))
     palette.setColor(QPalette.ColorRole.ToolTipText, QColor(235, 235, 238))
+    palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(150, 150, 162))
     _set_disabled_text(palette, DISABLED_TEXT_DARK)
     return palette
+
+
+def _refresh_widget_styles(app: QApplication) -> None:
+    """Re-polish widgets so palette changes reach stylesheet descendants.
+
+    Qt widgets styled through an ancestor stylesheet (e.g. ToolSplitter's
+    handle rules) keep the resolved palette from the previous theme until
+    they are unpolished and polished again. Re-polish the whole tree after
+    every palette change and mark each widget dirty for repaint.
+    """
+    for widget in list(app.allWidgets()):
+        try:
+            style = widget.style()
+            style.unpolish(widget)
+            style.polish(widget)
+        except Exception:
+            continue
+        try:
+            widget.update()
+        except TypeError:
+            # QAbstractItemView.update takes a QModelIndex argument.
+            try:
+                widget.viewport().update()
+            except Exception:
+                pass
+        except Exception:
+            pass
 
 
 def apply_theme(app: QApplication, mode: str = "system") -> str:
@@ -107,19 +144,119 @@ def apply_theme(app: QApplication, mode: str = "system") -> str:
         return "light"
     mode = str(mode or "system")
     dark = mode == "dark" or (mode == "system" and _is_dark_system(app))
-    try:
-        app.setStyle(_ThemeStyle())
-    except Exception:
+    if not getattr(app, "_qtracker_theme_style_installed", False):
         try:
-            app.setStyle("Fusion")
+            app.setStyle(_ThemeStyle())
+            app._qtracker_theme_style_installed = True
         except Exception:
-            pass
+            try:
+                app.setStyle("Fusion")
+                app._qtracker_theme_style_installed = True
+            except Exception:
+                pass
     app.setPalette(_dark_palette() if dark else _light_palette())
+    _ICON_PIXMAPS.clear()
+    _refresh_widget_styles(app)
     return "dark" if dark else "light"
 
 
 def canvas_background_color(mode: str = "system") -> QColor:
     return CANVAS_BACKGROUND
+
+
+_ICON_SOURCES: dict[str, tuple[QImage, bool]] = {}
+_ICON_PIXMAPS: dict[tuple, QPixmap] = {}
+
+
+def _icon_source(name: str) -> tuple[QImage, bool]:
+    """Return the source image and whether it is a monochrome mask."""
+    cached = _ICON_SOURCES.get(name)
+    if cached is not None:
+        return cached
+    image = QImage(f":/icon/{name}")
+    monochrome = False
+    if not image.isNull():
+        monochrome = True
+        for y in range(image.height()):
+            for x in range(image.width()):
+                color = image.pixelColor(x, y)
+                if color.alpha() < 16:
+                    continue
+                if max(color.red(), color.green(), color.blue()) - min(
+                    color.red(), color.green(), color.blue()
+                ) > 24:
+                    monochrome = False
+                    break
+            if not monochrome:
+                break
+    result = (image, monochrome)
+    _ICON_SOURCES[name] = result
+    return result
+
+
+def _icon_color(mode: QIcon.Mode) -> QColor:
+    palette = QApplication.palette()
+    dark = palette.color(QPalette.ColorRole.Window).lightness() < 128
+    if mode == QIcon.Mode.Disabled:
+        return QColor(DISABLED_ICON_DARK if dark else DISABLED_ICON_LIGHT)
+    if mode == QIcon.Mode.Selected:
+        return palette.color(QPalette.ColorRole.HighlightedText)
+    return palette.color(QPalette.ColorRole.WindowText)
+
+
+class _ThemedIconEngine(QIconEngine):
+    """Tints monochrome line icons with the active palette at paint time."""
+
+    def __init__(self, name: str):
+        super().__init__()
+        self._name = str(name)
+
+    def clone(self) -> QIconEngine:  # noqa: N802
+        return _ThemedIconEngine(self._name)
+
+    def iconName(self) -> str:  # noqa: N802
+        return f":/icon/{self._name}"
+
+    def availableSizes(self, mode=QIcon.Mode.Normal, state=QIcon.State.Off):  # noqa: N802
+        return [QSize(size, size) for size in (16, 18, 20, 24, 32, 48, 64)]
+
+    def pixmap(self, size: QSize, mode: QIcon.Mode, state: QIcon.State) -> QPixmap:  # noqa: N802
+        source, monochrome = _icon_source(self._name)
+        if source.isNull():
+            return QPixmap()
+        width = max(1, int(size.width()))
+        height = max(1, int(size.height()))
+        color = _icon_color(mode) if monochrome else None
+        cache_key = (self._name, width, height, mode.value, color.name() if color else "")
+        cached = _ICON_PIXMAPS.get(cache_key)
+        if cached is not None:
+            return cached
+        scaled = source.scaled(
+            width,
+            height,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        ).convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
+        if monochrome:
+            painter = QPainter(scaled)
+            try:
+                painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+                painter.fillRect(scaled.rect(), color)
+            finally:
+                painter.end()
+        pixmap = QPixmap.fromImage(scaled)
+        _ICON_PIXMAPS[cache_key] = pixmap
+        return pixmap
+
+    def paint(self, painter: QPainter, rect, mode: QIcon.Mode, state: QIcon.State) -> None:  # noqa: N802
+        pixmap = self.pixmap(rect.size().toSize(), mode, state)
+        if not pixmap.isNull():
+            painter.drawPixmap(rect.topLeft(), pixmap)
+
+
+def themed_icon(name: str) -> QIcon:
+    """Create an application icon that follows the current light/dark theme."""
+    return QIcon(_ThemedIconEngine(name))
 
 
 class SystemThemeWatcher(QObject):
