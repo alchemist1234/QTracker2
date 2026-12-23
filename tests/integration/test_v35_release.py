@@ -220,7 +220,7 @@ def test_packaging_files_and_build_dry_run(tmp_path):
     ):
         assert (ROOT / rel).is_file(), rel
     release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
-    assert "windows-latest" in release and "macos-14" in release and "SHA256SUMS.txt" in release
+    assert "windows-latest" in release and "macos-15" in release and "SHA256SUMS.txt" in release
     assert "release-assets" in release
     dry = _run([sys.executable, "scripts/build.py", "--dry-run", "--output-dir", str(tmp_path / "dist")])
     assert dry.returncode == 0, dry.stdout + dry.stderr
