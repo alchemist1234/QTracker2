@@ -62,19 +62,19 @@ class MetricsTableModel(QAbstractTableModel):
         speed = m.units.speed if m else "um/s"
         dist = m.units.distance if m else "um"
         return [
-            "粒子 ID",
-            "帧",
-            "时间 (s)",
+            self.tr("粒子 ID"),
+            self.tr("帧"),
+            self.tr("时间 (s)"),
             "x (px)",
             "y (px)",
             f"x ({space})",
             f"y ({space})",
             f"dx ({space})",
             f"dy ({space})",
-            f"距离 ({dist})",
+            self.tr("距离 ({unit})").format(unit=dist),
             "Δt (s)",
-            f"速度 ({speed})",
-            "角度 (°)",
+            self.tr("速度 ({unit})").format(unit=speed),
+            self.tr("角度 (°)"),
         ]
 
     def rowCount(self, parent=None) -> int:

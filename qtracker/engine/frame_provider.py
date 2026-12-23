@@ -168,7 +168,7 @@ class FrameProvider(QObject):
             try:
                 task_id = self._task_manager.submit(
                     "index",
-                    "读取视频信息",
+                    self.tr("读取视频信息"),
                     lambda ctx: self._run_index_task(ctx, path),
                     on_success=lambda result, gen=generation: self._on_index_success(gen, result),
                 )

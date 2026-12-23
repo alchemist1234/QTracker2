@@ -89,16 +89,16 @@ class TrackSummaryModel(QAbstractTableModel):
         speed = m.units.speed if m else "um/s"
         dist = m.units.distance if m else "um"
         return [
-            "粒子 ID",
-            "观测数",
-            "首帧",
-            "末帧",
-            "持续时间 (s)",
-            f"路程 ({dist})",
-            f"净位移 ({dist})",
-            f"平均速度 ({speed})",
-            f"中位速度 ({speed})",
-            f"最大速度 ({speed})",
+            self.tr("粒子 ID"),
+            self.tr("观测数"),
+            self.tr("首帧"),
+            self.tr("末帧"),
+            self.tr("持续时间 (s)"),
+            self.tr("路程 ({unit})").format(unit=dist),
+            self.tr("净位移 ({unit})").format(unit=dist),
+            self.tr("平均速度 ({unit})").format(unit=speed),
+            self.tr("中位速度 ({unit})").format(unit=speed),
+            self.tr("最大速度 ({unit})").format(unit=speed),
         ]
 
     def rowCount(self, parent=None) -> int:

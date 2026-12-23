@@ -80,14 +80,25 @@ def translations_dir() -> Path:
     return Path(__file__).resolve().parent / "resources" / "translations"
 
 
-def user_guide_path() -> Path | None:
+def user_guide_path(language: str | None = None) -> Path | None:
+    if language is None:
+        try:
+            from qtracker.i18n import current_language
+            language = current_language()
+        except Exception:
+            language = "zh_CN"
+    try:
+        from qtracker.i18n import resolve_language
+        resolved = resolve_language(language)
+    except Exception:
+        resolved = "en" if str(language).lower().startswith("en") else "zh_CN"
+    names = ("user-guide.en.md", "user-guide.md") if resolved == "en" else ("user-guide.md",)
     pkg = Path(__file__).resolve().parent
-    for candidate in (
-        pkg / "resources" / "docs" / "user-guide.md",
-        pkg.parent / "docs" / "user-guide.md",
-    ):
-        if candidate.is_file():
-            return candidate
+    for directory in (pkg / "resources" / "docs", pkg.parent / "docs"):
+        for name in names:
+            candidate = directory / name
+            if candidate.is_file():
+                return candidate
     return None
 
 

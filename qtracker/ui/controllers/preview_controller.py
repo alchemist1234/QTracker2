@@ -111,7 +111,7 @@ class PreviewController(QObject):
         try:
             task_id = self._task_manager.submit(
                 "preview",
-                "参数预览",
+                self.tr("参数预览"),
                 lambda ctx, req=request: run_preview(
                     ctx,
                     source_path=req["source_path"],

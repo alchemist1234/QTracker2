@@ -150,11 +150,15 @@ class ParticleListModel(QAbstractTableModel):
     def columnCount(self, parent=None) -> int:
         return len(self.HEADERS)
 
+    def _localized_headers(self) -> list[str]:
+        return ["ID", self.tr("帧数"), self.tr("帧")]
+
     def headerData(self, section, orientation, role=None):
         if orientation == Qt.Orientation.Horizontal:
             if role == Qt.ItemDataRole.DisplayRole:
-                if 0 <= section < len(self.HEADERS):
-                    return self.HEADERS[section]
+                headers = self._localized_headers()
+                if 0 <= section < len(headers):
+                    return headers[section]
             if role == Qt.ItemDataRole.TextAlignmentRole:
                 return int(Qt.AlignmentFlag.AlignCenter)
         return None

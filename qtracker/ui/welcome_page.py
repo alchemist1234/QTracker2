@@ -85,13 +85,15 @@ class WelcomePage(QWidget):
 
     def set_recent_entries(self, projects, videos=()) -> None:
         self.recent_list.clear()
+        project_tag = self.tr("[项目]")
+        video_tag = self.tr("[视频]")
         for entry in list(projects or []):
-            item = QListWidgetItem(f"[项目] {entry.name} — {entry.opened_at}")
+            item = QListWidgetItem(f"{project_tag} {entry.name} — {entry.opened_at}")
             item.setData(Qt.ItemDataRole.UserRole, ("project", entry.path))
             item.setToolTip(entry.path)
             self.recent_list.addItem(item)
         for entry in list(videos or []):
-            item = QListWidgetItem(f"[视频] {entry.name} — {entry.opened_at}")
+            item = QListWidgetItem(f"{video_tag} {entry.name} — {entry.opened_at}")
             item.setData(Qt.ItemDataRole.UserRole, ("video", entry.path))
             item.setToolTip(entry.path)
             self.recent_list.addItem(item)

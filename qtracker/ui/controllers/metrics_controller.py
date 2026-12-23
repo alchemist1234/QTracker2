@@ -154,7 +154,7 @@ class MetricsController(QObject):
         try:
             task_id = self._task_manager.submit(
                 "metrics",
-                "计算指标",
+                self.tr("计算指标"),
                 lambda ctx, ts=track_clone, tb=timebase, cal=calibration: compute_metrics(ts, tb, cal),
                 exclusive_key="metrics",
                 on_success=lambda result, tok=token: self._on_success(result, tok),

@@ -453,10 +453,10 @@ class ParameterPanel(QWidget):
         self.mode_combo = QComboBox(det_box)
         self.mode_combo.setMinimumWidth(64)
         for label, value in (
-            ("阈值", DetectionMode.THRESHOLD.value),
-            ("大津 Otsu", DetectionMode.OTSU.value),
-            ("自适应", DetectionMode.ADAPTIVE.value),
-            ("梯度（兼容旧版）", DetectionMode.GRADIENT.value),
+            (self.tr("阈值"), DetectionMode.THRESHOLD.value),
+            (self.tr("大津 Otsu"), DetectionMode.OTSU.value),
+            (self.tr("自适应"), DetectionMode.ADAPTIVE.value),
+            (self.tr("梯度（兼容旧版）"), DetectionMode.GRADIENT.value),
         ):
             self.mode_combo.addItem(label, value)
         df.addRow(self.tr("模式"), self.mode_combo)
@@ -506,8 +506,8 @@ class ParameterPanel(QWidget):
         self.sobel_threshold_spin = _dspin(det_box, 0.0, 1e6, 2, 0.5)
         self.derivative_combo = QComboBox(det_box)
         self.derivative_combo.setMinimumWidth(64)
-        self.derivative_combo.addItem("一阶", 1)
-        self.derivative_combo.addItem("二阶", 2)
+        self.derivative_combo.addItem(self.tr("一阶"), 1)
+        self.derivative_combo.addItem(self.tr("二阶"), 2)
         df.addRow(self.tr("Sobel 核"), self.sobel_kernel_spin)
         df.addRow(self.tr("Sobel 阈值"), self.sobel_threshold_spin)
         df.addRow(self.tr("导数阶"), self.derivative_combo)
@@ -521,8 +521,8 @@ class ParameterPanel(QWidget):
         self.min_confirm_spin = _spin(track_box, 1, 1000)
         self.prediction_combo = QComboBox(track_box)
         self.prediction_combo.setMinimumWidth(64)
-        self.prediction_combo.addItem("恒速", "constant_velocity")
-        self.prediction_combo.addItem("无预测", "none")
+        self.prediction_combo.addItem(self.tr("恒速"), "constant_velocity")
+        self.prediction_combo.addItem(self.tr("无预测"), "none")
         self.process_noise_spin = _dspin(track_box, 0.0, 1e6, 3, 0.1)
         self.measurement_noise_spin = _dspin(track_box, 0.0001, 1e6, 3, 0.1)
         tf.addRow(self.tr("搜索半径 (px)"), self.search_radius_spin)

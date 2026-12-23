@@ -107,6 +107,20 @@ class ToolWindowFrame(QWidget):
             painter.end()
 
 
+def _contains_cjk(text: str) -> bool:
+    for ch in text:
+        code = ord(ch)
+        if (
+            0x3040 <= code <= 0x30FF
+            or 0x3400 <= code <= 0x4DBF
+            or 0x4E00 <= code <= 0x9FFF
+            or 0xAC00 <= code <= 0xD7AF
+            or 0xF900 <= code <= 0xFAFF
+        ):
+            return True
+    return False
+
+
 class ToolWindowStripButton(QToolButton):
     """Vertical tool window button on the left/right edge."""
 
@@ -181,37 +195,72 @@ class ToolWindowStripButton(QToolButton):
             painter.setPen(text_color)
             font = self.font()
             font.setBold(checked)
-            lines = [ch for ch in str(self._title)]
-            if not lines:
+            title = str(self._title)
+            if not title:
                 return
-            available_h = max(1, self.height() - 8)
-            # Stack upright glyphs top-to-bottom (CJK-style vertical label);
-            # shrink the font only when the available strip is too short.
-            point_size = font.pointSizeF()
-            if point_size <= 0:
-                point_size = 10.0
-            min_point = 6.0
-            spacing = 1.0
-            while True:
-                font.setPointSizeF(point_size)
-                painter.setFont(font)
-                metrics = painter.fontMetrics()
-                line_h = metrics.height() + spacing
+            if _contains_cjk(title):
+                lines = [ch for ch in title]
+                available_h = max(1, self.height() - 8)
+                # Stack upright glyphs top-to-bottom (CJK-style vertical label);
+                # shrink the font only when the available strip is too short.
+                point_size = font.pointSizeF()
+                if point_size <= 0:
+                    point_size = 10.0
+                min_point = 6.0
+                spacing = 1.0
+                while True:
+                    font.setPointSizeF(point_size)
+                    painter.setFont(font)
+                    metrics = painter.fontMetrics()
+                    line_h = metrics.height() + spacing
+                    total_h = sum(line_h * (0.5 if ch.isspace() else 1.0) for ch in lines)
+                    if total_h <= available_h or point_size <= min_point:
+                        break
+                    point_size = max(min_point, point_size - 0.5)
                 total_h = sum(line_h * (0.5 if ch.isspace() else 1.0) for ch in lines)
-                if total_h <= available_h or point_size <= min_point:
-                    break
-                point_size = max(min_point, point_size - 0.5)
-            total_h = sum(line_h * (0.5 if ch.isspace() else 1.0) for ch in lines)
-            y = (self.height() - total_h) / 2.0
-            for ch in lines:
-                cell_h = line_h * (0.5 if ch.isspace() else 1.0)
-                if not ch.isspace():
+                y = (self.height() - total_h) / 2.0
+                for ch in lines:
+                    cell_h = line_h * (0.5 if ch.isspace() else 1.0)
+                    if not ch.isspace():
+                        painter.drawText(
+                            QRectF(0.0, y, float(self.width()), line_h),
+                            Qt.AlignmentFlag.AlignCenter,
+                            ch,
+                        )
+                    y += cell_h
+            else:
+                # Latin scripts read left-to-right: rotate the whole label as a
+                # line instead of stacking upright characters top-to-bottom.
+                painter.save()
+                try:
+                    painter.translate(self.width() / 2.0, self.height() / 2.0)
+                    painter.rotate(90.0)
+                    available_w = max(1.0, self.height() - 8.0)
+                    point_size = font.pointSizeF()
+                    if point_size <= 0:
+                        point_size = 10.0
+                    min_point = 6.0
+                    while True:
+                        font.setPointSizeF(point_size)
+                        painter.setFont(font)
+                        if (
+                            painter.fontMetrics().horizontalAdvance(title) <= available_w
+                            or point_size <= min_point
+                        ):
+                            break
+                        point_size = max(min_point, point_size - 0.5)
                     painter.drawText(
-                        QRectF(0.0, y, float(self.width()), line_h),
+                        QRectF(
+                            -self.height() / 2.0,
+                            -self.width() / 2.0,
+                            float(self.height()),
+                            float(self.width()),
+                        ),
                         Qt.AlignmentFlag.AlignCenter,
-                        ch,
+                        title,
                     )
-                y += cell_h
+                finally:
+                    painter.restore()
         finally:
             painter.end()
 

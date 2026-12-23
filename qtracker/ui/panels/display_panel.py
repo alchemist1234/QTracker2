@@ -213,10 +213,10 @@ class DisplayPanel(QWidget):
         ff.addRow(self.tr("字体"), self.frame_label_font_combo)
         self.frame_label_pos_combo = QComboBox(frame_box)
         for label, value in (
-            ("左上", "left_top"),
-            ("左下", "left_bottom"),
-            ("右上", "right_top"),
-            ("右下", "right_bottom"),
+            (self.tr("左上"), "left_top"),
+            (self.tr("左下"), "left_bottom"),
+            (self.tr("右上"), "right_top"),
+            (self.tr("右下"), "right_bottom"),
         ):
             self.frame_label_pos_combo.addItem(label, value)
         ff.addRow(self.tr("位置"), self.frame_label_pos_combo)

@@ -107,7 +107,9 @@ class SpeedChartWidget(QWidget):
                     prev_ok = True
             # legend
             if len(series) >= 1:
-                text = f"#{series[0][0]}" + (f" … ({len(self._ids)} 条)" if len(self._ids) > 1 else "")
+                text = f"#{series[0][0]}"
+                if len(self._ids) > 1:
+                    text += " … " + self.tr("({n} 条)").format(n=len(self._ids))
                 painter.setPen(QColor(200, 200, 200))
                 painter.drawText(QRectF(plot.left(), 2, plot.width(), 16), Qt.AlignmentFlag.AlignRight, text)
         finally:

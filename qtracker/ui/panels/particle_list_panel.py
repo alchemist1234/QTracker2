@@ -82,6 +82,7 @@ class ParticleListPanel(QWidget):
         self._syncing_selection = False
         self._emitting_filter_signal = False
         self._selection: frozenset[int] = frozenset()
+        self._ideal_column_widths: list[int] = []
         self.filter_edit.textChanged.connect(self._on_filter_text)
         self.table_view.selectionModel().selectionChanged.connect(self._on_view_selection)
         self.table_view.doubleClicked.connect(self._on_double_clicked)
@@ -103,11 +104,49 @@ class ParticleListPanel(QWidget):
     def _fit_columns(self) -> None:
         """把列宽收紧到内容宽度，避免短文本占用大片空白。"""
         self.table_view.resizeColumnsToContents()
+        self._ideal_column_widths = []
         for column in range(self.model.columnCount()):
             width = self.table_view.columnWidth(column)
-            clamped = max(28, min(width, 120))
-            if clamped != width:
-                self.table_view.setColumnWidth(column, clamped)
+            self._ideal_column_widths.append(max(28, min(width, 120)))
+        if self.isVisible():
+            self._apply_column_widths()
+        else:
+            for column, width in enumerate(self._ideal_column_widths):
+                self.table_view.setColumnWidth(column, width)
+
+    def _apply_column_widths(self) -> None:
+        """Apply ideal widths, shrinking only as needed to fit the viewport."""
+        columns = self.model.columnCount()
+        if columns <= 0:
+            return
+        ideal = list(self._ideal_column_widths)
+        if len(ideal) != columns:
+            ideal = [self.table_view.columnWidth(column) for column in range(columns)]
+        total = sum(ideal)
+        viewport_width = self.table_view.viewport().width()
+        min_section = max(24, self.table_view.horizontalHeader().minimumSectionSize())
+        if viewport_width <= 0 or total <= viewport_width:
+            new_widths = ideal
+        else:
+            available = max(min_section * columns, viewport_width)
+            scale = available / float(total)
+            new_widths = [max(min_section, int(width * scale)) for width in ideal]
+            while sum(new_widths) > available:
+                widest = max(range(columns), key=lambda col: new_widths[col])
+                if new_widths[widest] <= min_section:
+                    break
+                new_widths[widest] -= 1
+        for column, width in enumerate(new_widths):
+            if self.table_view.columnWidth(column) != width:
+                self.table_view.setColumnWidth(column, width)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._apply_column_widths()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._apply_column_widths()
 
     def content_max_width(self) -> int:
         """Recommended sidebar width for 4-digit frame counts and xxxx-xxxx ranges."""

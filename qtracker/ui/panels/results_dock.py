@@ -72,11 +72,11 @@ class ResultsDock(QWidget):
         self.card_mean_speed = QLabel("—", summary_widget)
         self.card_max_speed = QLabel("—", summary_widget)
         for title, label in (
-            ("轨迹数", self.card_tracks),
-            ("观测数", self.card_observations),
-            ("平均时长", self.card_duration),
-            ("平均速度", self.card_mean_speed),
-            ("最大速度", self.card_max_speed),
+            (self.tr("轨迹数"), self.card_tracks),
+            (self.tr("观测数"), self.card_observations),
+            (self.tr("平均时长"), self.card_duration),
+            (self.tr("平均速度"), self.card_mean_speed),
+            (self.tr("最大速度"), self.card_max_speed),
         ):
             box = QWidget(summary_widget)
             bl = QVBoxLayout(box)

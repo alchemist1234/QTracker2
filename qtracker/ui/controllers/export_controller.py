@@ -110,10 +110,11 @@ class ExportController(QObject):
         )
         self._persist_settings()
 
-    def submit_video_export(self, options: VideoExportOptions, *, title: str = "导出视频") -> str | None:
+    def submit_video_export(self, options: VideoExportOptions, *, title: str | None = None) -> str | None:
         if not isinstance(options, VideoExportOptions):
             self.sig_export_failed.emit("video", "无效的视频导出参数")
             return None
+        localized_title = self.tr(title) if title else self.tr("导出视频")
         if self._video_task_id is not None:
             snapshot = self._task_manager.get(self._video_task_id)
             if snapshot is not None and snapshot.state not in (
@@ -125,10 +126,10 @@ class ExportController(QObject):
         try:
             task_id = self._task_manager.submit(
                 "export_video",
-                title,
+                localized_title,
                 lambda ctx, opts=options: export_runner.export_video(ctx, opts),
                 exclusive_key="export_video",
-                on_success=lambda result, tid=title: self._on_success("video", result, tid),
+                on_success=lambda result, tid=localized_title: self._on_success("video", result, tid),
                 on_finish=lambda snapshot: self._on_finish("video", snapshot),
             )
         except TaskConflictError as exc:
@@ -140,7 +141,7 @@ class ExportController(QObject):
             self.sig_export_failed.emit("video", message)
             return None
         self._video_task_id = task_id
-        self._titles[task_id] = title
+        self._titles[task_id] = localized_title
         self._remember_video_defaults(options)
         self.sig_export_started.emit("video")
         return task_id
@@ -202,15 +203,16 @@ class ExportController(QObject):
                 return None
             self._data_task_id = None
         track_copy = track_set.copy()
+        data_title = self.tr("导出数据")
         try:
             task_id = self._task_manager.submit(
                 "export_data",
-                "导出数据",
+                data_title,
                 lambda ctx, ts=track_copy, tb=timebase, cal=calibration, opts=options: export_metrics_data(
                     ctx, track_set=ts, timebase=tb, calibration=cal, options=opts
                 ),
                 exclusive_key="export_data",
-                on_success=lambda result: self._on_success("data", result, "导出数据"),
+                on_success=lambda result, t=data_title: self._on_success("data", result, t),
                 on_finish=lambda snapshot: self._on_finish("data", snapshot),
             )
         except TaskConflictError as exc:

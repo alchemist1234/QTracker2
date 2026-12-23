@@ -55,7 +55,8 @@ class AboutDialog(QDialog):
             self.user_guide_button,
             self.third_party_button,
         )
-        button_width = max(128, max(button.sizeHint().width() for button in action_buttons) + 8)
+        hint_width = max(button.sizeHint().width() for button in action_buttons)
+        button_width = max(96, min(hint_width + 8, 140))
         for button in action_buttons:
             button.setFixedWidth(button_width)
         button_row = QHBoxLayout()
@@ -65,7 +66,8 @@ class AboutDialog(QDialog):
             button_row.addWidget(button)
         button_row.addStretch(1)
         layout.addLayout(button_row)
-        dialog_width = max(440, button_width * 3 + 8 * 2 + 64)
+        layout.setContentsMargins(16, 12, 16, 12)
+        dialog_width = max(440, button_width * 3 + 8 * 2 + 32)
         self.setFixedSize(dialog_width, 300)
 
     def _open_path(self, path) -> None:

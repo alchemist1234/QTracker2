@@ -1144,7 +1144,7 @@ class DocumentController(QObject):
             doc_ref = doc
             task_id = self.task_manager.submit(
                 "autosave",
-                "自动保存",
+                self.tr("自动保存"),
                 lambda ctx, d=data_snapshot, pp=project_path, ui=ui_state, sid=session_id, ad=autosave_dir: write_autosave(
                     ad,
                     d,

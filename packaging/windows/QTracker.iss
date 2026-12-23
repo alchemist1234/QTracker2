@@ -46,6 +46,7 @@ Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 Source: "..\..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\docs\user-guide.md"; DestDir: "{app}\docs"; Flags: ignoreversion
+Source: "..\..\docs\user-guide.en.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\..\docs\formats.md"; DestDir: "{app}\docs"; Flags: ignoreversion
 Source: "..\..\packaging\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion
 

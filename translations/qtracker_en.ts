@@ -29,7 +29,7 @@
     </message>
     <message>
         <source>第三方许可与声明</source>
-        <translation>Third-party licenses and notices</translation>
+        <translation>Licenses</translation>
     </message>
     <message>
         <source>未找到第三方许可文件</source>
@@ -313,6 +313,22 @@
         <source>速度范围：下限 ~ 上限</source>
         <translation>Speed range: lower ~ upper</translation>
     </message>
+    <message>
+        <source>左上</source>
+        <translation>Top left</translation>
+    </message>
+    <message>
+        <source>左下</source>
+        <translation>Bottom left</translation>
+    </message>
+    <message>
+        <source>右上</source>
+        <translation>Top right</translation>
+    </message>
+    <message>
+        <source>右下</source>
+        <translation>Bottom right</translation>
+    </message>
 </context>
 <context>
     <name>DocumentController</name>
@@ -407,6 +423,21 @@
     <message>
         <source>已恢复到智能推荐前的参数</source>
         <translation>Restored parameters from before smart recommendation</translation>
+    </message>
+    <message>
+        <source>自动保存</source>
+        <translation>Autosave</translation>
+    </message>
+</context>
+<context>
+    <name>ExportController</name>
+    <message>
+        <source>导出视频</source>
+        <translation>Export video</translation>
+    </message>
+    <message>
+        <source>导出数据</source>
+        <translation>Export data</translation>
     </message>
 </context>
 <context>
@@ -716,6 +747,13 @@ Output: {out}</translation>
     <message>
         <source>导出数据</source>
         <translation>Export data</translation>
+    </message>
+</context>
+<context>
+    <name>FrameProvider</name>
+    <message>
+        <source>读取视频信息</source>
+        <translation>Reading video info</translation>
     </message>
 </context>
 <context>
@@ -1299,6 +1337,40 @@ All observations in these tracks will also be deleted. You can restore them with
     </message>
 </context>
 <context>
+    <name>MetricsController</name>
+    <message>
+        <source>计算指标</source>
+        <translation>Compute metrics</translation>
+    </message>
+</context>
+<context>
+    <name>MetricsTableModel</name>
+    <message>
+        <source>粒子 ID</source>
+        <translation>Particle ID</translation>
+    </message>
+    <message>
+        <source>帧</source>
+        <translation>Frame</translation>
+    </message>
+    <message>
+        <source>时间 (s)</source>
+        <translation>Time (s)</translation>
+    </message>
+    <message>
+        <source>距离 ({unit})</source>
+        <translation>Distance ({unit})</translation>
+    </message>
+    <message>
+        <source>速度 ({unit})</source>
+        <translation>Speed ({unit})</translation>
+    </message>
+    <message>
+        <source>角度 (°)</source>
+        <translation>Angle (°)</translation>
+    </message>
+</context>
+<context>
     <name>ParameterPanel</name>
     <message>
         <source>保存为…</source>
@@ -1598,11 +1670,11 @@ All observations in these tracks will also be deleted. You can restore them with
     </message>
     <message>
         <source>撤销推荐</source>
-        <translation>Undo recommendation</translation>
+        <translation>Undo</translation>
     </message>
     <message>
         <source>点击「✨ 智能推荐参数」或将粒子样本框选给软件，即可自动配置。</source>
-        <translation type="vanished">Click &quot;✨ Smart recommended parameters&quot; or pick particle samples on the canvas to configure automatically.</translation>
+        <translation type="vanished">Click "✨ Smart recommended parameters" or pick particle samples on the canvas to configure automatically.</translation>
     </message>
     <message>
         <source>只需描述画面中的粒子特征，系统会自动推导面积、分裂半径与背景/自适应核等底层参数。</source>
@@ -1750,7 +1822,7 @@ All observations in these tracks will also be deleted. You can restore them with
     </message>
     <message>
         <source>预设「{name}」已存在，是否覆盖？</source>
-        <translation>The preset &quot;{name}&quot; already exists. Overwrite it?</translation>
+        <translation>The preset "{name}" already exists. Overwrite it?</translation>
     </message>
     <message>
         <source>覆盖</source>
@@ -1758,19 +1830,58 @@ All observations in these tracks will also be deleted. You can restore them with
     </message>
     <message>
         <source>确定要删除预设「{name}」吗？此操作不可撤销。</source>
-        <translation>Delete the preset &quot;{name}&quot;? This cannot be undone.</translation>
+        <translation>Delete the preset "{name}"? This cannot be undone.</translation>
     </message>
     <message>
         <source>智能推荐</source>
-        <translation>Smart recommend</translation>
+        <translation>Suggest</translation>
     </message>
     <message>
         <source>拾取调参</source>
-        <translation>Pick to tune</translation>
+        <translation>Pick</translation>
     </message>
     <message>
         <source>点击「智能推荐」或将粒子样本框选给软件，即可自动配置。</source>
-        <translation type="vanished">Click &quot;Smart recommend&quot; or pick particle samples on the canvas to configure automatically.</translation>
+        <translation type="vanished">Click "Smart recommend" or pick particle samples on the canvas to configure automatically.</translation>
+    </message>
+    <message>
+        <source>大津 Otsu</source>
+        <translation>Otsu</translation>
+    </message>
+    <message>
+        <source>自适应</source>
+        <translation>Adaptive</translation>
+    </message>
+    <message>
+        <source>梯度（兼容旧版）</source>
+        <translation>Gradient (legacy)</translation>
+    </message>
+    <message>
+        <source>一阶</source>
+        <translation>1st</translation>
+    </message>
+    <message>
+        <source>二阶</source>
+        <translation>2nd</translation>
+    </message>
+    <message>
+        <source>恒速</source>
+        <translation>Constant velocity</translation>
+    </message>
+    <message>
+        <source>无预测</source>
+        <translation>None</translation>
+    </message>
+</context>
+<context>
+    <name>ParticleListModel</name>
+    <message>
+        <source>帧数</source>
+        <translation>Frames</translation>
+    </message>
+    <message>
+        <source>帧</source>
+        <translation>Range</translation>
     </message>
 </context>
 <context>
@@ -1876,6 +1987,13 @@ All observations in these tracks will also be deleted. You can restore them with
     </message>
 </context>
 <context>
+    <name>PreviewController</name>
+    <message>
+        <source>参数预览</source>
+        <translation>Parameter preview</translation>
+    </message>
+</context>
+<context>
     <name>ResultsDock</name>
     <message>
         <source>结果</source>
@@ -1953,6 +2071,26 @@ All observations in these tracks will also be deleted. You can restore them with
         <source>将结果面板停靠回主窗口底部</source>
         <translation type="vanished">Dock the results panel back to the bottom of the main window</translation>
     </message>
+    <message>
+        <source>轨迹数</source>
+        <translation>Tracks</translation>
+    </message>
+    <message>
+        <source>观测数</source>
+        <translation>Observations</translation>
+    </message>
+    <message>
+        <source>平均时长</source>
+        <translation>Avg duration</translation>
+    </message>
+    <message>
+        <source>平均速度</source>
+        <translation>Avg speed</translation>
+    </message>
+    <message>
+        <source>最大速度</source>
+        <translation>Max speed</translation>
+    </message>
 </context>
 <context>
     <name>SavePresetDialog</name>
@@ -2029,6 +2167,10 @@ Expected video: {w}×{h}, fps {fps}.</translation>
     <message>
         <source>时间 (s)</source>
         <translation>Time (s)</translation>
+    </message>
+    <message>
+        <source>({n} 条)</source>
+        <translation>({n} tracks)</translation>
     </message>
 </context>
 <context>
@@ -2159,6 +2301,49 @@ Expected video: {w}×{h}, fps {fps}.</translation>
     </message>
 </context>
 <context>
+    <name>TrackSummaryModel</name>
+    <message>
+        <source>粒子 ID</source>
+        <translation>Particle ID</translation>
+    </message>
+    <message>
+        <source>观测数</source>
+        <translation>Observations</translation>
+    </message>
+    <message>
+        <source>首帧</source>
+        <translation>First frame</translation>
+    </message>
+    <message>
+        <source>末帧</source>
+        <translation>Last frame</translation>
+    </message>
+    <message>
+        <source>持续时间 (s)</source>
+        <translation>Duration (s)</translation>
+    </message>
+    <message>
+        <source>路程 ({unit})</source>
+        <translation>Path length ({unit})</translation>
+    </message>
+    <message>
+        <source>净位移 ({unit})</source>
+        <translation>Net displacement ({unit})</translation>
+    </message>
+    <message>
+        <source>平均速度 ({unit})</source>
+        <translation>Mean speed ({unit})</translation>
+    </message>
+    <message>
+        <source>中位速度 ({unit})</source>
+        <translation>Median speed ({unit})</translation>
+    </message>
+    <message>
+        <source>最大速度 ({unit})</source>
+        <translation>Max speed ({unit})</translation>
+    </message>
+</context>
+<context>
     <name>WelcomePage</name>
     <message>
         <source>显微镜微纳粒子轨迹分析</source>
@@ -2199,6 +2384,14 @@ Expected video: {w}×{h}, fps {fps}.</translation>
     <message>
         <source>提示：可将视频或 .qtrk 项目文件拖放到窗口打开</source>
         <translation>Tip: drag and drop a video or .qtrk project file onto the window</translation>
+    </message>
+    <message>
+        <source>[项目]</source>
+        <translation>[Project]</translation>
+    </message>
+    <message>
+        <source>[视频]</source>
+        <translation>[Video]</translation>
     </message>
 </context>
 <context>
