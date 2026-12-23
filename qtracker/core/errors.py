@@ -96,3 +96,9 @@ class ExportError(QTrackerError):
     """Video/data export failure (unsupported codec, bad options, IO error)."""
 
     default_code = "export_error"
+
+
+class UpdateError(QTrackerError):
+    """Software update check/download/install failure."""
+
+    default_code = "update_error"

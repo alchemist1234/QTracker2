@@ -1304,6 +1304,26 @@ All observations in these tracks will also be deleted. You can restore them with
         <source>操作</source>
         <translation>Operations</translation>
     </message>
+    <message>
+        <source>检查更新…</source>
+        <translation>Check for Updates…</translation>
+    </message>
+    <message>
+        <source>自动更新</source>
+        <translation>Automatic Update</translation>
+    </message>
+    <message>
+        <source>无法启动更新安装：{message}</source>
+        <translation type="vanished">Unable to start update installation: {message}</translation>
+    </message>
+    <message>
+        <source>已打开安装镜像，请按提示完成更新。</source>
+        <translation>The installer image has been opened. Follow the prompts to finish updating.</translation>
+    </message>
+    <message>
+        <source>无法启动更新安装，请稍后重试，或前往发布页手动下载。</source>
+        <translation>Unable to start the update installer. Please try again later or download it manually from the releases page.</translation>
+    </message>
 </context>
 <context>
     <name>MessagePanel</name>
@@ -1674,7 +1694,7 @@ All observations in these tracks will also be deleted. You can restore them with
     </message>
     <message>
         <source>点击「✨ 智能推荐参数」或将粒子样本框选给软件，即可自动配置。</source>
-        <translation type="vanished">Click "✨ Smart recommended parameters" or pick particle samples on the canvas to configure automatically.</translation>
+        <translation type="vanished">Click &quot;✨ Smart recommended parameters&quot; or pick particle samples on the canvas to configure automatically.</translation>
     </message>
     <message>
         <source>只需描述画面中的粒子特征，系统会自动推导面积、分裂半径与背景/自适应核等底层参数。</source>
@@ -1822,7 +1842,7 @@ All observations in these tracks will also be deleted. You can restore them with
     </message>
     <message>
         <source>预设「{name}」已存在，是否覆盖？</source>
-        <translation>The preset "{name}" already exists. Overwrite it?</translation>
+        <translation>The preset &quot;{name}&quot; already exists. Overwrite it?</translation>
     </message>
     <message>
         <source>覆盖</source>
@@ -1830,7 +1850,7 @@ All observations in these tracks will also be deleted. You can restore them with
     </message>
     <message>
         <source>确定要删除预设「{name}」吗？此操作不可撤销。</source>
-        <translation>Delete the preset "{name}"? This cannot be undone.</translation>
+        <translation>Delete the preset &quot;{name}&quot;? This cannot be undone.</translation>
     </message>
     <message>
         <source>智能推荐</source>
@@ -1842,7 +1862,7 @@ All observations in these tracks will also be deleted. You can restore them with
     </message>
     <message>
         <source>点击「智能推荐」或将粒子样本框选给软件，即可自动配置。</source>
-        <translation type="vanished">Click "Smart recommend" or pick particle samples on the canvas to configure automatically.</translation>
+        <translation type="vanished">Click &quot;Smart recommend&quot; or pick particle samples on the canvas to configure automatically.</translation>
     </message>
     <message>
         <source>大津 Otsu</source>
@@ -2341,6 +2361,133 @@ Expected video: {w}×{h}, fps {fps}.</translation>
     <message>
         <source>最大速度 ({unit})</source>
         <translation>Max speed ({unit})</translation>
+    </message>
+</context>
+<context>
+    <name>UpdateDialog</name>
+    <message>
+        <source>检查更新</source>
+        <translation>Check for Updates</translation>
+    </message>
+    <message>
+        <source>正在检查更新…</source>
+        <translation>Checking for updates…</translation>
+    </message>
+    <message>
+        <source>前往发布页</source>
+        <translation>Open Releases Page</translation>
+    </message>
+    <message>
+        <source>关闭</source>
+        <translation>Close</translation>
+    </message>
+    <message>
+        <source>取消</source>
+        <translation>Cancel</translation>
+    </message>
+    <message>
+        <source>当前已是最新版本（v{version}）</source>
+        <translation>You are using the latest version (v{version})</translation>
+    </message>
+    <message>
+        <source>已检查 GitHub 最新发布：{name}</source>
+        <translation type="vanished">Checked latest GitHub release: {name}</translation>
+    </message>
+    <message>
+        <source>重新检查</source>
+        <translation>Check Again</translation>
+    </message>
+    <message>
+        <source>检查更新失败</source>
+        <translation>Failed to check for updates</translation>
+    </message>
+    <message>
+        <source>重试</source>
+        <translation>Retry</translation>
+    </message>
+    <message>
+        <source>发现新版本 v{latest}（当前版本 v{current}）</source>
+        <translation>New version v{latest} available (current version v{current})</translation>
+    </message>
+    <message>
+        <source>点击“下载并安装”，软件会自动下载、校验、安装更新并重新启动。</source>
+        <translation>Click &quot;Download and Install&quot; to download, verify, install the update and restart automatically.</translation>
+    </message>
+    <message>
+        <source>当前为源码运行环境，无法自动安装更新，请前往 GitHub Releases 下载安装包。</source>
+        <translation>Running from source, so automatic installation is unavailable. Download the installer from GitHub Releases.</translation>
+    </message>
+    <message>
+        <source>当前平台暂没有可直接下载的安装包，请前往发布页手动下载。</source>
+        <translation>No installer is available for this platform. Download it manually from the releases page.</translation>
+    </message>
+    <message>
+        <source>此版本未提供更新说明。</source>
+        <translation>No release notes are available for this version.</translation>
+    </message>
+    <message>
+        <source>下载并安装</source>
+        <translation>Download and Install</translation>
+    </message>
+    <message>
+        <source>稍后</source>
+        <translation>Later</translation>
+    </message>
+    <message>
+        <source>正在下载 v{version}…</source>
+        <translation>Downloading v{version}…</translation>
+    </message>
+    <message>
+        <source>安装包：{name}</source>
+        <translation>Installer: {name}</translation>
+    </message>
+    <message>
+        <source>取消下载</source>
+        <translation>Cancel Download</translation>
+    </message>
+    <message>
+        <source>已下载 {done} / {total}（{percent}%）</source>
+        <translation>Downloaded {done} / {total} ({percent}%)</translation>
+    </message>
+    <message>
+        <source>已下载 {done}</source>
+        <translation>Downloaded {done}</translation>
+    </message>
+    <message>
+        <source>下载完成，可以安装更新</source>
+        <translation>Download complete. Ready to install.</translation>
+    </message>
+    <message>
+        <source>新版本 v{version} 已下载并通过 SHA-256 校验。点击“安装并重启”后，QTracker 会自动关闭、安装更新并重新启动。</source>
+        <translation>Version v{version} has been downloaded and verified with SHA-256. Click &quot;Install and Restart&quot;; QTracker will close, install the update and restart automatically.</translation>
+    </message>
+    <message>
+        <source>新版本 v{version} 已下载（发布页未提供校验信息）。点击“安装并重启”后，QTracker 会自动关闭、安装更新并重新启动。</source>
+        <translation>Version v{version} has been downloaded (no checksum was provided by the release page). Click &quot;Install and Restart&quot;; QTracker will close, install the update and restart automatically.</translation>
+    </message>
+    <message>
+        <source>安装并重启</source>
+        <translation>Install and Restart</translation>
+    </message>
+    <message>
+        <source>下载更新失败</source>
+        <translation>Failed to download update</translation>
+    </message>
+    <message>
+        <source>重试下载</source>
+        <translation>Retry Download</translation>
+    </message>
+    <message>
+        <source>正在取消下载…</source>
+        <translation>Cancelling download…</translation>
+    </message>
+    <message>
+        <source>未发现新版本。</source>
+        <translation>No new version is available.</translation>
+    </message>
+    <message>
+        <source>请检查网络连接后重试。</source>
+        <translation>Check your network connection and try again.</translation>
     </message>
 </context>
 <context>

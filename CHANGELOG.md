@@ -2,6 +2,7 @@
 
 ## v3.6
 
+- 帮助菜单新增「检查更新…」：通过 GitHub Releases API 检查 `alchemist1234/QTracker2` 最新版本，API 限流/临时不可用时自动回退到 `releases.atom`；检查结果缓存 6 小时以限制请求频率，「重新检查」强制刷新；安装版支持后台下载、SHA-256 校验、自动静默安装并重启（Windows 使用 `SHA256SUMS.txt`/PowerShell 更新脚本，macOS 使用 dmg 替换 `.app`），源码运行时可跳转发布页下载。
 - 新增智能参数核心 `qtracker/core/detection/autotune.py`（无 Qt 依赖）：多帧图像统计画像（背景明暗极性、光照不均度、噪声 σ 与脉冲比例、多尺度典型粒径及粘连比例）、4 组候选检测参数无监督评分优选、相邻帧 KDTree 位移估计跟踪参数、基于用户样本框的局部特征反推（`infer_params_from_samples`）、5 项简明配置与标准 `AnalysisParams` 双向编译/反编译（`compile_semantic_to_params`/`extract_semantic_from_params`）以及预览诊断与修复建议（`diagnose_preview`）；高分辨率帧（>1280px）自动降采样评估并回缩尺度。
 - `DetectionPipeline.preview` 自动附带 `diagnostics`；`blobs.py` 过滤统计细分 `rejected_too_small`/`rejected_too_large` 及其最大/最小面积，用于精确给出修复建议。
 - 引擎与控制器：`analysis_runner.py` 新增 `sample_autotune_indices`/`run_autotune`（后台读取抽样帧、可取消）；`DocumentController` 新增 `request_autotune`（支持一键推荐与样本拾取、结果应用、撤销推荐恢复原参数、过期结果丢弃）；`AppSettings` 新增可选字段 `parameter_panel_mode`（默认 `simple`）与 `auto_tune_on_open`（默认 `false`）并接入偏好设置与 `docs/formats.md`。

@@ -45,7 +45,7 @@ from qtracker.core.video.writer import resolve_video_codec
 from qtracker.engine.tasks import TaskSnapshot, TaskState
 from qtracker.ui.canvas import CanvasTool, CanvasWidget
 from qtracker.ui.controllers import DocumentController, DocumentMode
-from qtracker.ui.dialogs import AboutDialog, ExportWizard, PreferencesDialog, SourceLocateDialog
+from qtracker.ui.dialogs import AboutDialog, ExportWizard, PreferencesDialog, SourceLocateDialog, UpdateDialog
 from qtracker.ui.panels import ParticleListPanel, ResultsDock, TaskCenter
 from qtracker.ui.panels.message_panel import MessagePanel
 from qtracker.ui.panels.parameter_panel import ParameterPanel
@@ -419,6 +419,7 @@ class MainWindow(QMainWindow):
         self.action_messages = self._action(self.tr("消息"), lambda: self._open_bottom_tab("messages"), icon=":/icon/messages")
         self.action_preferences = self._action(self.tr("偏好设置…"), self.open_preferences, QKeySequence.StandardKey.Preferences)
         self.action_preferences.setMenuRole(QAction.MenuRole.PreferencesRole)
+        self.action_check_updates = self._action(self.tr("检查更新…"), self.open_check_updates)
         self.action_about = self._action(self.tr("关于 QTracker"), self.open_about)
         self.action_about.setMenuRole(QAction.MenuRole.AboutRole)
         self.action_user_guide = self._action(self.tr("用户指南"), self.open_user_guide)
@@ -432,7 +433,7 @@ class MainWindow(QMainWindow):
             for name in (
                 "open_video open_project close_project save save_as export exit undo redo delete delete_tracks "
                 "select_all deselect tool_select tool_pan tool_add tool_roi tool_measure tool_sample zoom_fit zoom_100 "
-                "zoom_in zoom_out analyze cancel_analysis results tasks messages preferences about play"
+                "zoom_in zoom_out analyze cancel_analysis results tasks messages preferences check_updates about play"
             ).split()
         }
 
@@ -470,6 +471,7 @@ class MainWindow(QMainWindow):
             self.action_open_logs,
             self.action_third_party,
             None,
+            self.action_check_updates,
             self.action_about,
         ):
             self.menu_help.addAction(act) if act is not None else self.menu_help.addSeparator()
@@ -2127,6 +2129,41 @@ class MainWindow(QMainWindow):
                 install_system_theme_watcher(app, new_settings.theme)
             self.parameter_panel.set_auto_preview(bool(new_settings.auto_preview))
             self._set_status(self.tr("偏好设置已保存"))
+
+    def open_check_updates(self) -> None:
+        dialog = UpdateDialog(parent=self)
+        dialog.exec()
+        archive = dialog.pending_install_path()
+        if archive is None:
+            return
+        self._apply_downloaded_update(archive)
+
+    def _apply_downloaded_update(self, archive_path: Path) -> None:
+        from qtracker.update_install import launch_update_install
+
+        if not self.controller.maybe_save():
+            return
+        try:
+            scheduled = launch_update_install(archive_path)
+        except Exception as exc:
+            logger.exception("启动更新安装失败")
+            QMessageBox.critical(
+                self,
+                self.tr("自动更新"),
+                self.tr("无法启动更新安装，请稍后重试，或前往发布页手动下载。"),
+            )
+            return
+        if not scheduled:
+            QMessageBox.information(
+                self,
+                self.tr("自动更新"),
+                self.tr("已打开安装镜像，请按提示完成更新。"),
+            )
+            return
+        self.close()
+        app = QApplication.instance()
+        if app is not None:
+            app.quit()
 
     def open_about(self) -> None:
         dialog = AboutDialog(self)

@@ -53,6 +53,10 @@ def cache_dir() -> Path:
     return _ensure_app_named(_standard_location(QStandardPaths.StandardLocation.CacheLocation))
 
 
+def updates_dir() -> Path:
+    return cache_dir() / "updates"
+
+
 def bundled_presets_dir() -> Path:
     return Path(__file__).resolve().parent / "resources" / "presets"
 
