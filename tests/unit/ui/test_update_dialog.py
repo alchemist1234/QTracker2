@@ -6,10 +6,12 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QDialog
 
+from qtracker import __version__
 from qtracker.core import update as update_core
-from qtracker.core.config import AppSettings
+from qtracker.core.config import AppSettings, load_app_settings, save_app_settings
 from qtracker.core.errors import OperationCancelled, UpdateError
 from qtracker.ui.controllers import DocumentController
+from qtracker.ui.dialogs import PreferencesDialog
 from qtracker.ui.dialogs.update_dialog import UpdateDialog
 from qtracker.ui.main_window import MainWindow
 
@@ -85,6 +87,134 @@ def test_check_updates_action_opens_dialog_with_parent(qapp, qtbot, tmp_path, mo
         assert captured["parent"] is window
         assert captured["kwargs"] == {}
         assert captured["exec"] is True
+    finally:
+        ctrl.shutdown()
+        window.close()
+
+
+def test_preferences_auto_update_checkbox_roundtrip(qapp, qtbot, tmp_path):
+    dialog = PreferencesDialog()
+    qtbot.addWidget(dialog)
+    dialog.load_settings(AppSettings(), [])
+    assert dialog.auto_update_check.isChecked() is False
+    dialog.auto_update_check.setChecked(True)
+    settings = dialog.build_settings()
+    assert settings.auto_check_updates is True
+    path = tmp_path / "settings.json"
+    save_app_settings(path, settings)
+    loaded = load_app_settings(path)
+    assert loaded.auto_check_updates is True
+    assert AppSettings().auto_check_updates is False
+
+    dialog.load_settings(loaded, [])
+    assert dialog.auto_update_check.isChecked() is True
+    dialog.auto_update_check.setChecked(False)
+    assert dialog.build_settings().auto_check_updates is False
+
+
+def test_update_dialog_initial_info_skips_background_check(qapp, qtbot, tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(update_core, "check_for_update", lambda *a, **k: calls.append((a, k)))
+    info = _info()
+    dialog = UpdateDialog(
+        current_version="3.5.0",
+        system="win32",
+        machine="AMD64",
+        packaged=True,
+        updates_dir=tmp_path / "updates",
+        initial_info=info,
+    )
+    qtbot.addWidget(dialog)
+    assert dialog.state == "available"
+    assert calls == []
+    assert "3.6.0" in dialog.status_label.text()
+    assert dialog.primary_button.text() == "下载并安装"
+    dialog.close()
+
+
+def test_startup_update_check_shows_dialog_only_when_update_available(qapp, qtbot, tmp_path, monkeypatch):
+    ctrl = DocumentController(
+        app_settings=AppSettings(
+            auto_analyze_on_open=False,
+            auto_preview=False,
+            auto_check_updates=True,
+        ),
+        app_settings_path=tmp_path / "settings.json",
+        autosave_dir=tmp_path / "autosave",
+        presets_dir=tmp_path / "presets",
+    )
+    window = MainWindow(ctrl)
+    qtbot.addWidget(window)
+    calls = []
+    info = _info()
+
+    def fake_check(*args, **kwargs):
+        calls.append(kwargs)
+        return info
+
+    monkeypatch.setattr(update_core, "check_for_update", fake_check)
+    captured = {}
+
+    class FakeUpdateDialog:
+        def __init__(self, parent=None, **kwargs):
+            captured["parent"] = parent
+            captured["kwargs"] = kwargs
+
+        def exec(self):
+            captured["exec"] = True
+            return 0
+
+        def pending_install_path(self):
+            return None
+
+    monkeypatch.setattr("qtracker.ui.main_window.UpdateDialog", FakeUpdateDialog)
+    try:
+        window.start_startup_update_check()
+        qtbot.waitUntil(lambda: captured.get("exec") is True, timeout=3000)
+        assert captured["parent"] is window
+        assert captured["kwargs"]["initial_info"] is info
+        assert calls and calls[0]["current_version"] == __version__
+        assert calls[0]["force"] is True
+    finally:
+        ctrl.shutdown()
+        window.close()
+
+
+def test_startup_update_check_no_update_or_disabled_no_dialog(qapp, qtbot, tmp_path, monkeypatch):
+    calls = []
+    opened = []
+
+    class FakeUpdateDialog:
+        def __init__(self, *args, **kwargs):
+            opened.append(kwargs)
+
+    monkeypatch.setattr("qtracker.ui.main_window.UpdateDialog", FakeUpdateDialog)
+
+    ctrl = DocumentController(
+        app_settings=AppSettings(auto_preview=False, auto_check_updates=False),
+        app_settings_path=tmp_path / "settings.json",
+        autosave_dir=tmp_path / "autosave",
+        presets_dir=tmp_path / "presets",
+    )
+    window = MainWindow(ctrl)
+    qtbot.addWidget(window)
+    monkeypatch.setattr(update_core, "check_for_update", lambda *a, **k: calls.append(k) or _info())
+    try:
+        window.start_startup_update_check()
+        qtbot.wait(150)
+        assert calls == [] and opened == []
+
+        ctrl.reload_app_settings(AppSettings(auto_preview=False, auto_check_updates=True))
+        window.app_settings = ctrl.app_settings
+        monkeypatch.setattr(
+            update_core,
+            "check_for_update",
+            lambda *a, **k: calls.append(k) or _info("3.5.0"),
+        )
+        window.start_startup_update_check()
+        qtbot.waitUntil(lambda: len(calls) == 1, timeout=3000)
+        qtbot.wait(150)
+        assert opened == []
     finally:
         ctrl.shutdown()
         window.close()

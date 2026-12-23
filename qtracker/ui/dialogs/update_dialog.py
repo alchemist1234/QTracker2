@@ -56,6 +56,7 @@ class UpdateDialog(QDialog):
         packaged: bool | None = None,
         updates_dir: str | Path | None = None,
         auto_start: bool = True,
+        initial_info: update_core.UpdateInfo | None = None,
     ):
         super().__init__(parent)
         self.setWindowTitle(self.tr("检查更新"))
@@ -141,7 +142,13 @@ class UpdateDialog(QDialog):
         self.close_button.clicked.connect(self._on_close_clicked)
 
         self._set_notes("")
-        if auto_start:
+        if initial_info is not None:
+            self._info = initial_info
+            if initial_info.has_update:
+                self._show_available()
+            else:
+                self._show_up_to_date()
+        elif auto_start:
             self.start_check()
         else:
             self._show_checking()

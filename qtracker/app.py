@@ -184,6 +184,8 @@ def main(argv=None) -> int:
         )
         window = MainWindow(controller)
         window.show()
+        if getattr(settings, "auto_check_updates", False):
+            QTimer.singleShot(0, window.start_startup_update_check)
         if migration.migrated and settings.pending_migration_notice:
             QTimer.singleShot(
                 0,

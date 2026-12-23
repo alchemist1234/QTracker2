@@ -11,7 +11,7 @@
 JSON：`{schema_version:1, name, description, analysis: AnalysisParams, display: DisplaySettings|null}`。内置预设位于 `qtracker/resources/presets/`（`default`、`brightfield-microbeads`、`darkfield-fluorescence`、`fluid-tracer-fast`、`legacy-gradient`）；用户预设位于配置目录 `presets/*.qpreset`，同名保存会覆盖。
 
 ## 3. `settings.json`
-位于 `QStandardPaths.AppConfigLocation/QTracker/settings.json`；`schema_version=1`；字段包括 `language`、`theme`、`cache_budget_mb`、`auto_analyze_on_open`、`auto_preview`、`auto_tune_on_open`、`parameter_panel_mode`（`simple`/`expert`）、`autosave_interval_s`、`default_preset`、`log_level`、`recent_projects`/`recent_videos`（最多 10 项）、`last_open_dir`、`export_defaults`、`window_geometry`、`window_state`、`pending_migration_notice`。损坏文件会备份为 `.bak` 并重建默认。首次启动检测到旧 `config.ini` 时迁移为 `legacy-v2.qpreset` 并备份 `config.ini.v2.bak`。
+位于 `QStandardPaths.AppConfigLocation/QTracker/settings.json`；`schema_version=1`；字段包括 `language`、`theme`、`cache_budget_mb`、`auto_analyze_on_open`、`auto_preview`、`auto_tune_on_open`、`parameter_panel_mode`（`simple`/`expert`）、`auto_check_updates`、`autosave_interval_s`、`default_preset`、`log_level`、`recent_projects`/`recent_videos`（最多 10 项）、`last_open_dir`、`export_defaults`、`window_geometry`、`window_state`、`pending_migration_notice`。损坏文件会备份为 `.bak` 并重建默认。首次启动检测到旧 `config.ini` 时迁移为 `legacy-v2.qpreset` 并备份 `config.ini.v2.bak`。
 
 ## 4. 数据导出
 ### CSV

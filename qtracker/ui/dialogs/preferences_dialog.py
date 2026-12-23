@@ -43,6 +43,8 @@ class PreferencesDialog(QDialog):
         form.addRow("", self.auto_preview_check)
         self.auto_tune_check = QCheckBox(self.tr("打开视频后自动智能推荐参数"), self)
         form.addRow("", self.auto_tune_check)
+        self.auto_update_check = QCheckBox(self.tr("启动时自动检查更新"), self)
+        form.addRow("", self.auto_update_check)
         self.panel_mode_combo = QComboBox(self)
         self.panel_mode_combo.addItem(self.tr("智能简明（推荐）"), "simple")
         self.panel_mode_combo.addItem(self.tr("专业完整"), "expert")
@@ -75,6 +77,7 @@ class PreferencesDialog(QDialog):
         self.auto_analyze_check.setChecked(bool(settings.auto_analyze_on_open))
         self.auto_preview_check.setChecked(bool(settings.auto_preview))
         self.auto_tune_check.setChecked(bool(getattr(settings, "auto_tune_on_open", False)))
+        self.auto_update_check.setChecked(bool(getattr(settings, "auto_check_updates", False)))
         mode = getattr(settings, "parameter_panel_mode", "simple")
         self.panel_mode_combo.setCurrentIndex(max(0, self.panel_mode_combo.findData(mode)))
         self.autosave_spin.setValue(int(settings.autosave_interval_s))
@@ -101,6 +104,7 @@ class PreferencesDialog(QDialog):
                 "auto_analyze_on_open": bool(self.auto_analyze_check.isChecked()),
                 "auto_preview": bool(self.auto_preview_check.isChecked()),
                 "auto_tune_on_open": bool(self.auto_tune_check.isChecked()),
+                "auto_check_updates": bool(self.auto_update_check.isChecked()),
                 "parameter_panel_mode": self.panel_mode_combo.currentData() or "simple",
                 "autosave_interval_s": int(self.autosave_spin.value()),
                 "log_level": self.log_level_combo.currentData() or "INFO",

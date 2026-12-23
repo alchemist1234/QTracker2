@@ -50,6 +50,7 @@ class AppSettings(_Model):
     display_font_fallbacks: list[str] = Field(default_factory=list)
     parameter_panel_mode: Literal["simple", "expert"] = "simple"
     auto_tune_on_open: bool = False
+    auto_check_updates: bool = False
 
 
 class Preset(_Model):

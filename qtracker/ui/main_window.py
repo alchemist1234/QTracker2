@@ -5,6 +5,8 @@ from __future__ import annotations
 import base64
 import logging
 import math
+import queue
+import threading
 from fractions import Fraction
 from pathlib import Path
 
@@ -39,6 +41,7 @@ from PySide6.QtWidgets import (
 
 from qtracker import __version__
 from qtracker import app_paths
+from qtracker.core import update as update_core
 from qtracker.core.models import Calibration, FrameRange, ROI
 from qtracker.core.params import AnalysisParams, DisplaySettings
 from qtracker.core.video.writer import resolve_video_codec
@@ -156,6 +159,11 @@ class MainWindow(QMainWindow):
         self._bottom_expanded_height = 200
         self._unread_messages = 0
         self._applying_workspace_layout = False
+        self._startup_update_queue: queue.Queue = queue.Queue()
+        self._startup_update_seq = 0
+        self._startup_update_timer = QTimer(self)
+        self._startup_update_timer.setInterval(50)
+        self._startup_update_timer.timeout.connect(self._poll_startup_update)
 
         if controller is None:
             controller = DocumentController(
@@ -2138,6 +2146,53 @@ class MainWindow(QMainWindow):
             return
         self._apply_downloaded_update(archive)
 
+    def start_startup_update_check(self) -> None:
+        """Check for updates in the background when enabled in Preferences."""
+        if not bool(getattr(self.app_settings, "auto_check_updates", False)):
+            return
+        self._startup_update_seq += 1
+        seq = self._startup_update_seq
+        self._startup_update_timer.start()
+        threading.Thread(
+            target=self._run_startup_update_check,
+            args=(seq,),
+            daemon=True,
+            name="qtracker-startup-update-check",
+        ).start()
+
+    def _run_startup_update_check(self, seq: int) -> None:
+        try:
+            info = update_core.check_for_update(
+                current_version=__version__,
+                cache_path=app_paths.updates_dir() / "update_cache.json",
+                force=True,
+            )
+        except Exception as exc:  # noqa: BLE001 - background check must not interrupt startup
+            logger.info("启动时检查更新失败: %s", exc)
+            self._startup_update_queue.put((seq, None))
+            return
+        self._startup_update_queue.put((seq, info))
+
+    def _poll_startup_update(self) -> None:
+        while True:
+            try:
+                seq, info = self._startup_update_queue.get_nowait()
+            except queue.Empty:
+                break
+            if seq != self._startup_update_seq:
+                continue
+            self._startup_update_timer.stop()
+            if info is not None and info.has_update:
+                self._show_startup_update_dialog(info)
+            return
+
+    def _show_startup_update_dialog(self, info: update_core.UpdateInfo) -> None:
+        dialog = UpdateDialog(parent=self, initial_info=info)
+        dialog.exec()
+        archive = dialog.pending_install_path()
+        if archive is not None:
+            self._apply_downloaded_update(archive)
+
     def _apply_downloaded_update(self, archive_path: Path) -> None:
         from qtracker.update_install import launch_update_install
 
@@ -2211,6 +2266,8 @@ class MainWindow(QMainWindow):
         if not self.controller.maybe_save():
             event.ignore()
             return
+        self._startup_update_seq += 1
+        self._startup_update_timer.stop()
         try:
             self.app_settings.window_geometry = bytes(self.saveGeometry().toBase64()).decode("ascii")
             self.app_settings.window_state = bytes(self.saveState().toBase64()).decode("ascii")

@@ -42,6 +42,7 @@ QT_QPA_PLATFORM=offscreen uv run python app.py --smoke-test
 
 ## 检查更新
 - **帮助 → 检查更新…** 通过 GitHub Releases 检查 `alchemist1234/QTracker2` 的最新版本；API 限流或临时不可用时自动回退到 `releases.atom`，检查结果缓存 6 小时（“重新检查”可强制刷新）。
+- 偏好设置中可勾选 **启动时自动检查更新**：每次启动在后台检查，发现新版本时自动弹窗提示是否更新（检查失败不打扰用户）。
 - Windows 安装版与 macOS `.app` 安装版支持后台下载、SHA-256 校验、自动安装并重启；源码运行或暂无可直接安装的包时会引导前往 GitHub Releases 下载。
 - 更新缓存与下载文件位于应用缓存目录的 `updates/`。
 

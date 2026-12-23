@@ -2005,6 +2005,10 @@ All observations in these tracks will also be deleted. You can restore them with
         <source>参数面板默认模式</source>
         <translation>Default parameter panel mode</translation>
     </message>
+    <message>
+        <source>启动时自动检查更新</source>
+        <translation>Check for updates on startup</translation>
+    </message>
 </context>
 <context>
     <name>PreviewController</name>
