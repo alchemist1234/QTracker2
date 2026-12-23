@@ -16,7 +16,7 @@ jobs:
         include:
           - os: windows-latest
             artifact: qtracker-windows
-          - os: macos-14
+          - os: macos-15
             artifact: qtracker-macos-arm64
     runs-on: ${{ matrix.os }}
     env:
