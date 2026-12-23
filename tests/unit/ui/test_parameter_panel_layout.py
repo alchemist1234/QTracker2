@@ -96,13 +96,14 @@ def test_parameter_panel_fits_narrow_sidebar_without_horizontal_overflow(qapp, q
     assert panel.start_button.width() <= 180
     assert panel.start_button.width() < panel.analysis_tab.width() - 40
 
-    # Simple mode diameter min/max are on one row without inner px suffixes.
+    # Simple mode diameter min/max are stacked vertically (no inner px suffixes)
+    # so the narrow sidebar never needs a horizontal scrollbar.
     assert panel.simple_diameter_min_spin.suffix() == ""
     assert panel.simple_diameter_max_spin.suffix() == ""
-    assert abs(
-        panel.simple_diameter_min_spin.geometry().center().y()
-        - panel.simple_diameter_max_spin.geometry().center().y()
-    ) <= 2
+    assert (
+        panel.simple_diameter_max_spin.geometry().center().y()
+        - panel.simple_diameter_min_spin.geometry().center().y()
+    ) > 10
 
     # Removed help texts are no longer present in the analysis panel.
     label_texts = [lbl.text() for lbl in panel.analysis_tab.findChildren(type(panel.preview_label))]

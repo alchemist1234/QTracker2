@@ -1750,15 +1750,15 @@ All observations in these tracks will also be deleted. You can restore them with
     </message>
     <message>
         <source>光照不均 / 阴影校正</source>
-        <translation>Uneven lighting / shadow correction</translation>
+        <translation type="vanished">Uneven lighting / shadow correction</translation>
     </message>
     <message>
         <source>平滑去噪（减少背景噪点）</source>
-        <translation>Smoothing denoise (reduce background noise)</translation>
+        <translation type="vanished">Smoothing denoise (reduce background noise)</translation>
     </message>
     <message>
         <source>粘连 / 重叠粒子自动拆分</source>
-        <translation>Split touching / overlapping particles</translation>
+        <translation type="vanished">Split touching / overlapping particles</translation>
     </message>
     <message>
         <source>5. 粒子运动特点</source>
@@ -1818,11 +1818,11 @@ All observations in these tracks will also be deleted. You can restore them with
     </message>
     <message>
         <source>2. 粒子直径 (px)</source>
-        <translation>2. Particle diameter (px)</translation>
+        <translation type="vanished">2. Particle diameter (px)</translation>
     </message>
     <message>
         <source>允许短暂闪烁/遮挡</source>
-        <translation>Allow brief blinking/occlusion</translation>
+        <translation type="vanished">Allow brief blinking/occlusion</translation>
     </message>
     <message>
         <source>删除预设</source>
@@ -1891,6 +1891,30 @@ All observations in these tracks will also be deleted. You can restore them with
     <message>
         <source>无预测</source>
         <translation>None</translation>
+    </message>
+    <message>
+        <source>2. 粒子直径</source>
+        <translation>2. Particle diameter</translation>
+    </message>
+    <message>
+        <source>单位：像素 (px)</source>
+        <translation>Unit: pixels (px)</translation>
+    </message>
+    <message>
+        <source>光照不均校正</source>
+        <translation>Correct uneven illumination</translation>
+    </message>
+    <message>
+        <source>平滑去噪</source>
+        <translation>Smooth / denoise</translation>
+    </message>
+    <message>
+        <source>粘连粒子拆分</source>
+        <translation>Split touching particles</translation>
+    </message>
+    <message>
+        <source>允许闪烁/遮挡</source>
+        <translation>Allow blinking / occlusion</translation>
     </message>
 </context>
 <context>

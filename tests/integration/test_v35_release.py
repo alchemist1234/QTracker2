@@ -224,7 +224,9 @@ def test_packaging_files_and_build_dry_run(tmp_path):
     assert "release-assets" in release
     dry = _run([sys.executable, "scripts/build.py", "--dry-run", "--output-dir", str(tmp_path / "dist")])
     assert dry.returncode == 0, dry.stdout + dry.stderr
-    for flag in ("--standalone", "--enable-plugin=pyside6", "--nofollow-import-to=PySide6.QtQml", "favicon", "--windows-console-mode=disable"):
+    flags = ["--standalone", "--enable-plugin=pyside6", "--nofollow-import-to=PySide6.QtQml", "favicon"]
+    flags.append("--windows-console-mode=disable" if sys.platform == "win32" else "--macos-create-app-bundle")
+    for flag in flags:
         assert flag in dry.stdout
 
 
