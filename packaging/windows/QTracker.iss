@@ -1,6 +1,6 @@
 ; Inno Setup 6 script for QTracker (per-user by default, optional all-users install)
 #ifndef AppVersion
-  #define AppVersion "3.5.0"
+  #define AppVersion "3.0.0"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\..\dist\windows\QTracker-" + AppVersion

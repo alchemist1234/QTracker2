@@ -1,6 +1,6 @@
 """QTracker microscale particle tracking."""
 
-__version__ = "3.5.0"
+__version__ = "3.0.0"
 
 
 def build_info() -> dict:

@@ -29,7 +29,7 @@ def test_version_single_source():
     import tomllib
 
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert __version__ == "3.5.0"
+    assert __version__
     assert pyproject["project"]["version"] == __version__
 
 
@@ -40,7 +40,7 @@ def test_build_info_fields():
     for key in ("version", "build_sha", "qt_version", "pyside6_version", "python_version", "av_version"):
         assert key in info
     line = version_line()
-    assert line.startswith("QTracker 3.5.0")
+    assert line.startswith(f"QTracker {__version__}")
     assert "Qt " in line and "PySide6 " in line
 
 
@@ -59,7 +59,7 @@ def test_app_version_and_unknown_arg(tmp_path):
     env = {"QT_QPA_PLATFORM": "offscreen", "APPDATA": str(tmp_path / "a"), "LOCALAPPDATA": str(tmp_path / "l")}
     version = _run([sys.executable, "app.py", "--version"], env=env)
     assert version.returncode == 0
-    assert "QTracker 3.5.0" in version.stdout
+    assert f"QTracker {__version__}" in version.stdout
     assert "smoke" not in version.stdout.lower()
     unknown = _run([sys.executable, "app.py", "--no-such-option"], env=env)
     assert unknown.returncode == 2

@@ -1,6 +1,6 @@
 # QTracker
 
-QTracker 是一个面向显微镜微纳粒子视频的轨迹分析工具：输入视频，完成粒子检测、跟踪、手动校正、比例尺/帧率校准与运动指标计算，并导出标注视频和结构化数据。v3.5.0 提供全新 Qt/PySide6 界面、后台分析/渲染/导出、项目自动恢复、中文/英文界面、智能参数调参（一键推荐/样本拾取）与检查更新/自动更新，以及命令行工具。
+QTracker 是一个面向显微镜微纳粒子视频的轨迹分析工具：输入视频，完成粒子检测、跟踪、手动校正、比例尺/帧率校准与运动指标计算，并导出标注视频和结构化数据。v3.0.0 提供全新 Qt/PySide6 界面、后台分析/渲染/导出、项目自动恢复、中文/英文界面、智能参数调参（一键推荐/样本拾取）与检查更新/自动更新，以及命令行工具。
 
 QTracker is a desktop tool for detecting and tracking micro/nanoscale particles in microscopy videos. It provides a modern PySide6 interface, background analysis/rendering/export, crash-safe projects, Chinese/English UI and user guides, smart parameter tuning (one-click recommend / sample picking), update checking and auto-update, and a headless CLI.
 
@@ -21,8 +21,8 @@ QT_QPA_PLATFORM=offscreen uv run python app.py --smoke-test
 也可以 `uv run python -m qtracker.cli --version`。Linux 无显示环境可用 `QT_QPA_PLATFORM=offscreen`。
 
 ### 安装包
-- **Windows**：从 Releases 下载 `QTracker-Setup-3.5.0.exe`，运行安装；支持当前用户（默认）或所有用户安装，注册 `.qtrk` 项目文件关联和视频“打开方式”候选，不劫持默认播放器；卸载保留个人配置与恢复文件。
-- **macOS**：下载 `QTracker-3.5.0-arm64.dmg`（或对应架构），拖入 Applications；首次运行如为未签名版本，需在“系统设置 → 隐私与安全性”中允许打开（正式发布版经 Developer ID 签名与公证后可双击直接运行）。
+- **Windows**：从 Releases 下载 `QTracker-Setup-3.0.0.exe`，运行安装；支持当前用户（默认）或所有用户安装，注册 `.qtrk` 项目文件关联和视频“打开方式”候选，不劫持默认播放器；卸载保留个人配置与恢复文件。
+- **macOS**：下载 `QTracker-3.0.0-arm64.dmg`（或对应架构），拖入 Applications；首次运行如为未签名版本，需在“系统设置 → 隐私与安全性”中允许打开（正式发布版经 Developer ID 签名与公证后可双击直接运行）。
 - 其他平台可按下方“构建”使用 Nuitka/PyInstaller 从源码构建。
 
 ## 快速上手
@@ -107,7 +107,7 @@ powershell -ExecutionPolicy Bypass -File scripts/build_windows.ps1
 # macOS .app/.dmg + 签名公证
 bash scripts/build_macos.sh
 # 校验构建产物
-uv run python scripts/verify_bundle.py dist/windows/QTracker-3.5.0 --exe QTracker.exe
+uv run python scripts/verify_bundle.py dist/windows/QTracker-3.0.0 --exe QTracker.exe
 ```
 GitHub Actions：`.github/workflows/ci.yml` 在 Windows/macOS 跑 lint、翻译编译、测试与启动冒烟；`.github/workflows/release.yml` 在 `v*` tag 构建 Windows 安装包和 macOS dmg（有 secrets 时签名/公证），生成 `SHA256SUMS.txt` 并发布 Release。详见 [docs/dev/release.md](docs/dev/release.md)。
 

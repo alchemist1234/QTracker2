@@ -4,6 +4,8 @@ import sys
 import textwrap
 from pathlib import Path
 
+from qtracker import __version__
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -16,7 +18,7 @@ def test_app_version_cli():
         timeout=30,
     )
     assert result.returncode == 0
-    assert "QTracker 3.5.0" in result.stdout
+    assert f"QTracker {__version__}" in result.stdout
     assert "Qt " in result.stdout and "PySide6 " in result.stdout
 
 
