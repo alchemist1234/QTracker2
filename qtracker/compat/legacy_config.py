@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import configparser
+import io
 import logging
 import math
+import pickle
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 import sys
@@ -77,20 +80,158 @@ def _legacy_pickle_compat():
         for name in reversed(created):
             sys.modules.pop(name, None)
 
+_INI_ESCAPES = {
+    "a": 7,
+    "b": 8,
+    "f": 12,
+    "n": 10,
+    "r": 13,
+    "t": 9,
+    "v": 11,
+    '"': 34,
+    "?": 63,
+    "'": 39,
+    "\\": 92,
+}
+_OCTAL_DIGITS = set("01234567")
+_HEX_DIGITS = set("0123456789abcdefABCDEF")
+_PICKLE_MARKER = "PySide::PyObjectWrapper"
+_ALLOWED_PICKLE_GLOBALS = {
+    ("src.model.models", "GradientColor"),
+    ("PySide6.QtGui", "QColor"),
+}
+
+
+def _unescape_ini_text(text: str) -> str:
+    """Mirror Qt's INI unescaping (hex/octal escapes, line continuations)."""
+    result: list[str] = []
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch != "\\":
+            result.append(ch)
+            i += 1
+            continue
+        i += 1
+        if i >= len(text):
+            break
+        ch = text[i]
+        if ch == "x":
+            i += 1
+            value = 0
+            digits = 0
+            while i < len(text) and text[i] in _HEX_DIGITS:
+                value = (value << 4) + int(text[i], 16)
+                digits += 1
+                i += 1
+            if digits:
+                result.append(chr(value & 0xFFFF))
+        elif ch in _OCTAL_DIGITS:
+            value = 0
+            while i < len(text) and text[i] in _OCTAL_DIGITS:
+                value = (value << 3) + int(text[i], 8)
+                i += 1
+            result.append(chr(value & 0xFFFF))
+        elif ch in _INI_ESCAPES:
+            result.append(chr(_INI_ESCAPES[ch]))
+            i += 1
+        elif ch in "\r\n":
+            i += 1
+            if i < len(text) and text[i] in "\r\n" and text[i] != ch:
+                i += 1
+        else:
+            i += 1  # Qt skips unknown escapes
+    return "".join(result)
+
+
+def _find_pickle_start(data: bytes) -> int | None:
+    for index in range(len(data) - 1):
+        if data[index] == 0x80 and 2 <= data[index + 1] <= 5:
+            return index
+    return None
+
+
+class _LegacyUnpickler(pickle.Unpickler):
+    """Only allow the classes that legacy configs legitimately contain."""
+
+    def find_class(self, module: str, name: str):
+        if (module, name) not in _ALLOWED_PICKLE_GLOBALS:
+            raise pickle.UnpicklingError(f"旧配置包含不允许的对象: {module}.{name}")
+        return super().find_class(module, name)
+
+
+def _decode_legacy_pyobjects(text: str) -> list[Any]:
+    """Recover Python objects from ``@Variant(...PySide::PyObjectWrapper...)`` text.
+
+    PySide6 6.12 refuses to deserialize non-builtin Python objects from
+    QSettings, so the wrapper payload is unescaped and unpickled directly.
+    """
+    objects: list[Any] = []
+    pos = 0
+    while (index := text.find(_PICKLE_MARKER, pos)) >= 0:
+        pos = index + len(_PICKLE_MARKER)
+        data = _unescape_ini_text(text[pos:]).encode("latin-1", "replace")
+        start = _find_pickle_start(data)
+        if start is None:
+            continue
+        try:
+            objects.append(_LegacyUnpickler(io.BytesIO(data[start:])).load())
+        except Exception:
+            logger.debug("旧配置中的 Python 对象无法反序列化", exc_info=True)
+    return objects
+
+
+def _read_ini_raw_value(path: str, key: str) -> str | None:
+    section, _, option = key.partition("/")
+    parser = configparser.ConfigParser(interpolation=None, strict=False)
+    parser.optionxform = str  # type: ignore[assignment]
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            parser.read_file(handle)
+    except (OSError, configparser.Error):
+        return None
+    if not parser.has_section(section):
+        return None
+    if parser.has_option(section, option):
+        return parser.get(section, option, raw=True)
+    lowered = option.lower()
+    for name in parser.options(section):
+        if name.lower() == lowered:
+            return parser.get(section, name, raw=True)
+    return None
+
+
 class _Reader:
     def __init__(self, settings: QSettings):
         self.settings = settings
         self.raw: dict[str, Any] = {}
+        self._legacy_objects: dict[str, list[Any]] = {}
         try:
             self.all_keys = {str(key) for key in settings.allKeys()}
         except Exception:
             self.all_keys = set()
 
+    def _recover_legacy_objects(self, key: str) -> list[Any]:
+        if key not in self._legacy_objects:
+            raw_text = _read_ini_raw_value(self.settings.fileName(), key)
+            self._legacy_objects[key] = _decode_legacy_pyobjects(raw_text) if raw_text else []
+        return self._legacy_objects[key]
+
     def value(self, key: str, default=None):
         try:
             value = self.settings.value(key, default)
         except Exception:
-            value = default
+            # Qt 6.12: the first read after allKeys() may fail while lazily
+            # deserializing legacy values; the error is one-shot and a retry
+            # returns the actual value.
+            try:
+                value = self.settings.value(key, default)
+            except Exception:
+                value = default
+        if value is None or (isinstance(value, list) and any(item is None for item in value)):
+            recovered = self._recover_legacy_objects(key)
+            if recovered:
+                value = recovered
         self.raw[key] = value
         return value
 

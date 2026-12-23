@@ -10,6 +10,6 @@ and conditions of version 3 of the GNU General Public License, supplemented by
 the additional permissions listed below.
 
 For the full license text see the Qt/PySide6 distribution
-(PySide6-6.9.3.dist-info/licenses) or https://www.gnu.org/licenses/lgpl-3.0.txt.
+(PySide6-6.12.1.dist-info/licenses) or https://www.gnu.org/licenses/lgpl-3.0.txt.
 Qt is used under LGPLv3 via dynamic linking; users may replace the Qt shared
 libraries subject to the LGPLv3 relinking provisions.

@@ -6,7 +6,7 @@ and source distribution for full terms.
 
 | Component | Version / note | License | Usage |
 | --- | --- | --- | --- |
-| PySide6 / Qt 6 | 6.9.x | LGPLv3 / GPLv3 (commercial available) | Cross-platform GUI (dynamically linked Qt libraries). Users may replace Qt libraries as permitted by LGPLv3. |
+| PySide6 / Qt 6 | 6.12.x | LGPLv3 / GPLv3 (commercial available) | Cross-platform GUI (dynamically linked Qt libraries). Users may replace Qt libraries as permitted by LGPLv3. |
 | OpenCV (opencv-python-headless) | 4.14.x | Apache License 2.0 | Image filtering and video fixture tooling (no GUI plugin used). |
 | NumPy | 2.x | BSD-3-Clause | Numerical arrays and metrics computation. |
 | SciPy | 1.18.x | BSD-3-Clause | Distance transform / component splitting helpers. |

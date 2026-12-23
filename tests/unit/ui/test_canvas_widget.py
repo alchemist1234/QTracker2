@@ -236,6 +236,7 @@ def test_add_tool_image_coords_and_clamp(qtbot):
     press = QMouseEvent(
         QEvent.Type.MouseButtonPress,
         QPointF(-20, -10),
+        QPointF(-20, -10),
         Qt.MouseButton.LeftButton,
         Qt.MouseButton.LeftButton,
         Qt.KeyboardModifier.NoModifier,
@@ -244,6 +245,7 @@ def test_add_tool_image_coords_and_clamp(qtbot):
     assert adds[-1] == pytest.approx((0.0, 0.0))
     press2 = QMouseEvent(
         QEvent.Type.MouseButtonPress,
+        QPointF(500, 400),
         QPointF(500, 400),
         Qt.MouseButton.LeftButton,
         Qt.MouseButton.LeftButton,
@@ -388,6 +390,7 @@ def test_context_menu_actions_and_cursor_signal(qtbot):
     move_event = QMouseEvent(
         QEvent.Type.MouseMove,
         QPointF(150.0, 50.0),
+        QPointF(150.0, 50.0),
         Qt.MouseButton.NoButton,
         Qt.MouseButton.NoButton,
         Qt.KeyboardModifier.NoModifier,
@@ -398,6 +401,7 @@ def test_context_menu_actions_and_cursor_signal(qtbot):
     # outside image area
     move_event2 = QMouseEvent(
         QEvent.Type.MouseMove,
+        QPointF(350.0, 250.0),
         QPointF(350.0, 250.0),
         Qt.MouseButton.NoButton,
         Qt.MouseButton.NoButton,

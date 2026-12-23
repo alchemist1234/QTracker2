@@ -1,5 +1,9 @@
 # Changelog
 
+## 未发布
+
+- 依赖升级：PySide6 `>=6.9,<6.10` → `>=6.12,<6.13`（Qt 6.12.1）；`requirements-build.txt` 的 Nuitka 下限提升到 4.4。适配 Qt 6.12 `QSettings` 的懒反序列化行为，并为旧配置中的 Python 对象（速度渐变颜色）增加受限的安全解码；测试改用未弃用的 `QMouseEvent` 构造函数。
+
 ## v3.6
 
 - 帮助菜单新增「检查更新…」：通过 GitHub Releases API 检查 `alchemist1234/QTracker2` 最新版本，API 限流/临时不可用时自动回退到 `releases.atom`；检查结果缓存 6 小时以限制请求频率，「重新检查」强制刷新；安装版支持后台下载、SHA-256 校验、自动静默安装并重启（Windows 使用 `SHA256SUMS.txt`/PowerShell 更新脚本，macOS 使用 dmg 替换 `.app`），源码运行时可跳转发布页下载。

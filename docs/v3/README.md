@@ -44,7 +44,7 @@ flowchart LR
 | 项 | 决定 |
 | --- | --- |
 | 语言/运行时 | Python 3.12（保持），`uv` 管理依赖与虚拟环境 |
-| 界面 | PySide6（Qt 6.9+）；新代码不再提交 Qt Designer 生成的大块 `*_ui.py`（欢迎/主壳如用 Designer 管理 `.ui` 源文件并构建时生成） |
+| 界面 | PySide6（Qt 6.12+）；新代码不再提交 Qt Designer 生成的大块 `*_ui.py`（欢迎/主壳如用 Designer 管理 `.ui` 源文件并构建时生成） |
 | 核心包 | `qtracker/core/` 为纯 Python，**禁止 import PySide6/Qt**；由测试强制检查 |
 | 视频读写 | PyAV（FFmpeg）为主；`VideoSource` 抽象保留 OpenCV 回退实现的位置（v3.2 视需要补 `Cv2Source`） |
 | 图像处理 | `opencv-python-headless` + NumPy；SciPy 仅用于 `linear_sum_assignment`/`cKDTree` |
