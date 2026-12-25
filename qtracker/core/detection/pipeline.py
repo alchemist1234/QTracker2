@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 import cv2
@@ -21,6 +22,8 @@ from qtracker.core.detection.result import (
 from qtracker.core.errors import CoreValidationError
 from qtracker.core.models import ROI
 from qtracker.core.params import DetectionParams
+
+logger = logging.getLogger(__name__)
 
 
 class DetectionPipeline:
@@ -58,6 +61,7 @@ class DetectionPipeline:
             region = frame_rgb
             origin_x, origin_y = 0, 0
         gray = to_gray(region)
+        raw_gray = gray
         if params.background_correction:
             gray = background_correct(gray, int(params.background_kernel))
         if params.apply_hist_eq:
@@ -78,24 +82,28 @@ class DetectionPipeline:
             gray = cv2.GaussianBlur(
                 gray, (int(params.gaussian_blur), int(params.gaussian_blur)), 0
             )
-        return gray, region, origin_x, origin_y
+        return gray, raw_gray, origin_x, origin_y
 
     def _detect_internal(
         self, frame_rgb: np.ndarray, frame_index: int, roi: ROI | None
-    ) -> tuple[DetectionFrame, np.ndarray | None, dict[str, int]]:
+    ) -> tuple[DetectionFrame, np.ndarray | None, dict[str, int], np.ndarray]:
         params = self.params
-        gray, _, origin_x, origin_y = self._prepare_gray(frame_rgb, params, roi)
+        gray, raw_gray, origin_x, origin_y = self._prepare_gray(frame_rgb, params, roi)
         binary, _ = segment(gray, params)
         binary = morphology(binary, params)
         binary, xs, ys, areas, intensities, counts = detect_components(binary, gray, params)
+        if origin_x:
+            xs = xs + np.float32(origin_x)
+        if origin_y:
+            ys = ys + np.float32(origin_y)
         detections = DetectionFrame(
             frame=int(frame_index),
-            xs=(np.asarray(xs, dtype=np.float32) + np.float32(origin_x)),
-            ys=(np.asarray(ys, dtype=np.float32) + np.float32(origin_y)),
-            areas=np.asarray(areas, dtype=np.float32),
-            intensities=np.asarray(intensities, dtype=np.float32),
+            xs=xs,
+            ys=ys,
+            areas=areas,
+            intensities=intensities,
         )
-        return detections, binary, counts
+        return detections, binary, counts, raw_gray
 
     def detect(
         self,
@@ -106,7 +114,7 @@ class DetectionPipeline:
     ) -> DetectionFrame:
         if roi is not None and not isinstance(roi, ROI):
             raise CoreValidationError("roi 必须是 ROI 实例")
-        detections, _, _ = self._detect_internal(frame_rgb, frame_index, roi)
+        detections, _, _, _ = self._detect_internal(frame_rgb, frame_index, roi)
         return detections
 
     def preview(
@@ -115,11 +123,14 @@ class DetectionPipeline:
         frame_index: int,
         *,
         roi: ROI | None = None,
+        diagnose: bool = True,
     ) -> DetectionPreview:
         if roi is not None and not isinstance(roi, ROI):
             raise CoreValidationError("roi 必须是 ROI 实例")
         started = time.perf_counter()
-        detections, binary, counts = self._detect_internal(frame_rgb, frame_index, roi)
+        detections, binary, counts, raw_gray = self._detect_internal(
+            frame_rgb, frame_index, roi
+        )
         elapsed_ms = (time.perf_counter() - started) * 1000.0
         preview = DetectionPreview(
             frame=int(frame_index),
@@ -129,14 +140,16 @@ class DetectionPipeline:
             elapsed_ms=elapsed_ms,
             counts=counts,
         )
+        if not diagnose:
+            return preview
         try:
             from qtracker.core.detection.autotune import diagnose_preview
             from qtracker.core.params import AnalysisParams
 
-            gray_ref = to_gray(frame_rgb[roi.y:roi.y1, roi.x:roi.x1] if roi is not None else frame_rgb)
             preview.diagnostics = diagnose_preview(
-                preview, AnalysisParams(detection=self.params), gray_ref
+                preview, AnalysisParams(detection=self.params), raw_gray
             )
-        except Exception:
+        except Exception as exc:
+            logger.warning("预览诊断生成失败: %s", exc)
             preview.diagnostics = []
         return preview

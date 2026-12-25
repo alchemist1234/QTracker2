@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import multiprocessing
 import os
 import signal
 import sys
@@ -345,6 +346,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv=None) -> int:
+    multiprocessing.freeze_support()
     parser = build_parser()
     try:
         args = parser.parse_args(list(argv) if argv is not None else sys.argv[1:])

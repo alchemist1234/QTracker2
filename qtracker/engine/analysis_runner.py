@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import atexit
 import logging
 import math
 import multiprocessing
 import os
 import threading
 import time
+from collections import deque
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Sequence
@@ -19,7 +21,7 @@ from qtracker.core.errors import CoreValidationError, FrameOutOfRangeError, Oper
 from qtracker.core.models import ROI, TrackSet
 from qtracker.core.params import AnalysisParams, DetectionParams
 from qtracker.core.tracking import Tracker
-from qtracker.core.video.source import VideoSource, create_source
+from qtracker.core.video.source import VideoIndex, VideoSource, create_source
 from qtracker.engine.source_factory import ensure_frame_count
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -29,13 +31,128 @@ logger = logging.getLogger(__name__)
 
 SourceFactory = Callable[[str | Path], VideoSource]
 
+# Auto mode prefers threads for short tasks (spawn/pool startup dominates) and
+# a bounded persistent process pool for long batches to bypass the GIL.
+_AUTO_PROCESS_MIN_FRAMES = 256
+_AUTO_PROCESS_MIN_PIXELS = 250_000_000
+_MAX_PROCESS_WORKERS = 4
+_MAX_INFLIGHT_FACTOR = 2
+# Measured on the reference 1080p/1000-frame workload: explicit 4-worker spawn
+# pool reached ~1100 MB total tree RSS vs ~353 MB for the thread path, and was
+# slower due to Windows spawn/import overhead. Auto mode therefore reserves a
+# conservative parent footprint and refuses to auto-spawn when >=2 workers do
+# not fit in the 672.3 MB reference RSS budget; explicit execution="process"
+# remains available for capable hosts (and logs the estimate when over budget).
+_AUTO_TREE_RSS_BUDGET_MB = 672.3
+_AUTO_PARENT_RESERVE_MB = 360.0
+_AUTO_WORKER_RSS_ESTIMATE_MB = 190.0
+_PROCESS_STATE: dict[str, object] = {}
+
+
+def _planned_process_workers(worker_count: int) -> int:
+    return max(
+        1,
+        min(
+            int(worker_count),
+            max(1, (os.cpu_count() or 4) // 2),
+            _MAX_PROCESS_WORKERS,
+        ),
+    )
+
+
+def _auto_process_worker_cap() -> int:
+    available = max(0.0, _AUTO_TREE_RSS_BUDGET_MB - _AUTO_PARENT_RESERVE_MB)
+    return int(available // max(1.0, _AUTO_WORKER_RSS_ESTIMATE_MB))
+
+
+def _should_use_process(
+    execution: str,
+    *,
+    default_source_factory: bool,
+    worker_count: int,
+    chunk_count: int,
+    total_frames: int,
+    width: int,
+    height: int,
+) -> bool:
+    """Decide process vs thread pool for the detection stage."""
+    if not default_source_factory or worker_count <= 1:
+        return False
+    if execution == "process":
+        return True
+    if execution != "auto":
+        return False
+    if chunk_count <= 1 or total_frames < _AUTO_PROCESS_MIN_FRAMES:
+        return False
+    if _planned_process_workers(worker_count) > _auto_process_worker_cap():
+        return False
+    pixel_work = int(total_frames) * max(1, int(width)) * max(1, int(height))
+    return pixel_work >= _AUTO_PROCESS_MIN_PIXELS
+
 
 def default_worker_count() -> int:
     return max(1, min(os.cpu_count() or 4, 8))
 
 
-def plan_chunks(start: int, end: int, workers: int | None = None) -> list[tuple[int, int]]:
-    """Split ``[start, end)`` into contiguous frame chunks for parallel detection."""
+def _plan_chunks_with_keyframes(
+    start: int,
+    end: int,
+    target_size: int,
+    keyframes: np.ndarray,
+) -> list[tuple[int, int]] | None:
+    kfs = np.asarray(keyframes, dtype=np.int64)
+    kfs = kfs[(kfs > start) & (kfs < end)]
+    if kfs.size == 0:
+        return None
+    max_size = max(128, int(target_size))
+    chunks: list[tuple[int, int]] = []
+    cur = start
+    while cur < end:
+        target_end = min(end, cur + max(1, int(target_size)))
+        if target_end >= end:
+            chunks.append((cur, end))
+            break
+        allowed = min(end, cur + max_size)
+        lo = int(np.searchsorted(kfs, cur, side="right"))
+        hi = int(np.searchsorted(kfs, allowed, side="right"))
+        if lo < hi:
+            pos = int(np.searchsorted(kfs, target_end))
+            left = max(pos - 1, lo)
+            right = min(pos, hi - 1)
+            if left < lo:
+                choice = right
+            elif right >= hi or right < lo:
+                choice = left
+            else:
+                choice = (
+                    left
+                    if abs(int(kfs[left]) - target_end) <= abs(int(kfs[right]) - target_end)
+                    else right
+                )
+            cut = int(kfs[choice])
+        else:
+            cut = target_end
+        if cut <= cur or cut >= end:
+            cut = target_end if target_end > cur else end
+        chunks.append((cur, cut))
+        cur = cut
+    return chunks
+
+
+def plan_chunks(
+    start: int,
+    end: int,
+    workers: int | None = None,
+    *,
+    keyframes: np.ndarray | None = None,
+) -> list[tuple[int, int]]:
+    """Split ``[start, end)`` into contiguous frame chunks for parallel detection.
+
+    When sorted ``keyframes`` are supplied, internal chunk boundaries prefer
+    the nearest keyframe within the bounded chunk-size window so workers can
+    seek directly instead of decoding a full GOP of discarded frames. Chunk
+    sizes stay bounded (<= max(128, base chunk size)).
+    """
     if start < 0:
         raise CoreValidationError(f"起始帧不能为负: {start}")
     if end <= start:
@@ -48,6 +165,11 @@ def plan_chunks(start: int, end: int, workers: int | None = None) -> list[tuple[
     if len(chunks) > target_chunks:
         merged_size = math.ceil(total / target_chunks)
         chunks = [(s, min(end, s + merged_size)) for s in range(start, end, merged_size)]
+    if keyframes is not None and keyframes.size:
+        target_size = max(b - a for a, b in chunks)
+        aligned = _plan_chunks_with_keyframes(start, end, target_size, keyframes)
+        if aligned:
+            return aligned
     return chunks
 
 
@@ -67,35 +189,277 @@ def _report(task: "TaskContext", progress: float | None, message: str = "") -> N
         report(progress, message)
 
 
-def _detect_chunk_process(
+def _process_worker_init(
     source_path: str,
-    chunk: tuple[int, int],
     detection_dict: dict,
     roi: ROI | None,
-    cancel_proxy,
-):
+    index: VideoIndex | None,
+    frame_pts: np.ndarray | None,
+) -> None:
+    """Initialize a process-pool worker once (libraries, pipeline, index)."""
+    import cv2
+
+    cv2.setNumThreads(1)
+    pipeline = DetectionPipeline(DetectionParams.model_validate(detection_dict))
+    _PROCESS_STATE.clear()
+    _PROCESS_STATE.update(
+        {
+            "source_path": source_path,
+            "source": None,
+            "pipeline": pipeline,
+            "roi": roi,
+            "index": index,
+            "frame_pts": frame_pts,
+        }
+    )
+
+    def _close_source() -> None:
+        source = _PROCESS_STATE.get("source")
+        _PROCESS_STATE["source"] = None
+        if source is not None:
+            try:
+                source.close()
+            except Exception:
+                pass
+
+    atexit.register(_close_source)
+
+
+def _process_get_source() -> VideoSource:
+    source = _PROCESS_STATE.get("source")
+    if source is None:
+        source = create_source(str(_PROCESS_STATE["source_path"]))
+        _configure_source_index(
+            source,
+            _PROCESS_STATE.get("index"),  # type: ignore[arg-type]
+            _PROCESS_STATE.get("frame_pts"),  # type: ignore[arg-type]
+        )
+        _PROCESS_STATE["source"] = source
+    return source
+
+
+def _detect_chunk_worker(chunk: tuple[int, int], cancel_proxy) -> list[tuple]:
     """Top-level process-pool worker for a frame chunk (spawn-safe)."""
-    params = DetectionParams.model_validate(detection_dict)
-    pipeline = DetectionPipeline(params)
-    source = create_source(source_path)
-    results = []
-    try:
-        for frame in source.frames(chunk[0], chunk[1]):
-            if cancel_proxy.is_set():
-                raise OperationCancelled("视频检测已取消")
-            detection = pipeline.detect(frame.rgb, frame.index, roi=roi)
-            results.append(
-                (
-                    int(detection.frame),
-                    detection.xs,
-                    detection.ys,
-                    detection.areas,
-                    detection.intensities,
-                )
+    if not _PROCESS_STATE:
+        raise RuntimeError("分析进程未初始化")
+    pipeline: DetectionPipeline = _PROCESS_STATE["pipeline"]  # type: ignore[assignment]
+    roi: ROI | None = _PROCESS_STATE.get("roi")  # type: ignore[assignment]
+    source = _process_get_source()
+    results: list[tuple] = []
+    for frame in source.frames(chunk[0], chunk[1], cancel=cancel_proxy):
+        if cancel_proxy.is_set():
+            raise OperationCancelled("视频检测已取消")
+        detection = pipeline.detect(frame.rgb, frame.index, roi=roi)
+        results.append(
+            (
+                int(detection.frame),
+                detection.xs,
+                detection.ys,
+                detection.areas,
+                detection.intensities,
             )
-    finally:
-        source.close()
+        )
     return results
+
+
+def _configure_source_index(
+    source: VideoSource,
+    index: VideoIndex | None,
+    frame_pts: np.ndarray | None,
+) -> None:
+    if index is None:
+        return
+    setter = getattr(source, "set_precomputed_index", None)
+    if not callable(setter):
+        return
+    try:
+        setter(index, frame_pts)
+    except Exception:
+        logger.warning("应用预构建视频索引失败，源将自行建立索引", exc_info=True)
+
+
+def _run_process_detection(
+    task: "TaskContext",
+    *,
+    source_path: str,
+    params: AnalysisParams,
+    chunks: list[tuple[int, int]],
+    process_workers: int,
+    prebuilt_index: VideoIndex | None,
+    prebuilt_frame_pts: np.ndarray | None,
+) -> list[DetectionFrame]:
+    """Run parallel chunk detection in a bounded persistent process pool."""
+    total_frames = sum(b - a for a, b in chunks)
+    progress_lock = threading.Lock()
+    done_frames = 0
+    detections: list[DetectionFrame] = []
+    pending: deque[tuple[tuple[int, int], object]] = deque()
+    next_idx = 0
+    in_flight_limit = max(1, process_workers * _MAX_INFLIGHT_FACTOR)
+
+    mp_context = multiprocessing.get_context("spawn")
+    manager = None
+    cancel_proxy = None
+    stop_watch = threading.Event()
+    watcher = None
+    executor = None
+    try:
+        manager = mp_context.Manager()
+        cancel_proxy = manager.Event()
+        parent_cancel = getattr(task, "cancel_event", None)
+
+        def watch_cancel() -> None:
+            while not stop_watch.is_set():
+                if parent_cancel is not None and parent_cancel.is_set():
+                    try:
+                        cancel_proxy.set()
+                    except Exception:
+                        pass
+                    return
+                stop_watch.wait(0.02)
+
+        watcher = threading.Thread(
+            target=watch_cancel, name="qtracker-cancel-watch", daemon=True
+        )
+        watcher.start()
+        detection_dict = params.detection.model_dump(mode="json")
+        executor = ProcessPoolExecutor(
+            max_workers=process_workers,
+            mp_context=mp_context,
+            initializer=_process_worker_init,
+            initargs=(
+                str(Path(source_path)),
+                detection_dict,
+                params.roi,
+                prebuilt_index,
+                prebuilt_frame_pts,
+            ),
+        )
+
+        def submit_next() -> None:
+            nonlocal next_idx
+            while next_idx < len(chunks) and len(pending) < in_flight_limit:
+                chunk = chunks[next_idx]
+                future = executor.submit(_detect_chunk_worker, chunk, cancel_proxy)
+                pending.append((chunk, future))
+                next_idx += 1
+
+        submit_next()
+        while pending:
+            _check(task)
+            chunk, future = pending.popleft()
+            raw_results = future.result()
+            for frame_id, xs, ys, areas, intensities in raw_results:
+                detections.append(
+                    DetectionFrame(
+                        frame=frame_id,
+                        xs=xs,
+                        ys=ys,
+                        areas=areas,
+                        intensities=intensities,
+                    )
+                )
+            with progress_lock:
+                done_frames += chunk[1] - chunk[0]
+                _report(task, 0.9 * done_frames / max(1, total_frames), "检测中")
+            submit_next()
+            _check(task)
+        return detections
+    except BaseException:
+        if cancel_proxy is not None:
+            try:
+                cancel_proxy.set()
+            except Exception:
+                pass
+        for _, future in pending:
+            try:
+                future.cancel()
+            except Exception:
+                pass
+        raise
+    finally:
+        stop_watch.set()
+        if watcher is not None:
+            watcher.join(timeout=0.5)
+        if executor is not None:
+            executor.shutdown(wait=True, cancel_futures=True)
+        if manager is not None:
+            try:
+                manager.shutdown()
+            except Exception:
+                pass
+
+
+def _run_thread_detection(
+    task: "TaskContext",
+    *,
+    source_path: str | Path,
+    params: AnalysisParams,
+    chunks: list[tuple[int, int]],
+    worker_count: int,
+    source_factory: SourceFactory,
+    cancel_event: threading.Event | None,
+    prebuilt_index: VideoIndex | None,
+    prebuilt_frame_pts: np.ndarray | None,
+) -> list[DetectionFrame]:
+    total_frames = sum(b - a for a, b in chunks)
+    progress_lock = threading.Lock()
+    done_frames = 0
+    detections: list[DetectionFrame] = []
+    pending: deque[tuple[tuple[int, int], object]] = deque()
+    next_idx = 0
+    in_flight_limit = max(1, worker_count * _MAX_INFLIGHT_FACTOR)
+
+    def detect_chunk(chunk: tuple[int, int]) -> list[DetectionFrame]:
+        nonlocal done_frames
+        pipeline = DetectionPipeline(params.detection)
+        source = source_factory(source_path)
+        _configure_source_index(source, prebuilt_index, prebuilt_frame_pts)
+        results: list[DetectionFrame] = []
+        try:
+            for frame in source.frames(chunk[0], chunk[1], cancel=cancel_event):
+                _check(task)
+                detection = pipeline.detect(frame.rgb, frame.index, roi=params.roi)
+                results.append(detection)
+                with progress_lock:
+                    done_frames += 1
+                    _report(task, 0.9 * done_frames / max(1, total_frames), "检测中")
+        finally:
+            source.close()
+        return results
+
+    executor = ThreadPoolExecutor(
+        max_workers=worker_count, thread_name_prefix="qtracker-detect"
+    )
+
+    def submit_next() -> None:
+        nonlocal next_idx
+        while next_idx < len(chunks) and len(pending) < in_flight_limit:
+            chunk = chunks[next_idx]
+            future = executor.submit(detect_chunk, chunk)
+            pending.append((chunk, future))
+            next_idx += 1
+
+    try:
+        submit_next()
+        while pending:
+            _check(task)
+            _, future = pending.popleft()
+            detections.extend(future.result())
+            submit_next()
+            _check(task)
+        return detections
+    except BaseException:
+        if cancel_event is not None:
+            cancel_event.set()
+        for _, future in pending:
+            try:
+                future.cancel()
+            except Exception:
+                pass
+        raise
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
 
 
 def run_analysis(
@@ -109,9 +473,12 @@ def run_analysis(
 ) -> TrackSet:
     """Run detection and tracking over the requested frame range.
 
-    ``execution`` is ``auto`` (process pool for large frame ranges to bypass the
-    GIL, threads for small ranges), ``thread`` or ``process``. Custom
-    ``source_factory`` always uses threads (factories are not spawn-picklable).
+    ``execution`` is ``"auto"`` (threads for short/small workloads; a
+    memory-budgeted persistent process pool only for large pixel-heavy batches
+    on hosts where >=2 workers fit the 672.3 MB reference RSS budget),
+    ``"thread"``, or ``"process"`` (explicit override; logs when its estimated
+    peak RSS exceeds the reference budget). Custom ``source_factory`` always
+    uses threads (factories are not spawn-picklable).
     """
     if not isinstance(params, AnalysisParams):
         raise CoreValidationError("run_analysis 需要 AnalysisParams")
@@ -120,7 +487,12 @@ def run_analysis(
     params = params.model_copy(deep=True)
     cancel_event = getattr(task, "cancel_event", None)
 
-    # Probe metadata and resolve exact frame range
+    # Probe metadata and resolve exact frame range. Build the seek index at
+    # most once in the parent when chunked/offset work needs it, then share it
+    # with workers so they never re-demux the whole file per chunk.
+    prebuilt_index: VideoIndex | None = None
+    prebuilt_frame_pts: np.ndarray | None = None
+    chunks: list[tuple[int, int]] = []
     probe = source_factory(source_path)
     try:
         meta = probe.meta
@@ -148,6 +520,23 @@ def run_analysis(
                 raise CoreValidationError(
                     f"分析 ROI {params.roi.to_list()} 超出视频画面 {meta.width}x{meta.height}"
                 )
+        if end > start and source_factory is create_source:
+            planned = plan_chunks(start, end, workers)
+            needs_index = start > 0 or len(planned) > 1
+            if probe.index is None and needs_index:
+                _check(task)
+                _report(task, 0.0, "读取视频索引")
+                probe.ensure_index(cancel=cancel_event)
+            if probe.index is not None:
+                prebuilt_index = probe.index
+                prebuilt_frame_pts = getattr(probe, "frame_pts", None)
+                chunks = plan_chunks(
+                    start, end, workers, keyframes=prebuilt_index.keyframes
+                )
+            else:
+                chunks = planned
+        elif end > start:
+            chunks = plan_chunks(start, end, workers)
     finally:
         probe.close()
 
@@ -157,123 +546,69 @@ def run_analysis(
 
     _check(task)
     _report(task, 0.0, "检测中")
-    chunks = plan_chunks(start, end, workers)
+    if not chunks:
+        chunks = plan_chunks(start, end, workers)
     if not chunks:
         raise CoreValidationError("无法生成检测分块")
     worker_base = default_worker_count() if workers is None else max(1, int(workers))
     worker_count = max(1, min(worker_base, len(chunks)))
-
-    progress_lock = threading.Lock()
-    done_frames = 0
-    detections: list[DetectionFrame] = []
-    use_process = (
-        execution == "process"
-        and source_factory is create_source
-        and worker_count > 1
+    default_source_factory = source_factory is create_source
+    use_process = _should_use_process(
+        execution,
+        default_source_factory=default_source_factory,
+        worker_count=worker_count,
+        chunk_count=len(chunks),
+        total_frames=total_frames,
+        width=meta.width,
+        height=meta.height,
     )
 
+    detections: list[DetectionFrame] = []
     if use_process:
-        process_workers = max(1, min(worker_count, max(1, (os.cpu_count() or 4) // 2), 4))
-        mp_context = multiprocessing.get_context("spawn")
-        manager = mp_context.Manager()
-        cancel_proxy = manager.Event()
-        parent_cancel = getattr(task, "cancel_event", None)
-        stop_watch = threading.Event()
-
-        def watch_cancel() -> None:
-            while not stop_watch.is_set():
-                if parent_cancel is not None and parent_cancel.is_set():
-                    cancel_proxy.set()
-                    return
-                time.sleep(0.02)
-
-        watcher = threading.Thread(
-            target=watch_cancel, name="qtracker-cancel-watch", daemon=True
+        worker_count = max(1, min(worker_count, len(chunks)))
+        process_workers = _planned_process_workers(worker_count)
+        estimated_tree_mb = (
+            _AUTO_PARENT_RESERVE_MB
+            + process_workers * _AUTO_WORKER_RSS_ESTIMATE_MB
         )
-        watcher.start()
-        executor = ProcessPoolExecutor(max_workers=process_workers, mp_context=mp_context)
-        detection_dict = params.detection.model_dump(mode="json")
-        futures = [
-            executor.submit(
-                _detect_chunk_process,
-                str(Path(source_path)),
-                chunk,
-                detection_dict,
-                params.roi,
-                cancel_proxy,
+        if estimated_tree_mb > _AUTO_TREE_RSS_BUDGET_MB:
+            logger.warning(
+                "进程池预计峰值内存 %.0f MB 超过参考预算 %.1f MB（process_workers=%d）",
+                estimated_tree_mb,
+                _AUTO_TREE_RSS_BUDGET_MB,
+                process_workers,
             )
-            for chunk in chunks
-        ]
         try:
-            for chunk, future in zip(chunks, futures):
-                _check(task)
-                raw_results = future.result()
-                for frame_id, xs, ys, areas, intensities in raw_results:
-                    detections.append(
-                        DetectionFrame(
-                            frame=frame_id,
-                            xs=xs,
-                            ys=ys,
-                            areas=areas,
-                            intensities=intensities,
-                        )
-                    )
-                with progress_lock:
-                    done_frames += chunk[1] - chunk[0]
-                    _report(task, 0.9 * done_frames / total_frames, "检测中")
-                _check(task)
-        except BaseException:
-            cancel_proxy.set()
-            for future in futures:
-                future.cancel()
+            detections = _run_process_detection(
+                task,
+                source_path=str(Path(source_path)),
+                params=params,
+                chunks=chunks,
+                process_workers=process_workers,
+                prebuilt_index=prebuilt_index,
+                prebuilt_frame_pts=prebuilt_frame_pts,
+            )
+        except (OperationCancelled, CoreValidationError):
             raise
-        finally:
-            stop_watch.set()
-            watcher.join(timeout=0.5)
-            if parent_cancel is not None and parent_cancel.is_set():
-                cancel_proxy.set()
-            executor.shutdown(wait=True, cancel_futures=True)
-            try:
-                manager.shutdown()
-            except Exception:
-                pass
-    else:
-        def detect_chunk(chunk: tuple[int, int]) -> list[DetectionFrame]:
-            nonlocal done_frames
-            chunk_start, chunk_end = chunk
-            pipeline = DetectionPipeline(params.detection)
-            source = source_factory(source_path)
-            results: list[DetectionFrame] = []
-            try:
-                for frame in source.frames(chunk_start, chunk_end, cancel=cancel_event):
-                    _check(task)
-                    if frame.index < start or frame.index >= end:
-                        continue
-                    detection = pipeline.detect(frame.rgb, frame.index, roi=params.roi)
-                    results.append(detection)
-                    with progress_lock:
-                        done_frames += 1
-                        _report(task, 0.9 * done_frames / total_frames, "检测中")
-            finally:
-                source.close()
-            return results
-
-        executor = ThreadPoolExecutor(
-            max_workers=worker_count, thread_name_prefix="qtracker-detect"
+        except Exception:
+            if execution != "auto":
+                raise
+            logger.warning("自动进程池检测失败，回退到线程模式", exc_info=True)
+            _check(task)
+            _report(task, 0.0, "检测中")
+            use_process = False
+    if not use_process:
+        detections = _run_thread_detection(
+            task,
+            source_path=source_path,
+            params=params,
+            chunks=chunks,
+            worker_count=worker_count,
+            source_factory=source_factory,
+            cancel_event=cancel_event,
+            prebuilt_index=prebuilt_index,
+            prebuilt_frame_pts=prebuilt_frame_pts,
         )
-        futures = [executor.submit(detect_chunk, chunk) for chunk in chunks]
-        try:
-            for future in futures:
-                _check(task)
-                detections.extend(future.result())
-        except BaseException:
-            if cancel_event is not None:
-                cancel_event.set()
-            for future in futures:
-                future.cancel()
-            raise
-        finally:
-            executor.shutdown(wait=False, cancel_futures=True)
 
     _check(task)
 

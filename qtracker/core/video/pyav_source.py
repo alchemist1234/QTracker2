@@ -245,6 +245,51 @@ class PyAVSource(VideoSource):
             pass
         return None
 
+    @property
+    def frame_pts(self) -> np.ndarray | None:
+        return self._frame_pts
+
+    def set_precomputed_index(
+        self, index: VideoIndex, frame_pts: np.ndarray | None = None
+    ) -> None:
+        """Install an already-built index (and optional packet PTS map).
+
+        Lets workers seek into their chunk without re-demuxing the whole file.
+        ``frame_pts`` must be the sorted per-frame PTS array matching
+        ``index.frame_count``; when omitted, seeking stays conservative and
+        decodes from the start while still sharing frame metadata.
+        """
+        if not isinstance(index, VideoIndex):
+            raise ValueError("set_precomputed_index 需要 VideoIndex")
+        pts_arr = None
+        if frame_pts is not None:
+            candidate = np.asarray(frame_pts, dtype=np.int64)
+            if candidate.ndim == 1 and candidate.size == int(index.frame_count):
+                pts_arr = candidate
+        self._close_decoder()
+        self._index = index
+        self._frame_pts = pts_arr
+        self._pts_to_index = None
+        self.meta = replace(
+            self.meta,
+            frame_count=index.frame_count,
+            is_vfr=index.is_vfr,
+        )
+        self._current_frame = None
+        self._current_index = -1
+
+    def _frame_index_from_pts(self, pts: int | None) -> int | None:
+        if pts is None:
+            return None
+        value = int(pts)
+        if self._pts_to_index is not None:
+            return self._pts_to_index.get(value)
+        if self._frame_pts is not None and self._frame_pts.size:
+            pos = int(np.searchsorted(self._frame_pts, value))
+            if pos < self._frame_pts.size and int(self._frame_pts[pos]) == value:
+                return pos
+        return None
+
     # ----- indexing ------------------------------------------------------
     def ensure_index(
         self,
@@ -434,7 +479,7 @@ class PyAVSource(VideoSource):
                     raise
                 except Exception as exc:
                     raise DecodeError(f"无法打开或定位视频: {self.path} ({exc})", cause=exc) from exc
-                use_pts_map = self._pts_to_index is not None
+                use_pts_map = self._pts_to_index is not None or self._frame_pts is not None
 
                 try:
                     for raw_frame in local_container.decode(stream):
@@ -442,7 +487,7 @@ class PyAVSource(VideoSource):
                             raise OperationCancelled("视频读取已取消")
                         frame_index = None
                         if use_pts_map and raw_frame.pts is not None:
-                            frame_index = self._pts_to_index.get(int(raw_frame.pts))
+                            frame_index = self._frame_index_from_pts(int(raw_frame.pts))
                         if frame_index is None:
                             frame_index = local_index
                         local_index = frame_index + 1
@@ -541,8 +586,8 @@ class PyAVSource(VideoSource):
                     f"解码视频帧 {index} 失败: {self.path} ({exc})", cause=exc
                 ) from exc
             frame_index = None
-            if self._pts_to_index is not None and raw_frame.pts is not None:
-                frame_index = self._pts_to_index.get(int(raw_frame.pts))
+            if (self._pts_to_index is not None or self._frame_pts is not None) and raw_frame.pts is not None:
+                frame_index = self._frame_index_from_pts(int(raw_frame.pts))
             if frame_index is None:
                 frame_index = self._decoder_index
             self._decoder_index = frame_index + 1

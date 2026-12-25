@@ -9,6 +9,7 @@ out
 .pytest_cache/
 .ruff_cache/
 *.pyc
+.workbuddy
 
 # Local standalone/installer build outputs
 dist/

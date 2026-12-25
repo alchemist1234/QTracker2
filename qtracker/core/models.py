@@ -203,6 +203,31 @@ class Track:
         self.ys.setflags(write=False)
         self.sources.setflags(write=False)
 
+    @classmethod
+    def _from_trusted(
+        cls, track_id: int, frames, xs, ys, sources=None
+    ) -> "Track":
+        """Internal constructor for arrays produced by trusted core paths.
+
+        The caller must run ``TrackSet.validate()`` (which calls
+        ``Track.validate()``) before exposing the data; this avoids duplicate
+        validation while constructing analysis results.
+        """
+        obj = cls.__new__(cls)
+        obj.id = int(track_id)
+        obj.frames = np.ascontiguousarray(frames, dtype=np.int32).reshape(-1)
+        obj.xs = np.ascontiguousarray(xs, dtype=np.float32).reshape(-1)
+        obj.ys = np.ascontiguousarray(ys, dtype=np.float32).reshape(-1)
+        if sources is None:
+            obj.sources = np.zeros(len(obj.frames), dtype=np.uint8)
+        else:
+            obj.sources = np.ascontiguousarray(sources, dtype=np.uint8).reshape(-1)
+        obj.frames.setflags(write=False)
+        obj.xs.setflags(write=False)
+        obj.ys.setflags(write=False)
+        obj.sources.setflags(write=False)
+        return obj
+
     def __len__(self) -> int:
         return int(len(self.frames))
 
@@ -326,12 +351,13 @@ class TrackSet:
 
     # ----- index helpers -------------------------------------------------
     def _index_add(self, track: Track) -> None:
-        for obs_index, frame in enumerate(track.frames):
-            self._frame_index.setdefault(int(frame), []).append((track.id, int(obs_index)))
+        tid = track.id
+        frame_index = self._frame_index
+        for obs_index, frame in enumerate(track.frames.tolist()):
+            frame_index.setdefault(frame, []).append((tid, obs_index))
 
     def _index_remove(self, track: Track) -> None:
-        for frame in track.frames:
-            frame = int(frame)
+        for frame in track.frames.tolist():
             entries = self._frame_index.get(frame)
             if entries is None:
                 continue
@@ -340,6 +366,31 @@ class TrackSet:
                 self._frame_index[frame] = remaining
             else:
                 del self._frame_index[frame]
+
+    def _build_index_bulk(self, tracks: list[Track]) -> None:
+        self._frame_index.clear()
+        nonempty = [track for track in tracks if len(track)]
+        if not nonempty:
+            return
+        frames = np.concatenate([track.frames for track in nonempty]).astype(np.int64, copy=False)
+        tids = np.repeat(
+            np.asarray([track.id for track in nonempty], dtype=np.int64),
+            [len(track) for track in nonempty],
+        )
+        obs = np.concatenate([np.arange(len(track), dtype=np.int64) for track in nonempty])
+        order = np.argsort(frames, kind="stable")
+        frames = frames[order]
+        tids = tids[order]
+        obs = obs[order]
+        unique_frames, starts, counts = np.unique(frames, return_index=True, return_counts=True)
+        tids_list = tids.tolist()
+        obs_list = obs.tolist()
+        frame_index = self._frame_index
+        for frame, start, count in zip(
+            unique_frames.tolist(), starts.tolist(), counts.tolist()
+        ):
+            end = start + count
+            frame_index[int(frame)] = list(zip(tids_list[start:end], obs_list[start:end]))
 
     def rebuild_index(self) -> None:
         self._frame_index.clear()
@@ -352,6 +403,7 @@ class TrackSet:
         result = cls()
         seen: set[int] = set()
         max_id = 0
+        validated: list[Track] = []
         for track in tracks:
             if not isinstance(track, Track):
                 raise CoreValidationError("from_tracks 仅接受 Track 对象")
@@ -361,7 +413,8 @@ class TrackSet:
             seen.add(track.id)
             max_id = max(max_id, track.id)
             result._tracks[track.id] = track
-            result._index_add(track)
+            validated.append(track)
+        result._build_index_bulk(validated)
         minimum_next = max_id + 1 if max_id > 0 else 1
         if next_id is not None:
             if next_id < minimum_next:
@@ -371,6 +424,16 @@ class TrackSet:
             result.next_id = int(next_id)
         else:
             result.next_id = minimum_next
+        return result
+
+    @classmethod
+    def _from_trusted_tracks(cls, tracks: list[Track], *, next_id: int) -> "TrackSet":
+        """Internal fast constructor for tracks already validated by their owner."""
+        result = cls()
+        for track in tracks:
+            result._tracks[track.id] = track
+        result._build_index_bulk(tracks)
+        result.next_id = int(next_id)
         return result
 
     def to_csr(self) -> dict[str, np.ndarray]:
@@ -555,22 +618,32 @@ class TrackSet:
 
     def validate(self) -> None:
         total = 0
-        index_entries = 0
-        for track_id, track in self._tracks.items():
+        tracks = self._tracks
+        for track_id, track in tracks.items():
             if track_id != track.id:
                 raise CoreValidationError(f"轨迹键 {track_id} 与轨迹 ID {track.id} 不一致")
             track.validate()
             total += len(track)
-        for frame, entries in self._frame_index.items():
-            for track_id, obs_index in entries:
-                track = self._tracks.get(track_id)
-                if track is None or not (0 <= obs_index < len(track)):
-                    raise CoreValidationError(f"帧索引包含无效条目: frame={frame}, track={track_id}")
-                if int(track.frames[obs_index]) != frame:
-                    raise CoreValidationError(
-                        f"帧索引与轨迹数据不一致: frame={frame}, track={track_id}, obs={obs_index}"
-                    )
-                index_entries += 1
+        index_entries = 0
+        if self._frame_index:
+            frames_lists: dict[int, list[int]] = {
+                tid: track.frames.tolist() for tid, track in tracks.items()
+            }
+            lengths: dict[int, int] = {tid: len(values) for tid, values in frames_lists.items()}
+            for frame, entries in self._frame_index.items():
+                if not entries:
+                    continue
+                for track_id, obs_index in entries:
+                    track_frames = frames_lists.get(track_id)
+                    if track_frames is None or not (0 <= obs_index < lengths[track_id]):
+                        raise CoreValidationError(
+                            f"帧索引包含无效条目: frame={frame}, track={track_id}"
+                        )
+                    if track_frames[obs_index] != frame:
+                        raise CoreValidationError(
+                            f"帧索引与轨迹数据不一致: frame={frame}, track={track_id}, obs={obs_index}"
+                        )
+                    index_entries += 1
         if index_entries != total:
             raise CoreValidationError("帧索引条目数与观测总数不一致")
         if self.next_id < 1:

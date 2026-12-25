@@ -8,10 +8,226 @@ import math
 import cv2
 import numpy as np
 from scipy import ndimage
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components as sparse_connected_components
 
 from qtracker.core.params import DetectionParams, DetectionMode
 
 logger = logging.getLogger(__name__)
+
+# Sparse foreground labeling is used only for genuinely sparse masks; dense
+# masks fall back to OpenCV CCL to keep worst-case cost bounded.
+_SPARSE_MAX_PIXELS = 64_000
+_SPARSE_MAX_FRACTION = 0.02
+
+
+def _empty_detection_arrays() -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    empty = np.empty(0, dtype=np.float32)
+    return empty, empty.copy(), empty.copy(), empty.copy()
+
+
+def _finalize_detection_arrays(
+    xs: np.ndarray | list[float],
+    ys: np.ndarray | list[float],
+    areas: np.ndarray | list[float],
+    intensities: np.ndarray | list[float],
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    if len(xs) == 0:
+        return _empty_detection_arrays()
+    xs_arr = np.asarray(xs, dtype=np.float32)
+    ys_arr = np.asarray(ys, dtype=np.float32)
+    areas_arr = np.asarray(areas, dtype=np.float32)
+    ints_arr = np.asarray(intensities, dtype=np.float32)
+    order = np.lexsort((np.round(xs_arr, 3), np.round(ys_arr, 3)))
+    return xs_arr[order], ys_arr[order], areas_arr[order], ints_arr[order]
+
+
+def _sparse_connected_labels(
+    xs: np.ndarray, ys: np.ndarray, width: int, height: int
+) -> tuple[int, np.ndarray]:
+    """Label 8-connected foreground pixels using 4 forward-neighbor offsets.
+
+    The returned labels are remapped to raster first-pixel order so that
+    component processing order matches OpenCV's label scan order; this keeps
+    tie ordering deterministic and equivalent to the dense path.
+    """
+    n = int(xs.size)
+    if n == 0:
+        return 0, np.empty(0, dtype=np.int32)
+    lin = ys * width + xs
+    if n > 1 and not bool(np.all(lin[1:] > lin[:-1])):
+        order = np.lexsort((xs, ys))
+        xs = xs[order]
+        ys = ys[order]
+        lin = lin[order]
+    rows_parts: list[np.ndarray] = []
+    cols_parts: list[np.ndarray] = []
+    for dy, dx in ((0, 1), (1, -1), (1, 0), (1, 1)):
+        nx = xs + dx
+        ny = ys + dy
+        valid = (nx >= 0) & (nx < width) & (ny >= 0) & (ny < height)
+        idx = np.flatnonzero(valid)
+        if idx.size == 0:
+            continue
+        target = ny[idx] * width + nx[idx]
+        pos = np.searchsorted(lin, target)
+        np.minimum(pos, n - 1, out=pos)
+        equal = lin[pos] == target
+        if np.any(equal):
+            rows_parts.append(idx[equal])
+            cols_parts.append(pos[equal])
+    if rows_parts:
+        rows = np.concatenate(rows_parts)
+        cols = np.concatenate(cols_parts)
+        graph = coo_matrix(
+            (np.ones(rows.size, dtype=np.int8), (rows, cols)), shape=(n, n)
+        )
+        n_comp, labels = sparse_connected_components(graph, directed=False)
+        n_comp = int(n_comp)
+        labels = labels.astype(np.int32, copy=False)
+    else:
+        n_comp = n
+        labels = np.arange(n, dtype=np.int32)
+    if n_comp > 1:
+        first_idx = np.full(n_comp, n, dtype=np.int64)
+        np.minimum.at(first_idx, labels, np.arange(n, dtype=np.int64))
+        order = np.argsort(first_idx)
+        rank = np.empty(n_comp, dtype=np.int32)
+        rank[order] = np.arange(n_comp, dtype=np.int32)
+        labels = rank[labels]
+    return n_comp, labels
+
+
+def _detect_components_sparse(
+    binary: np.ndarray,
+    gray: np.ndarray,
+    params: DetectionParams,
+    counts: dict[str, int],
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
+    """Fast path for sparse foreground masks; returns None if not applicable."""
+    if binary.dtype != np.uint8 or binary.ndim != 2 or gray.ndim != 2 or gray.dtype != np.uint8:
+        return None
+    pts = cv2.findNonZero(binary)
+    if pts is None or len(pts) == 0:
+        return None
+    height, width = binary.shape[:2]
+    xs_all = pts[:, 0, 0].astype(np.int64)
+    ys_all = pts[:, 0, 1].astype(np.int64)
+    n_comp, labels = _sparse_connected_labels(xs_all, ys_all, width, height)
+    counts["components"] = int(n_comp)
+    areas = np.bincount(labels, minlength=n_comp).astype(np.int64)
+
+    small_mask = areas < params.min_area
+    large_mask = areas > params.max_area
+    n_small = int(np.count_nonzero(small_mask))
+    n_large = int(np.count_nonzero(large_mask))
+    counts["rejected_area"] += n_small + n_large
+    counts["rejected_too_small"] += n_small
+    counts["rejected_too_large"] += n_large
+    if n_small:
+        counts["rejected_small_max_area"] = int(areas[small_mask].max())
+    if n_large:
+        counts["rejected_large_min_area"] = int(areas[large_mask].min())
+    valid_idx = np.flatnonzero(~(small_mask | large_mask))
+    if valid_idx.size == 0:
+        return _empty_detection_arrays()
+
+    values_all = gray[ys_all, xs_all].astype(np.float64)
+    min_x = np.full(n_comp, width, dtype=np.int64)
+    max_x = np.full(n_comp, -1, dtype=np.int64)
+    min_y = np.full(n_comp, height, dtype=np.int64)
+    max_y = np.full(n_comp, -1, dtype=np.int64)
+    np.minimum.at(min_x, labels, xs_all)
+    np.maximum.at(max_x, labels, xs_all)
+    np.minimum.at(min_y, labels, ys_all)
+    np.maximum.at(max_y, labels, ys_all)
+    rel_x = xs_all - min_x[labels]
+    rel_y = ys_all - min_y[labels]
+    sum_lx = np.bincount(labels, weights=rel_x, minlength=n_comp)
+    sum_ly = np.bincount(labels, weights=rel_y, minlength=n_comp)
+    sum_v = np.bincount(labels, weights=values_all, minlength=n_comp)
+    area_f = areas.astype(np.float64)
+    cx_v = min_x.astype(np.float64) + sum_lx / area_f
+    cy_v = min_y.astype(np.float64) + sum_ly / area_f
+    intensity_v = sum_v / area_f
+    if params.subpixel:
+        min_val = np.full(n_comp, np.inf, dtype=np.float64)
+        np.minimum.at(min_val, labels, values_all)
+        weights = values_all - min_val[labels]
+        wsum = np.bincount(labels, weights=weights, minlength=n_comp)
+        wlx = np.bincount(labels, weights=weights * rel_x, minlength=n_comp)
+        wly = np.bincount(labels, weights=weights * rel_y, minlength=n_comp)
+        nonzero_w = wsum > 0.0
+        safe_w = np.where(nonzero_w, wsum, 1.0)
+        cx_sub = min_x.astype(np.float64) + wlx / safe_w
+        cy_sub = min_y.astype(np.float64) + wly / safe_w
+        cx_v = np.where(nonzero_w, cx_sub, cx_v)
+        cy_v = np.where(nonzero_w, cy_sub, cy_v)
+
+    split_area = float(np.pi * (1.05 * float(params.split_radius)) ** 2)
+    v_areas = areas[valid_idx]
+    split_needed = bool(params.split_enabled) and bool(np.any(v_areas >= split_area))
+    if not split_needed:
+        return _finalize_detection_arrays(
+            cx_v[valid_idx],
+            cy_v[valid_idx],
+            v_areas.astype(np.float64),
+            intensity_v[valid_idx],
+        )
+
+    # Splitting only applies to components at/above split_area; keep the exact
+    # marker/EDT path for those components and use precomputed stats elsewhere.
+    order_lab = np.argsort(labels, kind="stable")
+    sorted_labels = labels[order_lab]
+    starts = np.searchsorted(sorted_labels, np.arange(n_comp), side="left")
+    ends = np.searchsorted(sorted_labels, np.arange(n_comp), side="right")
+    xs_out: list[float] = []
+    ys_out: list[float] = []
+    areas_out: list[float] = []
+    ints_out: list[float] = []
+    for k, comp in enumerate(valid_idx.tolist()):
+        area_f_comp = float(v_areas[k])
+        if params.split_enabled and area_f_comp >= split_area:
+            idx = order_lab[starts[comp] : ends[comp]]
+            bx, by = int(min_x[comp]), int(min_y[comp])
+            w = int(max_x[comp] - min_x[comp] + 1)
+            h = int(max_y[comp] - min_y[comp] + 1)
+            comp_mask = np.zeros((h, w), dtype=bool)
+            comp_mask[ys_all[idx] - by, xs_all[idx] - bx] = True
+            gray_crop = gray[by : by + h, bx : bx + w]
+            sub_labels = _split_component(comp_mask, params.split_radius)
+            if sub_labels is None:
+                counts["split_failed"] += 1
+                cx, cy, intensity = _centroid_and_intensity(
+                    gray_crop, comp_mask, bx, by, params.subpixel
+                )
+                xs_out.append(cx)
+                ys_out.append(cy)
+                areas_out.append(area_f_comp)
+                ints_out.append(intensity)
+                continue
+            counts["split"] += 1
+            for sub_label in range(1, int(sub_labels.max()) + 1):
+                sub_mask = sub_labels == sub_label
+                sub_area = float(sub_mask.sum())
+                if sub_area <= 0:
+                    continue
+                if sub_area < params.min_area or sub_area > params.max_area:
+                    counts["split_rejected"] += 1
+                    continue
+                cx, cy, intensity = _centroid_and_intensity(
+                    gray_crop, sub_mask, bx, by, params.subpixel
+                )
+                xs_out.append(cx)
+                ys_out.append(cy)
+                areas_out.append(sub_area)
+                ints_out.append(intensity)
+        else:
+            xs_out.append(float(cx_v[comp]))
+            ys_out.append(float(cy_v[comp]))
+            areas_out.append(area_f_comp)
+            ints_out.append(float(intensity_v[comp]))
+    return _finalize_detection_arrays(xs_out, ys_out, areas_out, ints_out)
 
 
 def to_gray(rgb: np.ndarray) -> np.ndarray:
@@ -161,8 +377,10 @@ def _split_component(
             axis = eigvecs[:, 1]
             proj = centered @ axis
             span = float(proj.max() - proj.min()) + 1.0
-            count_est = int(round(span / max(1.0, 2.0 * float(split_radius))))
-            if elongation >= 1.35 and count_est >= 2:
+            span_count = int(round(span / max(1.0, 2.0 * float(split_radius))))
+            area_count = int(math.ceil(area / max(1e-9, ref_area) - 0.25))
+            count_est = max(span_count, area_count)
+            if elongation >= 1.22 and count_est >= 2:
                 count_est = min(count_est, 8)
                 lo, hi = float(proj.min()), float(proj.max())
                 centers = [lo + (i + 0.5) * (hi - lo) / count_est for i in range(count_est)]
@@ -238,10 +456,11 @@ def _centroid_and_intensity(
 
 def detect_components(
     binary: np.ndarray, gray: np.ndarray, params: DetectionParams
-) -> tuple[np.ndarray, list[float], list[float], list[float], list[float], dict[str, int]]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, dict[str, int]]:
     """Connected components, area filtering, splitting and centroid computation."""
     counts = {
         "components": 0,
+        "foreground_pixels": 0,
         "rejected_area": 0,
         "rejected_too_small": 0,
         "rejected_too_large": 0,
@@ -252,8 +471,37 @@ def detect_components(
         "split_rejected": 0,
         "split_failed": 0,
     }
-    if binary.size == 0 or not np.any(binary):
-        return binary, [], [], [], [], counts
+    if binary.size == 0:
+        xs, ys, areas, ints = _empty_detection_arrays()
+        return binary, xs, ys, areas, ints, counts
+    if binary.ndim == 2 and binary.dtype == np.uint8:
+        fg_count = int(cv2.countNonZero(binary))
+    else:
+        fg_count = int(np.count_nonzero(binary))
+    counts["foreground_pixels"] = fg_count
+    if fg_count == 0:
+        xs, ys, areas, ints = _empty_detection_arrays()
+        return binary, xs, ys, areas, ints, counts
+
+    use_sparse = (
+        binary.ndim == 2
+        and binary.dtype == np.uint8
+        and gray.ndim == 2
+        and gray.dtype == np.uint8
+        and binary.shape == gray.shape
+        and fg_count <= _SPARSE_MAX_PIXELS
+        and fg_count <= max(1, int(binary.size * _SPARSE_MAX_FRACTION))
+    )
+    if use_sparse:
+        sparse_counts = dict(counts)
+        try:
+            sparse = _detect_components_sparse(binary, gray, params, sparse_counts)
+        except Exception:
+            logger.exception("稀疏前景连通域处理失败，回退通用连通域路径")
+            sparse = None
+        if sparse is not None:
+            xs, ys, areas, ints = sparse
+            return binary, xs, ys, areas, ints, sparse_counts
 
     num, labels, stats, centroids = cv2.connectedComponentsWithStats(
         binary, connectivity=8
@@ -316,18 +564,7 @@ def detect_components(
                 areas.append(sub_area)
                 intensities.append(intensity)
 
-    if xs:
-        xs_arr = np.asarray(xs, dtype=np.float32)
-        ys_arr = np.asarray(ys, dtype=np.float32)
-        areas_arr = np.asarray(areas, dtype=np.float32)
-        ints_arr = np.asarray(intensities, dtype=np.float32)
-        order = np.lexsort((np.round(xs_arr, 3), np.round(ys_arr, 3)))
-        return (
-            binary,
-            xs_arr[order].tolist(),
-            ys_arr[order].tolist(),
-            areas_arr[order].tolist(),
-            ints_arr[order].tolist(),
-            counts,
-        )
-    return binary, [], [], [], [], counts
+    det_xs, det_ys, det_areas, det_ints = _finalize_detection_arrays(
+        xs, ys, areas, intensities
+    )
+    return binary, det_xs, det_ys, det_areas, det_ints, counts

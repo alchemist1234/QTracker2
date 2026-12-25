@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import multiprocessing
 import sys
 import traceback
 
@@ -155,6 +156,7 @@ def _critical_error(title: str, message: str) -> None:
 
 
 def main(argv=None) -> int:
+    multiprocessing.freeze_support()
     raw_argv = list(argv) if argv is not None else sys.argv[1:]
     try:
         args = parse_args(raw_argv)

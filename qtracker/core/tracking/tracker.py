@@ -9,6 +9,8 @@ from typing import Callable, Iterable
 
 import numpy as np
 from scipy.optimize import linear_sum_assignment
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components as sparse_connected_components
 
 from qtracker.core.detection.result import DetectionFrame
 from qtracker.core.errors import CoreValidationError, OperationCancelled
@@ -19,6 +21,10 @@ from qtracker.core.tracking.kalman import Kalman2D
 logger = logging.getLogger(__name__)
 
 _LARGE_COST = 1e9
+# Below this matrix size scipy's Hungarian solver is faster than graph
+# decomposition overhead; above it, gated bipartite components are solved
+# independently (equivalent maximum-cardinality/min-cost matching).
+_COMPONENT_MATRIX_THRESHOLD = 50_000
 
 
 @dataclass
@@ -56,6 +62,108 @@ class _TrackState:
         self.predicted_x = self.last_x
         self.predicted_y = self.last_y
         self.state_frame = self.last_obs_frame
+
+
+def _stabilize_arrays(p00: np.ndarray, p01: np.ndarray, p11: np.ndarray):
+    p00 = np.maximum(p00, 1e-12)
+    p11 = np.maximum(p11, 1e-12)
+    max_p01 = np.sqrt(p00 * p11)
+    mask = (max_p01 > 0) & (np.abs(p01) > max_p01 * 0.999999)
+    if mask.any():
+        p01 = np.where(mask, np.copysign(max_p01 * 0.999999, p01), p01)
+    return p00, p01, p11
+
+
+def _assign_full(distances: np.ndarray, valid: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    cost = np.full(distances.shape, _LARGE_COST, dtype=np.float64)
+    cost[valid] = distances[valid]
+    rows, cols = linear_sum_assignment(cost)
+    keep = cost[rows, cols] < _LARGE_COST / 2.0
+    return rows[keep].astype(np.int64, copy=False), cols[keep].astype(np.int64, copy=False)
+
+
+def _assign_components(distances: np.ndarray, valid: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Solve gated matching independently on each bipartite connected component."""
+    n_tracks, n_dets = distances.shape
+    edge_rows, edge_cols = np.nonzero(valid)
+    if edge_rows.size == 0:
+        return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64)
+    graph = coo_matrix(
+        (
+            np.ones(edge_rows.size, dtype=np.int8),
+            (edge_rows, n_tracks + edge_cols),
+        ),
+        shape=(n_tracks + n_dets, n_tracks + n_dets),
+    )
+    n_comp, labels = sparse_connected_components(graph, directed=False)
+    row_labels = labels[:n_tracks]
+    col_labels = labels[n_tracks:]
+    row_groups: dict[int, list[int]] = {}
+    col_groups: dict[int, list[int]] = {}
+    for row in np.flatnonzero(valid.any(axis=1)).tolist():
+        row_groups.setdefault(int(row_labels[row]), []).append(row)
+    for col in np.flatnonzero(valid.any(axis=0)).tolist():
+        col_groups.setdefault(int(col_labels[col]), []).append(col)
+    out_rows: list[int] = []
+    out_cols: list[int] = []
+    for comp, rows in row_groups.items():
+        cols = col_groups.get(comp)
+        if not cols:
+            continue
+        if len(rows) == 1:
+            row = rows[0]
+            candidates = np.asarray(cols, dtype=np.int64)
+            candidates = candidates[valid[row, candidates]]
+            if candidates.size:
+                best = candidates[int(np.argmin(distances[row, candidates]))]
+                out_rows.append(row)
+                out_cols.append(int(best))
+            continue
+        if len(cols) == 1:
+            col = cols[0]
+            candidates = np.asarray(rows, dtype=np.int64)
+            candidates = candidates[valid[candidates, col]]
+            if candidates.size:
+                best = candidates[int(np.argmin(distances[candidates, col]))]
+                out_rows.append(int(best))
+                out_cols.append(col)
+            continue
+        row_arr = np.asarray(rows, dtype=np.int64)
+        col_arr = np.asarray(cols, dtype=np.int64)
+        sub_dist = distances[np.ix_(row_arr, col_arr)]
+        sub_valid = valid[np.ix_(row_arr, col_arr)]
+        cost = np.full(sub_dist.shape, _LARGE_COST, dtype=np.float64)
+        cost[sub_valid] = sub_dist[sub_valid]
+        sub_rows, sub_cols = linear_sum_assignment(cost)
+        keep = cost[sub_rows, sub_cols] < _LARGE_COST / 2.0
+        for r, c in zip(sub_rows[keep].tolist(), sub_cols[keep].tolist()):
+            out_rows.append(int(row_arr[r]))
+            out_cols.append(int(col_arr[c]))
+    if not out_rows:
+        return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64)
+    row_array = np.asarray(out_rows, dtype=np.int64)
+    col_array = np.asarray(out_cols, dtype=np.int64)
+    order = np.argsort(row_array, kind="stable")
+    return row_array[order], col_array[order]
+
+
+def _gated_assignment(distances: np.ndarray, valid: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    if distances.size == 0:
+        return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64)
+    row_degree = valid.sum(axis=1)
+    col_degree = valid.sum(axis=0)
+    max_row = int(row_degree.max())
+    max_col = int(col_degree.max())
+    if max_row == 0 or max_col == 0:
+        return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int64)
+    if max_row <= 1 and max_col <= 1:
+        # Every feasible row/column has a single candidate: direct matching is
+        # both maximum-cardinality and minimum-cost.
+        rows, cols = np.nonzero(valid)
+        return rows.astype(np.int64, copy=False), cols.astype(np.int64, copy=False)
+    if distances.size > _COMPONENT_MATRIX_THRESHOLD:
+        return _assign_components(distances, valid)
+    return _assign_full(distances, valid)
 
 
 class Tracker:
@@ -104,14 +212,27 @@ class Tracker:
         total = total_frames if total_frames is not None else len(frame_list)
         processed = 0
         prediction_mode = params.prediction
+        batch_kalman = prediction_mode == "constant_velocity"
         max_missing = params.max_missing_frames
+        process_noise = float(params.process_noise)
+        measurement_noise = float(params.measurement_noise)
+        measurement_r = measurement_noise ** 2
+        init_p00 = measurement_noise
+        init_p11 = (measurement_noise * 4.0) ** 2
+        search_radius = float(params.search_radius_px)
+        min_confirm = int(params.min_confirm_frames)
 
-        def drop_tentative(state: _TrackState) -> None:
-            self.stats.deleted_tentative += 1
-            if state in tentative:
-                tentative.remove(state)
-            if state in active:
-                active.remove(state)
+        # Filter state is kept in arrays aligned with ``active`` (same math as
+        # Kalman2D, batched across active tracks). All active tracks share the
+        # same state_frame (the last processed frame), so dt is scalar.
+        fx = np.empty(0, dtype=np.float64)
+        fy = np.empty(0, dtype=np.float64)
+        fvx = np.empty(0, dtype=np.float64)
+        fvy = np.empty(0, dtype=np.float64)
+        fp00 = np.empty(0, dtype=np.float64)
+        fp01 = np.empty(0, dtype=np.float64)
+        fp11 = np.empty(0, dtype=np.float64)
+        last_frame: int | None = None
 
         try:
             for det in frame_list:
@@ -119,110 +240,187 @@ class Tracker:
                     raise OperationCancelled("视频跟踪已取消")
                 frame = int(det.frame)
                 processed += 1
+                det_xs_list = det.xs.tolist()
+                det_ys_list = det.ys.tolist()
 
                 # Expire tracks that have been missing for too long before matching
-                expired = [
-                    state for state in active if frame - state.last_obs_frame > max_missing
-                ]
-                for state in expired:
-                    active.remove(state)
-                    if state.track_id is None:
-                        drop_tentative(state)
-
-                if not active:
-                    matched_pairs: list[tuple[_TrackState, int]] = []
-                    unmatched_detections = list(range(len(det)))
-                else:
-                    # Predict active tracks to the current frame
-                    for state in active:
-                        dt = frame - state.state_frame
-                        if dt < 0:
-                            dt = 0
-                        if state.kalman is not None:
-                            if dt > 0:
-                                state.kalman.predict(float(dt))
-                            state.predicted_x, state.predicted_y = state.kalman.position
+                if active:
+                    keep_list = [
+                        frame - state.last_obs_frame <= max_missing for state in active
+                    ]
+                    if not all(keep_list):
+                        keep_arr = np.asarray(keep_list, dtype=bool)
+                        for state, keep in zip(active, keep_list):
+                            if not keep and state.track_id is None:
+                                self.stats.deleted_tentative += 1
+                                try:
+                                    tentative.remove(state)
+                                except ValueError:
+                                    pass
+                        active = [state for state, keep in zip(active, keep_list) if keep]
+                        if batch_kalman:
+                            fx = fx[keep_arr]
+                            fy = fy[keep_arr]
+                            fvx = fvx[keep_arr]
+                            fvy = fvy[keep_arr]
+                            fp00 = fp00[keep_arr]
+                            fp01 = fp01[keep_arr]
+                            fp11 = fp11[keep_arr]
                         else:
-                            state.predicted_x, state.predicted_y = state.last_x, state.last_y
-                        state.state_frame = frame
+                            fx = fx[keep_arr]
+                            fy = fy[keep_arr]
 
-                    n_tracks = len(active)
+                n_old = len(active)
+                if n_old:
+                    if last_frame is not None and frame > last_frame:
+                        dt = float(frame - last_frame)
+                    else:
+                        dt = 0.0
+                    if batch_kalman and dt > 0.0:
+                        # Vectorized Kalman2D.predict identical to scalar arithmetic.
+                        dt2 = dt * dt
+                        dt3 = dt2 * dt
+                        dt4 = dt2 * dt2
+                        fx = fx + fvx * dt
+                        fy = fy + fvy * dt
+                        p00 = fp00 + 2.0 * dt * fp01 + dt2 * fp11 + process_noise * dt4 / 4.0
+                        p01 = fp01 + dt * fp11 + process_noise * dt3 / 2.0
+                        p11 = fp11 + process_noise * dt2
+                        fp00, fp01, fp11 = _stabilize_arrays(p00, p01, p11)
+                    pred_x = fx
+                    pred_y = fy
+
                     n_dets = len(det)
+                    matched_rows = np.empty(0, dtype=np.int64)
+                    matched_cols = np.empty(0, dtype=np.int64)
                     if n_dets == 0:
-                        matched_pairs = []
-                        unmatched_detections = []
+                        unmatched_detections: list[int] = []
                     else:
-                        cost = np.full((n_tracks, n_dets), _LARGE_COST, dtype=np.float64)
-                        det_xs = det.xs.astype(np.float64)
-                        det_ys = det.ys.astype(np.float64)
-                        for ti, state in enumerate(active):
-                            distances = np.hypot(
-                                det_xs - state.predicted_x,
-                                det_ys - state.predicted_y,
-                            )
-                            valid = distances <= params.search_radius_px
-                            cost[ti, valid] = distances[valid]
-                        rows, cols = linear_sum_assignment(cost)
-                        matched_pairs = []
-                        used_cols: set[int] = set()
-                        for row, col in zip(rows.tolist(), cols.tolist()):
-                            if cost[row, col] < _LARGE_COST / 2.0:
-                                matched_pairs.append((active[row], col))
-                                used_cols.add(col)
-                        unmatched_detections = [i for i in range(n_dets) if i not in used_cols]
+                        det_xs64 = det.xs.astype(np.float64)
+                        det_ys64 = det.ys.astype(np.float64)
+                        distances = np.hypot(
+                            det_xs64[None, :] - pred_x[:, None],
+                            det_ys64[None, :] - pred_y[:, None],
+                        )
+                        valid = distances <= search_radius
+                        matched_rows, matched_cols = _gated_assignment(distances, valid)
+                        if matched_rows.size:
+                            if batch_kalman:
+                                mx = det_xs64[matched_cols]
+                                my = det_ys64[matched_cols]
+                                cur_x = fx[matched_rows]
+                                cur_y = fy[matched_rows]
+                                cur_vx = fvx[matched_rows]
+                                cur_vy = fvy[matched_rows]
+                                cur_p00 = fp00[matched_rows]
+                                cur_p01 = fp01[matched_rows]
+                                cur_p11 = fp11[matched_rows]
+                                s = cur_p00 + measurement_r
+                                s = np.where(s <= 0, measurement_r, s)
+                                k0 = cur_p00 / s
+                                k1 = cur_p01 / s
+                                innovation_x = mx - cur_x
+                                innovation_y = my - cur_y
+                                new_x = cur_x + k0 * innovation_x
+                                new_y = cur_y + k0 * innovation_y
+                                new_vx = cur_vx + k1 * innovation_x
+                                new_vy = cur_vy + k1 * innovation_y
+                                new_p00 = cur_p00 - k0 * cur_p00
+                                new_p01 = cur_p01 - k0 * cur_p01
+                                new_p11 = cur_p11 - k1 * cur_p01
+                                new_p00, new_p01, new_p11 = _stabilize_arrays(
+                                    new_p00, new_p01, new_p11
+                                )
+                                fx[matched_rows] = new_x
+                                fy[matched_rows] = new_y
+                                fvx[matched_rows] = new_vx
+                                fvy[matched_rows] = new_vy
+                                fp00[matched_rows] = new_p00
+                                fp01[matched_rows] = new_p01
+                                fp11[matched_rows] = new_p11
+                            else:
+                                fx[matched_rows] = det_xs64[matched_cols]
+                                fy[matched_rows] = det_ys64[matched_cols]
+                            used_cols = np.zeros(n_dets, dtype=bool)
+                            used_cols[matched_cols] = True
+                            unmatched_detections = np.flatnonzero(~used_cols).tolist()
+                        else:
+                            unmatched_detections = list(range(n_dets))
 
-                matched_state_ids = {id(state) for state, _ in matched_pairs}
-                for state in tentative:
-                    if id(state) not in matched_state_ids:
-                        state.hits = 0
-                for state, det_index in matched_pairs:
-                    x = float(det.xs[det_index])
-                    y = float(det.ys[det_index])
-                    if state.kalman is not None:
-                        state.kalman.update(x, y)
-                        state.predicted_x, state.predicted_y = state.kalman.position
+                    if tentative:
+                        matched_state_ids = {id(active[row]) for row in matched_rows.tolist()}
+                        for state in tentative:
+                            if id(state) not in matched_state_ids:
+                                state.hits = 0
+
+                    for row, det_index in zip(matched_rows.tolist(), matched_cols.tolist()):
+                        state = active[row]
+                        x = det_xs_list[det_index]
+                        y = det_ys_list[det_index]
+                        if state.track_id is None:
+                            if frame - state.last_obs_frame > 1:
+                                # A gap in detections breaks the consecutive-hit requirement.
+                                state.hits = 0
+                            state.observations.append((frame, x, y))
+                            state.last_obs_frame = frame
+                            state.hits += 1
+                            if state.hits >= min_confirm:
+                                self._confirm(state, confirmed)
+                                if state in tentative:
+                                    tentative.remove(state)
+                        else:
+                            state.observations.append((frame, x, y))
+                            state.last_obs_frame = frame
+                else:
+                    unmatched_detections = list(range(len(det)))
+
+                if unmatched_detections:
+                    unmatched_arr = np.asarray(unmatched_detections, dtype=np.int64)
+                    new_states: list[_TrackState] = []
+                    for det_index in unmatched_detections:
+                        x = det_xs_list[det_index]
+                        y = det_ys_list[det_index]
+                        state = _TrackState()
+                        state.observations.append((frame, x, y))
+                        state.last_obs_frame = frame
+                        state.hits = 1
+                        if min_confirm <= 1:
+                            state.track_id = self._next_track_id
+                            self._next_track_id += 1
+                            confirmed.append(state)
+                        else:
+                            tentative.append(state)
+                        new_states.append(state)
+                    active.extend(new_states)
+                    if batch_kalman:
+                        new_x = det.xs.astype(np.float64)[unmatched_arr]
+                        new_y = det.ys.astype(np.float64)[unmatched_arr]
+                        new_count = int(unmatched_arr.size)
+                        fx = np.concatenate([fx, new_x])
+                        fy = np.concatenate([fy, new_y])
+                        fvx = np.concatenate([fvx, np.zeros(new_count, dtype=np.float64)])
+                        fvy = np.concatenate([fvy, np.zeros(new_count, dtype=np.float64)])
+                        fp00 = np.concatenate([fp00, np.full(new_count, init_p00, dtype=np.float64)])
+                        fp01 = np.concatenate([fp01, np.zeros(new_count, dtype=np.float64)])
+                        fp11 = np.concatenate([fp11, np.full(new_count, init_p11, dtype=np.float64)])
                     else:
-                        state.predicted_x, state.predicted_y = x, y
-                    if state.track_id is None and frame - state.last_obs_frame > 1:
-                        # A gap in detections breaks the consecutive-hit requirement.
-                        state.hits = 0
-                    state.observations.append((frame, x, y))
-                    state.last_obs_frame = frame
-                    state.state_frame = frame
-                    state.hits += 1
-                    if state.track_id is None and state.hits >= params.min_confirm_frames:
-                        self._confirm(state, confirmed)
-                        if state in tentative:
-                            tentative.remove(state)
+                        new_x = det.xs.astype(np.float64)[unmatched_arr]
+                        new_y = det.ys.astype(np.float64)[unmatched_arr]
+                        fx = np.concatenate([fx, new_x])
+                        fy = np.concatenate([fy, new_y])
 
-                for det_index in unmatched_detections:
-                    x = float(det.xs[det_index])
-                    y = float(det.ys[det_index])
-                    state = _TrackState()
-                    state.observations.append((frame, x, y))
-                    state.last_obs_frame = frame
-                    state.state_frame = frame
-                    state.hits = 1
-                    if params.min_confirm_frames <= 1:
-                        state.track_id = self._next_track_id
-                        self._next_track_id += 1
-                        confirmed.append(state)
-                    else:
-                        tentative.append(state)
-                    state.initialize_filter(
-                        params.process_noise, params.measurement_noise, prediction_mode
-                    )
-                    active.append(state)
-
+                last_frame = frame
                 if progress is not None:
                     progress(processed, total)
         except OperationCancelled:
             raise
 
         # Unconfirmed tentatives at end are dropped
-        for state in list(tentative):
+        deleted = 0
+        for state in tentative:
             if state.track_id is None:
-                self.stats.deleted_tentative += 1
+                deleted += 1
+        self.stats.deleted_tentative += deleted
         tentative.clear()
         self.stats.confirmed = len(confirmed)
         self.stats.tentative = 0
@@ -234,7 +432,7 @@ class Tracker:
             xs_arr = np.asarray([item[1] for item in obs], dtype=np.float32)
             ys_arr = np.asarray([item[2] for item in obs], dtype=np.float32)
             sources = np.full(len(obs), int(ObservationSource.AUTO), dtype=np.uint8)
-            tracks.append(Track(state.track_id, frames_arr, xs_arr, ys_arr, sources))
-        result = TrackSet.from_tracks(tracks, next_id=self._next_track_id)
+            tracks.append(Track._from_trusted(state.track_id, frames_arr, xs_arr, ys_arr, sources))
+        result = TrackSet._from_trusted_tracks(tracks, next_id=self._next_track_id)
         result.validate()
         return result
