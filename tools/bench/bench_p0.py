@@ -18,7 +18,6 @@ import json
 import math
 import os
 import platform
-import statistics
 import subprocess
 import sys
 import tempfile
@@ -80,7 +79,13 @@ def _peak_rss_mb() -> float:
             return peak / (1024 * 1024)
     except Exception:
         pass
-    return _rss_mb()
+    try:
+        import resource
+    except ImportError:
+        return _rss_mb()
+    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    # ru_maxrss is bytes on macOS and kilobytes on Linux/BSD.
+    return peak / (1024 * 1024 if sys.platform == "darwin" else 1024)
 
 
 def _summary(samples: list[float]) -> dict[str, float]:
@@ -361,8 +366,8 @@ def _run_recognition_scenario(
     est_radius = None
     try:
         result = autotune_parameters([frame], frame_indices=[0])
-        elapsed = time.perf_counter() - started
         detection = DetectionPipeline(result.params.detection).detect(frame, 0)
+        elapsed = time.perf_counter() - started
         est_radius = float(result.profile.estimated_radius_px)
         dets = detection
     except Exception as exc:  # noqa: BLE001 - baseline records crash
@@ -458,6 +463,8 @@ def run_recognition_bench(quick: bool) -> dict[str, Any]:
         )
     )
 
+    if quick:
+        cases = cases[::2]
     results = [
         _run_recognition_scenario(name, frame, centers, **meta)
         for name, frame, centers, meta in cases

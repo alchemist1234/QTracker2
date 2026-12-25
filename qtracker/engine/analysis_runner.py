@@ -84,7 +84,8 @@ def _should_use_process(
         return False
     if chunk_count <= 1 or total_frames < _AUTO_PROCESS_MIN_FRAMES:
         return False
-    if _planned_process_workers(worker_count) > _auto_process_worker_cap():
+    planned_workers = _planned_process_workers(worker_count)
+    if planned_workers < 2 or planned_workers > _auto_process_worker_cap():
         return False
     pixel_work = int(total_frames) * max(1, int(width)) * max(1, int(height))
     return pixel_work >= _AUTO_PROCESS_MIN_PIXELS
@@ -119,16 +120,11 @@ def _plan_chunks_with_keyframes(
             pos = int(np.searchsorted(kfs, target_end))
             left = max(pos - 1, lo)
             right = min(pos, hi - 1)
-            if left < lo:
-                choice = right
-            elif right >= hi or right < lo:
-                choice = left
-            else:
-                choice = (
-                    left
-                    if abs(int(kfs[left]) - target_end) <= abs(int(kfs[right]) - target_end)
-                    else right
-                )
+            choice = (
+                left
+                if abs(int(kfs[left]) - target_end) <= abs(int(kfs[right]) - target_end)
+                else right
+            )
             cut = int(kfs[choice])
         else:
             cut = target_end

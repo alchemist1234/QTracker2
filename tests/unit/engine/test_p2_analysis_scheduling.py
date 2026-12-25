@@ -79,6 +79,7 @@ def test_plan_chunks_aligns_boundaries_to_keyframes():
 
 def test_should_use_process_routing(monkeypatch):
     use = analysis_runner._should_use_process
+    monkeypatch.setattr(analysis_runner.os, "cpu_count", lambda: 8)
     common = dict(default_source_factory=True, worker_count=4, chunk_count=4, total_frames=1000, width=1920, height=1080)
     # Default memory budget cannot fit the measured spawn workers, so auto stays
     # on threads; explicit process remains available.

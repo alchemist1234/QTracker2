@@ -16,7 +16,6 @@ from qtracker.core.detection.result import DetectionFrame
 from qtracker.core.errors import CoreValidationError, OperationCancelled
 from qtracker.core.models import ObservationSource, Track, TrackSet
 from qtracker.core.params import TrackingParams
-from qtracker.core.tracking.kalman import Kalman2D
 
 logger = logging.getLogger(__name__)
 
@@ -39,29 +38,8 @@ class TrackStats:
 class _TrackState:
     observations: list[tuple[int, float, float]] = field(default_factory=list)
     last_obs_frame: int = -1
-    state_frame: int = -1
     hits: int = 0
     track_id: int | None = None
-    kalman: Kalman2D | None = None
-    predicted_x: float = 0.0
-    predicted_y: float = 0.0
-
-    @property
-    def last_x(self) -> float:
-        return self.observations[-1][1]
-
-    @property
-    def last_y(self) -> float:
-        return self.observations[-1][2]
-
-    def initialize_filter(self, process_noise: float, measurement_noise: float, prediction: str):
-        if prediction == "constant_velocity":
-            kalman = Kalman2D(process_noise, measurement_noise)
-            kalman.initialize(self.last_x, self.last_y)
-            self.kalman = kalman
-        self.predicted_x = self.last_x
-        self.predicted_y = self.last_y
-        self.state_frame = self.last_obs_frame
 
 
 def _stabilize_arrays(p00: np.ndarray, p01: np.ndarray, p11: np.ndarray):
