@@ -1,10 +1,14 @@
 # Changelog
 
-## 未发布
+## v3.0.0 (feature-v3)
+
+首个正式发布版本，包含以下 v3 迭代内容。
+
+### 依赖与构建
 
 - 依赖升级：PySide6 `>=6.9,<6.10` → `>=6.12,<6.13`（Qt 6.12.1）；`requirements-build.txt` 的 Nuitka 下限提升到 4.4。适配 Qt 6.12 `QSettings` 的懒反序列化行为，并为旧配置中的 Python 对象（速度渐变颜色）增加受限的安全解码；测试改用未弃用的 `QMouseEvent` 构造函数。
 
-## v3.6
+### v3.6
 
 - 帮助菜单新增「检查更新…」：通过 GitHub Releases API 检查 `alchemist1234/QTracker2` 最新版本，API 限流/临时不可用时自动回退到 `releases.atom`；检查结果缓存 6 小时以限制请求频率，「重新检查」强制刷新；安装版支持后台下载、SHA-256 校验、自动静默安装并重启（Windows 使用 `SHA256SUMS.txt`/PowerShell 更新脚本，macOS 使用 dmg 替换 `.app`），源码运行时可跳转发布页下载。
 - 新增智能参数核心 `qtracker/core/detection/autotune.py`（无 Qt 依赖）：多帧图像统计画像（背景明暗极性、光照不均度、噪声 σ 与脉冲比例、多尺度典型粒径及粘连比例）、4 组候选检测参数无监督评分优选、相邻帧 KDTree 位移估计跟踪参数、基于用户样本框的局部特征反推（`infer_params_from_samples`）、5 项简明配置与标准 `AnalysisParams` 双向编译/反编译（`compile_semantic_to_params`/`extract_semantic_from_params`）以及预览诊断与修复建议（`diagnose_preview`）；高分辨率帧（>1280px）自动降采样评估并回缩尺度。
@@ -15,9 +19,9 @@
 - 移除分析参数面板的预设导入/导出按钮（保留 `.qpreset` 读写、CLI `--preset` 与程序化 `import_preset`/`export_preset` 能力）。
 - 测试：新增 `tests/unit/core/test_autotune.py`（6 类合成显微场景：暗场亮斑、明场暗球、强光照梯度、高斯/脉冲噪声、粘连双粒子、大小混杂样本拾取 + 语义往返 + 诊断修复）与 `tests/unit/ui/test_autotune_ui.py`（简明/专家模式、画布拾取、自动调参/撤销、预览诊断一键修复、设置序列化）。
 
-## v3.5 (feature-v3)
+### v3.5 (feature-v3)
 
-- 版本与构建信息：`qtracker/__init__.py`/`pyproject.toml` 升级至 `3.5.0`；新增 `qtracker/build_info.py` 与生成的 `qtracker/_build_info.py`，`--version` 输出 `QTracker 3.5.0 (build <sha>, Qt ..., PySide6 ...)`；新增 `--smoke-test`（offscreen 输出 `SMOKE_OK`，退出码 0）。
+- 版本与构建信息：`qtracker/__init__.py`/`pyproject.toml` 版本统一为 `3.0.0`；新增 `qtracker/build_info.py` 与生成的 `qtracker/_build_info.py`，`--version` 输出 `QTracker 3.0.0 (build <sha>, Qt ..., PySide6 ...)`；新增 `--smoke-test`（offscreen 输出 `SMOKE_OK`，退出码 0）。
 - 国际化：新增 `qtracker/i18n.py`（语言解析/翻译器安装卸载/Qt 与应用翻译加载）、`translations/qtracker_en.ts` 与编译后的 `.qm`；新增 `scripts/update_translations.py` 调用 `pyside6-lupdate`/`lrelease`，含 370 条源文案英文翻译；错误消息按稳定错误码本地化。
 - 错误体系：core 异常增加稳定 `code`、`context` 与 `to_dict()`（取消/编码器缺失/xlsx 不可用等）；UI 错误映射改为按错误码查询并支持英文。
 - CLI：新增不依赖 Qt 的 `qtracker/cli.py`（`analyze`、`export-data`）与 `qtracker/__main__.py`；支持帧范围/预设/输出项目与 CSV/JSON 导出，退出码 0 成功/2 参数/3 视频解码/4 任务/130 取消；导入 CLI 不加载 PySide6。
@@ -28,7 +32,7 @@
 - 最终验收：新增 `tools/bench/soak_v35.py`（反复打开/预览/分析/导出/关闭的浸泡与线程/RSS 检查）与 `tools/bench/bench_v35.py`，汇总 v3.0 基线与 v3.2–v3.4 指标生成 `docs/benchmarks/v3.5.{md,json}`：3 轮浸泡 RSS 119.6→120.2 MB（+0.5%），线程稳定；百万观测打开 0.48 s、画布重绘 13.82 ms、导出 302.57 fps、预览 0.162 s，均满足目标；1080p 分析吞吐 31.62 fps 仍未达 60 fps 绝对目标（同口径加速 6.52×）。
 - 测试：新增/更新 app 冒烟、i18n/CLI/构建/帮助/示例视频等覆盖；所有测试在 offscreen 下通过，ruff clean。
 
-## v3.4 (feature-v3)
+### v3.4 (feature-v3)
 
 - 新增 `qtracker.app` 与新版 `MainWindow`：欢迎页、编辑器壳（左粒子列表/中自绘画布+时间线/右分析·显示·校准面板）、结果停靠面板、任务中心、状态栏任务摘要、Toast 通知、浅/深/系统主题、偏好设置、拖放与命令行打开；删除整个旧 `src/` 应用代码与旧导出/结果窗口。
 - 新增配置与迁移：`qtracker.app_paths`（`QStandardPaths` 路径）、`settings.json`、首次启动旧 `config.ini` → `legacy-v2.qpreset` 预设 + `config.ini.v2.bak` 备份 + 迁移提示；内置/用户预设保存/删除/导入/导出。
@@ -41,7 +45,7 @@
 - 新增 `tools/bench/bench_v34.py` 与 `docs/benchmarks/v3.4.{md,json}`：100 万观测大项目保存约 0.57 s、打开约 0.48 s（≤2 s 目标）、预览包含防抖约 0.16 s（≤0.3 s 目标）、自动保存后台写入期间主线程事件循环最大间隔约 20 ms。
 - 测试：重写并新增 core document/io export/commands/controllers/migration/新主窗口全流程与启动冒烟测试；`src/` 相关旧测试移除。
 
-## v3.3 (feature-v3)
+### v3.3 (feature-v3)
 
 - 新增 `qtracker.core.render`：纯数据 `DisplayList` 图元（点/轨迹/标签/矩形/线/比例尺）、`build_display_list`
   （30 帧窗口/all、速度渐变、筛选/选中、1-based 帧号、比例尺）、布局与颜色渐变辅助；`DisplaySettings` 增补
@@ -66,7 +70,7 @@
   裁切改为 ROI 工具有手柄可移动缩放；粒子/轨迹/标记由统一渲染后端绘制，按钮/字体细节略有差异；旧界面显示桥接
   轨迹回溯为 `all` 保持视觉一致。
 
-## v3.2 (feature-v3)
+### v3.2 (feature-v3)
 
 - 新增 `qtracker.core.detection`（阈值/Otsu/自适应/旧梯度模式、ROI、形态学、亚像素质心、粒子分裂、预览掩膜）。
 - 新增 `qtracker.core.tracking`（Kalman2D、轨迹生命周期、匈牙利匹配、合并/拆分/重标/插值/增删改编辑原语）。
@@ -80,13 +84,13 @@
 - 新增 `tests/fixtures/{synthetic_images,legacy_gradient_reference}.py` 及大量检测/跟踪/指标/引擎/旧界面集成测试。
 - 新增 `tools/bench/bench_v32.py` 与 `docs/benchmarks/v3.2.{md,json}`（同口径较 v3.0 基线约 6.5× 分析提速，1080p1000 帧分析峰值内存 672 MB，2000 帧 741 MB）。
 
-## v3.1
+### v3.1
 
 - 新增无 Qt 依赖的 `qtracker.core`：领域模型、Pydantic 参数/显示模型、PyAV 视频源、有界帧缓存、`.qtrk` 项目存储、配置/预设模型。
 - 新增 `qtracker.compat.legacy_config` 旧配置迁移器与内置预设。
 - 依赖新增 `av`、`pydantic`、`scipy`。
 
-## v3.0
+### v3.0 工程基线
 
 - 建立工程基线：`pyproject.toml`/`uv.lock`、pytest/ruff/CI、日志与异常钩子、配置迁移到系统应用目录、性能基线工具与报告。
 - 修复：粒子编号从 1 开始、添加默认编号、播放末尾回绕、加载取消与会话隔离、导出扩展名大小写/临时文件/错误提示、CSV UTF-8 BOM、帧范围校验、无效设置项标识、无视频时动作禁用。

@@ -31,9 +31,11 @@ macOS：`MACOS_CERTIFICATE_P12_BASE64`、`MACOS_CERTIFICATE_PASSWORD`、`MACOS_K
 缺少签名 secrets 时 `release.yml` 跳过签名/公证并生成未签名产物，日志中明确记录。
 
 ## 发布产物与校验和
-工作流在 `release` job 汇总双平台安装包/dmg，生成 `SHA256SUMS.txt` 并创建 GitHub Release（正文取自 `CHANGELOG.md` 的 v3.5 段）。本地无 GitHub 时按相同步骤手工上传并与产物一起分发校验和。
+工作流在 `release` job 汇总双平台安装包/dmg，生成 `SHA256SUMS.txt` 并创建 GitHub Release（正文取自 `CHANGELOG.md` 的 `v3.0.0` 段）。本地无 GitHub 时按相同步骤手工上传并与产物一起分发校验和。
 
-## v3.5.0 Windows standalone 打包验证记录（2026-12-21）
+## 历史记录：v3.5.0 Windows standalone 打包验证记录（2026-12-21，当时版本号）
+
+> 注：下表中的 `3.5.0` 为历史构建版本号；当前应用版本已统一为 `3.0.0`。
 
 - 环境：Windows 11 x64，Python 3.12.14，uv 环境内安装 `nuitka 4.4.4`、`zstandard 0.26.0`、`openpyxl 3.1.5`、`et-xmlfile 2.0.0`；CL 14.3（MSVC）编译。
 - 构建命令：`uv run python scripts/build.py --output-dir dist/windows --channel release`（最终复跑使用 `--skip-tests` 复用 clcache；此前完整流程已先跑过 222 项测试通过）。

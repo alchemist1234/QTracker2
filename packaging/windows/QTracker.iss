@@ -1,4 +1,6 @@
 ; Inno Setup 6 script for QTracker (per-user by default, optional all-users install)
+; CI and scripts/build_windows.ps1 pass /DAppVersion=<qtracker.__version__>; the
+; fallback below must match qtracker/__init__.py (guarded by tests).
 #ifndef AppVersion
   #define AppVersion "3.0.0"
 #endif

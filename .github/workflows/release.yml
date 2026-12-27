@@ -27,6 +27,9 @@ jobs:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v5
       - run: uv sync --extra xlsx
+      - name: Verify release tag matches app version
+        shell: bash
+        run: uv run python -c "import os, qtracker; tag = os.environ['GITHUB_REF_NAME']; assert tag == 'v' + qtracker.__version__, f'{tag} != v{qtracker.__version__}'"
       - run: uv pip install -r requirements-build.txt
       - run: uv run python scripts/update_translations.py --compile-only
       - run: uv run ruff check .

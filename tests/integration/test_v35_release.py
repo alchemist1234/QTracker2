@@ -31,6 +31,16 @@ def test_version_single_source():
     pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     assert __version__
     assert pyproject["project"]["version"] == __version__
+    iss = (ROOT / "packaging/windows/QTracker.iss").read_text(encoding="utf-8")
+    assert f'#define AppVersion "{__version__}"' in iss
+    plist = (ROOT / "packaging/macos/Info.plist.template").read_text(encoding="utf-8")
+    assert "CFBundleShortVersionString" not in plist and "CFBundleVersion" not in plist
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    assert f"QTracker-Setup-{__version__}.exe" in readme
+    assert f"QTracker-{__version__}-arm64.dmg" in readme
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    top_version_heading = next(line for line in changelog.splitlines() if line.startswith("## "))
+    assert top_version_heading.startswith(f"## v{__version__}")
 
 
 def test_build_info_fields():
