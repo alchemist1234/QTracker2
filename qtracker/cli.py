@@ -15,6 +15,7 @@ from fractions import Fraction
 from pathlib import Path
 
 from qtracker import __version__
+from qtracker.build_info import bundled_resource_root
 from qtracker.core.errors import (
     CoreValidationError,
     DecodeError,
@@ -33,7 +34,7 @@ from qtracker.core.util import split_indexes_text
 from qtracker.engine.analysis_runner import run_analysis
 from qtracker.core.video.source import create_source
 
-BUNDLED_PRESETS = Path(__file__).resolve().parent / "resources" / "presets"
+BUNDLED_PRESETS = bundled_resource_root() / "presets"
 
 EXIT_OK = 0
 EXIT_ARGS = 2

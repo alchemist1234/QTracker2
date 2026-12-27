@@ -99,7 +99,8 @@ def build_command(output_dir: Path, *, version: str = __version__) -> list[str]:
         "--nofollow-import-to=scipy.datasets",
         "--nofollow-import-to=scipy.differentiate",
         "--nofollow-import-to=scipy.testing",
-        f"--include-data-dir={ROOT / 'qtracker' / 'resources'}=qtracker/resources",
+        # 目标目录不能与可执行文件 QTracker 在 macOS 大小写不敏感文件系统上冲突。
+        f"--include-data-dir={ROOT / 'qtracker' / 'resources'}=qtracker_assets",
         f"--include-data-dir={ROOT / 'resources'}=resources",
         f"--include-data-dir={ROOT / 'translations'}=translations",
         f"--include-data-file={ROOT / 'THIRD_PARTY_NOTICES.md'}=THIRD_PARTY_NOTICES.md",

@@ -20,14 +20,14 @@ def verify_bundle(bundle_dir: str | Path, *, exe: str | Path | None = None, run_
         return [f"bundle directory does not exist: {bundle}"]
     # presets
     preset_dir_candidates = [
-        bundle / "qtracker" / "resources" / "presets",
+        bundle / "qtracker_assets" / "presets",
         bundle / "resources" / "presets",
     ]
     presets_ok = any((d / "default.json").is_file() for d in preset_dir_candidates) or bool(
         [p for p in _find(bundle, "default.json") if "presets" in p.parts]
     )
     if not presets_ok:
-        problems.append("missing bundled presets (qtracker/resources/presets/default.json)")
+        problems.append("missing bundled presets (qtracker_assets/presets/default.json)")
     # translations
     if not _find(bundle, "qtracker_en.qm"):
         problems.append("missing translation file translations/qtracker_en.qm")
@@ -36,7 +36,7 @@ def verify_bundle(bundle_dir: str | Path, *, exe: str | Path | None = None, run_
             problems.append(f"missing Qt base translation file {qt_translation}")
     # sample video
     if not _find(bundle, "sample.mp4"):
-        problems.append("missing bundled sample video qtracker/resources/samples/sample.mp4")
+        problems.append("missing bundled sample video qtracker_assets/samples/sample.mp4")
     # icons
     if not (_find(bundle, "favicon.ico") or _find(bundle, "about.png") or _find(bundle, "cursor-default.png")):
         problems.append("missing application icons/resources")

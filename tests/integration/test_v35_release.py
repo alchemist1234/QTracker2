@@ -239,16 +239,17 @@ def test_packaging_files_and_build_dry_run(tmp_path):
     flags.append("--windows-console-mode=disable" if sys.platform == "win32" else "--macos-create-app-bundle")
     for flag in flags:
         assert flag in dry.stdout
+    assert "=qtracker_assets" in dry.stdout
 
 
 def test_verify_bundle_detects_missing_and_complete(tmp_path):
     from scripts.verify_bundle import verify_bundle
 
     bundle = tmp_path / "build"
-    (bundle / "qtracker" / "resources" / "presets").mkdir(parents=True)
-    (bundle / "qtracker" / "resources" / "presets" / "default.json").write_text("{}", encoding="utf-8")
-    (bundle / "qtracker" / "resources" / "samples").mkdir(parents=True)
-    (bundle / "qtracker" / "resources" / "samples" / "sample.mp4").write_bytes(b"mp4")
+    (bundle / "qtracker_assets" / "presets").mkdir(parents=True)
+    (bundle / "qtracker_assets" / "presets" / "default.json").write_text("{}", encoding="utf-8")
+    (bundle / "qtracker_assets" / "samples").mkdir(parents=True)
+    (bundle / "qtracker_assets" / "samples" / "sample.mp4").write_bytes(b"mp4")
     (bundle / "translations" / "qt").mkdir(parents=True)
     (bundle / "translations" / "qtracker_en.qm").write_bytes(b"qm")
     (bundle / "translations" / "qt" / "qtbase_en.qm").write_bytes(b"qm")

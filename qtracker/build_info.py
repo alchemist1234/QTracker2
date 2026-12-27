@@ -63,12 +63,21 @@ def version_line() -> str:
     )
 
 
+def bundled_resource_root() -> Path:
+    """Locate bundled resources in source tree or in a Nuitka distribution."""
+    pkg = Path(__file__).resolve().parent
+    for candidate in (pkg / "resources", pkg.parent / "qtracker_assets"):
+        if candidate.is_dir():
+            return candidate
+    return pkg / "resources"
+
+
 def resource_file(*parts: str) -> Path | None:
     """Find a packaged or repository documentation/license resource."""
     pkg = Path(__file__).resolve().parent
     root = pkg.parent
     candidates = [
-        pkg / "resources" / Path(*parts),
+        bundled_resource_root() / Path(*parts),
         root / Path(*parts),
     ]
     for candidate in candidates:

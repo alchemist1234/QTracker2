@@ -7,6 +7,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QLibraryInfo, QLocale, QTranslator
 
+from qtracker.build_info import bundled_resource_root
+
 logger = logging.getLogger(__name__)
 
 
@@ -27,7 +29,7 @@ def resolve_language(setting: str | None) -> str:
 def translation_search_dirs() -> list[Path]:
     pkg = Path(__file__).resolve().parent
     candidates = [
-        pkg / "resources" / "translations",
+        bundled_resource_root() / "translations",
         pkg.parent / "translations",
     ]
     return [p for p in candidates if p.is_dir()] or candidates
@@ -49,7 +51,7 @@ def translation_path(language: str, *, base: str = "qtracker") -> Path | None:
 
 def _load_qt_translator(language: str) -> QTranslator | None:
     qt_dir = Path(QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath))
-    dirs = [Path(__file__).resolve().parent / "resources" / "translations" / "qt", qt_dir]
+    dirs = [bundled_resource_root() / "translations" / "qt", qt_dir]
     names = [f"qtbase_{language}.qm"]
     for directory in dirs:
         for name in names:

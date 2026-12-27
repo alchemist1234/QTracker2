@@ -10,6 +10,8 @@ from pathlib import Path
 
 from PySide6.QtCore import QStandardPaths
 
+from qtracker.build_info import bundled_resource_root
+
 logger = logging.getLogger(__name__)
 APP_NAME = "QTracker"
 
@@ -58,15 +60,15 @@ def updates_dir() -> Path:
 
 
 def bundled_presets_dir() -> Path:
-    return Path(__file__).resolve().parent / "resources" / "presets"
+    return bundled_resource_root() / "presets"
 
 
 def samples_dir() -> Path:
-    return Path(__file__).resolve().parent / "resources" / "samples"
+    return bundled_resource_root() / "samples"
 
 
 def bundled_sample_video() -> Path | None:
-    root = Path(__file__).resolve().parent / "resources"
+    root = bundled_resource_root()
     candidates = [
         root / "samples" / "sample.mp4",
         root / "sample.mp4",
@@ -81,7 +83,7 @@ def bundled_sample_video() -> Path | None:
 
 
 def translations_dir() -> Path:
-    return Path(__file__).resolve().parent / "resources" / "translations"
+    return bundled_resource_root() / "translations"
 
 
 def user_guide_path(language: str | None = None) -> Path | None:
@@ -98,7 +100,7 @@ def user_guide_path(language: str | None = None) -> Path | None:
         resolved = "en" if str(language).lower().startswith("en") else "zh_CN"
     names = ("user-guide.en.md", "user-guide.md") if resolved == "en" else ("user-guide.md",)
     pkg = Path(__file__).resolve().parent
-    for directory in (pkg / "resources" / "docs", pkg.parent / "docs"):
+    for directory in (bundled_resource_root() / "docs", pkg.parent / "docs"):
         for name in names:
             candidate = directory / name
             if candidate.is_file():
@@ -109,7 +111,7 @@ def user_guide_path(language: str | None = None) -> Path | None:
 def third_party_notices_path() -> Path | None:
     pkg = Path(__file__).resolve().parent
     for candidate in (
-        pkg / "resources" / "THIRD_PARTY_NOTICES.md",
+        bundled_resource_root() / "THIRD_PARTY_NOTICES.md",
         pkg.parent / "THIRD_PARTY_NOTICES.md",
     ):
         if candidate.is_file():

@@ -1,6 +1,19 @@
 from pathlib import Path
 
-from qtracker import app_paths
+from qtracker import app_paths, build_info
+
+
+def test_bundled_resource_root_finds_packaged_assets(tmp_path, monkeypatch):
+    pkg = tmp_path / "qtracker"
+    pkg.mkdir()
+    (pkg / "resources").mkdir()
+    monkeypatch.setattr(build_info, "__file__", str(pkg / "build_info.py"))
+    assert build_info.bundled_resource_root() == pkg / "resources"
+
+    (pkg / "resources").rmdir()
+    assets = tmp_path / "qtracker_assets"
+    assets.mkdir()
+    assert build_info.bundled_resource_root() == assets
 
 
 def test_path_helpers_are_named_consistently():
