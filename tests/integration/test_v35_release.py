@@ -218,6 +218,7 @@ def test_packaging_files_and_build_dry_run(tmp_path):
         "scripts/verify_bundle.py",
         "scripts/verify_windows.ps1",
         "packaging/windows/QTracker.iss",
+        "packaging/windows/ChineseSimplified.isl",
         "packaging/macos/Info.plist.template",
         "packaging/macos/entitlements.plist",
         "packaging/macos/sign_notarize.sh",
