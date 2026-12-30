@@ -1,6 +1,6 @@
+import contextlib
 import threading
 from fractions import Fraction
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -13,7 +13,6 @@ from qtracker.core.errors import (
     VideoOpenError,
 )
 from qtracker.core.video import (
-    PyAVSource,
     apply_rotation,
     create_source,
     detect_rotation,
@@ -36,9 +35,7 @@ def _assert_texture_matches(frame, frame_index: int, tolerance: int = 4):
 
 
 def test_metadata_sequential_decoding_and_subranges(tmp_path):
-    path = make_av_video(
-        tmp_path / "sample.mp4", width=64, height=48, frames=8, fps=Fraction(10, 1), gop_size=4
-    )
+    path = make_av_video(tmp_path / "sample.mp4", width=64, height=48, frames=8, fps=Fraction(10, 1), gop_size=4)
     with create_source(path) as source:
         meta = source.meta
         assert (meta.width, meta.height) == (64, 48)
@@ -211,9 +208,7 @@ def test_rotation_helpers_and_rotated_decoding(monkeypatch, tmp_path):
     assert np.array_equal(apply_rotation(arr, 0), arr)
     assert apply_rotation(arr, 0).flags.c_contiguous
 
-    path = make_av_video(
-        tmp_path / "rot.mp4", width=64, height=48, frames=4, pattern="corners", gop_size=2
-    )
+    path = make_av_video(tmp_path / "rot.mp4", width=64, height=48, frames=4, pattern="corners", gop_size=2)
     monkeypatch.setattr(pyav_source_module, "detect_rotation", lambda *a, **k: 90)
     with create_source(path) as source:
         assert source.meta.rotation == 90
@@ -272,10 +267,8 @@ def test_grayscale_video_smoke(tmp_path):
         stream.width = 32
         stream.height = 24
         stream.pix_fmt = "gray"
-        try:
+        with contextlib.suppress(Exception):
             stream.codec_context.gop_size = 2
-        except Exception:
-            pass
         for index in range(4):
             image = np.full((24, 32), 40 + index * 30, dtype=np.uint8)
             frame = av.VideoFrame.from_ndarray(image, format="gray")

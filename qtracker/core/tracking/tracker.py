@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import threading
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from typing import Callable, Iterable
 
 import numpy as np
 from scipy.optimize import linear_sum_assignment
@@ -114,7 +115,7 @@ def _assign_components(distances: np.ndarray, valid: np.ndarray) -> tuple[np.nda
         cost[sub_valid] = sub_dist[sub_valid]
         sub_rows, sub_cols = linear_sum_assignment(cost)
         keep = cost[sub_rows, sub_cols] < _LARGE_COST / 2.0
-        for r, c in zip(sub_rows[keep].tolist(), sub_cols[keep].tolist()):
+        for r, c in zip(sub_rows[keep].tolist(), sub_cols[keep].tolist(), strict=False):
             out_rows.append(int(row_arr[r]))
             out_cols.append(int(col_arr[c]))
     if not out_rows:
@@ -178,7 +179,7 @@ class Tracker:
             if det.frame < 0:
                 raise CoreValidationError(f"检测帧号不能为负: {det.frame}")
         frame_list.sort(key=lambda item: item.frame)
-        for previous, current in zip(frame_list, frame_list[1:]):
+        for previous, current in zip(frame_list, frame_list[1:], strict=False):
             if previous.frame == current.frame:
                 raise CoreValidationError(f"检测帧号重复: {current.frame}")
 
@@ -194,7 +195,7 @@ class Tracker:
         max_missing = params.max_missing_frames
         process_noise = float(params.process_noise)
         measurement_noise = float(params.measurement_noise)
-        measurement_r = measurement_noise ** 2
+        measurement_r = measurement_noise**2
         init_p00 = measurement_noise
         init_p11 = (measurement_noise * 4.0) ** 2
         search_radius = float(params.search_radius_px)
@@ -223,19 +224,15 @@ class Tracker:
 
                 # Expire tracks that have been missing for too long before matching
                 if active:
-                    keep_list = [
-                        frame - state.last_obs_frame <= max_missing for state in active
-                    ]
+                    keep_list = [frame - state.last_obs_frame <= max_missing for state in active]
                     if not all(keep_list):
                         keep_arr = np.asarray(keep_list, dtype=bool)
-                        for state, keep in zip(active, keep_list):
+                        for state, keep in zip(active, keep_list, strict=False):
                             if not keep and state.track_id is None:
                                 self.stats.deleted_tentative += 1
-                                try:
+                                with contextlib.suppress(ValueError):
                                     tentative.remove(state)
-                                except ValueError:
-                                    pass
-                        active = [state for state, keep in zip(active, keep_list) if keep]
+                        active = [state for state, keep in zip(active, keep_list, strict=False) if keep]
                         if batch_kalman:
                             fx = fx[keep_arr]
                             fy = fy[keep_arr]
@@ -250,10 +247,7 @@ class Tracker:
 
                 n_old = len(active)
                 if n_old:
-                    if last_frame is not None and frame > last_frame:
-                        dt = float(frame - last_frame)
-                    else:
-                        dt = 0.0
+                    dt = float(frame - last_frame) if last_frame is not None and frame > last_frame else 0.0
                     if batch_kalman and dt > 0.0:
                         # Vectorized Kalman2D.predict identical to scalar arithmetic.
                         dt2 = dt * dt
@@ -306,9 +300,7 @@ class Tracker:
                                 new_p00 = cur_p00 - k0 * cur_p00
                                 new_p01 = cur_p01 - k0 * cur_p01
                                 new_p11 = cur_p11 - k1 * cur_p01
-                                new_p00, new_p01, new_p11 = _stabilize_arrays(
-                                    new_p00, new_p01, new_p11
-                                )
+                                new_p00, new_p01, new_p11 = _stabilize_arrays(new_p00, new_p01, new_p11)
                                 fx[matched_rows] = new_x
                                 fy[matched_rows] = new_y
                                 fvx[matched_rows] = new_vx
@@ -331,7 +323,7 @@ class Tracker:
                             if id(state) not in matched_state_ids:
                                 state.hits = 0
 
-                    for row, det_index in zip(matched_rows.tolist(), matched_cols.tolist()):
+                    for row, det_index in zip(matched_rows.tolist(), matched_cols.tolist(), strict=False):
                         state = active[row]
                         x = det_xs_list[det_index]
                         y = det_ys_list[det_index]

@@ -2,14 +2,13 @@ from fractions import Fraction
 
 import pytest
 
-from qtracker.core.models import Calibration, FrameRange, Track, TrackSet, VideoMeta
+from qtracker.core.models import Calibration, Track, TrackSet, VideoMeta
 from qtracker.core.params import (
     DisplaySettings,
     GradientStop,
     default_speed_gradient,
 )
 from qtracker.core.render import (
-    DisplayList,
     DrawLabel,
     DrawPoint,
     DrawPolyline,
@@ -63,14 +62,10 @@ def test_build_points_marks_labels_and_filtering():
     assert dl.build_revision == ts.revision
 
     # Filter by IDs
-    filtered = build_display_list(
-        ts, 3, display, Calibration(), _timebase(), ViewState(filter_ids=frozenset({1}))
-    )
+    filtered = build_display_list(ts, 3, display, Calibration(), _timebase(), ViewState(filter_ids=frozenset({1})))
     assert [p.track_id for p in filtered.primitives if isinstance(p, DrawPoint)] == [1]
     # Empty filter means no particles at all
-    none = build_display_list(
-        ts, 3, display, Calibration(), _timebase(), ViewState(filter_ids=frozenset())
-    )
+    none = build_display_list(ts, 3, display, Calibration(), _timebase(), ViewState(filter_ids=frozenset()))
     assert not any(isinstance(p, DrawPoint) for p in none.primitives)
     assert not any(isinstance(p, DrawLabel) and p.text in {"1", "2", "3"} for p in none.primitives)
     # Frame label is still present when filtering removes everything
@@ -106,7 +101,7 @@ def test_mark_color_follow_particle_and_edge_avoidance():
 
 def test_trajectory_windows_all_and_last_n():
     ts = _track_set()
-    base = dict(show_particles=False, show_marks=False, show_frame_label=False)
+    base = {"show_particles": False, "show_marks": False, "show_frame_label": False}
     display = DisplaySettings(**base, trail_mode="last_n_frames", trail_n_frames=2)
     dl = build_display_list(ts, 3, display, Calibration(), _timebase(), ViewState())
     polys = {p.track_id: p for p in dl.primitives if isinstance(p, DrawPolyline)}
@@ -168,18 +163,14 @@ def test_speed_gradient_colors_and_units():
 
     # calibration changes speed interpretation in µm mode
     display_cal = display.model_copy(update={"speed_units": "um", "min_color_speed": 0.0, "max_color_speed": 10.0})
-    dl_cal = build_display_list(
-        ts, 10, display_cal, Calibration(px_per_um=5.0), _timebase(100, 80, 10), ViewState()
-    )
+    dl_cal = build_display_list(ts, 10, display_cal, Calibration(px_per_um=5.0), _timebase(100, 80, 10), ViewState())
     poly_cal = next(p for p in dl_cal.primitives if isinstance(p, DrawPolyline))
     # 5px/5 = 1 um/s -> t=0.1
     assert poly_cal.colors[0] == interpolate_gradient(display.speed_gradient, 0.1)
 
     # px mode ignores calibration scale
     display_px = display.model_copy(update={"speed_units": "px"})
-    dl_px = build_display_list(
-        ts, 10, display_px, Calibration(px_per_um=5.0), _timebase(100, 80, 10), ViewState()
-    )
+    dl_px = build_display_list(ts, 10, display_px, Calibration(px_per_um=5.0), _timebase(100, 80, 10), ViewState())
     poly_px = next(p for p in dl_px.primitives if isinstance(p, DrawPolyline))
     assert poly_px.colors[0] == "#800080"
 
@@ -255,7 +246,12 @@ def test_scale_bar_and_layout_helpers():
     bar_px = next(p for p in dl_px.primitives if isinstance(p, DrawScaleBar))
     assert bar_px.label.endswith("px")
     dl_hidden = build_display_list(
-        ts, 0, display.model_copy(update={"show_scale_bar": False}), Calibration(px_per_um=2.0), _timebase(), ViewState()
+        ts,
+        0,
+        display.model_copy(update={"show_scale_bar": False}),
+        Calibration(px_per_um=2.0),
+        _timebase(),
+        ViewState(),
     )
     assert not any(isinstance(p, DrawScaleBar) for p in dl_hidden.primitives)
 

@@ -6,7 +6,6 @@ import argparse
 import json
 import os
 import platform
-import statistics
 import sys
 import time
 from pathlib import Path
@@ -17,9 +16,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import psutil
-from qtracker import __version__
+
+from qtracker import __version__, app_paths
 from qtracker.build_info import get_build_info
-from qtracker import app_paths
 from tools.bench.soak_v35 import run_soak
 
 

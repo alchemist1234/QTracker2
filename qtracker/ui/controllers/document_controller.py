@@ -2,27 +2,34 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import uuid
-from datetime import datetime, timezone
-from enum import Enum
+from collections.abc import Callable, Iterable
+from datetime import UTC, datetime
+from enum import Enum, StrEnum
 from fractions import Fraction
 from pathlib import Path
-from typing import Callable, Iterable
 
 from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtGui import QUndoStack
 from PySide6.QtWidgets import QFileDialog, QMessageBox
 
-from qtracker import __version__
-from qtracker import app_paths
-from qtracker.core.config import AppSettings, Preset, RecentEntry, list_presets, load_app_settings, load_preset, save_app_settings
+from qtracker import __version__, app_paths
+from qtracker.core.config import (
+    AppSettings,
+    Preset,
+    RecentEntry,
+    list_presets,
+    load_app_settings,
+    load_preset,
+    save_app_settings,
+)
 from qtracker.core.detection.autotune import AutoTuneResult, SampleBox
-from qtracker.core.errors import CoreValidationError, ExportError, OperationCancelled, ProjectError, QTrackerError
+from qtracker.core.errors import QTrackerError
 from qtracker.core.io.export import DataExportFormat, DataExportOptions
-from qtracker.core.models import Calibration, FrameRange, ROI, TrackSet, VideoMeta
+from qtracker.core.models import ROI, Calibration, FrameRange, TrackSet, VideoMeta
 from qtracker.core.params import AnalysisParams, DisplaySettings
-from qtracker.core.render import DisplayList, ViewState, build_display_list
 from qtracker.core.project import (
     AutosaveInfo,
     Document,
@@ -36,11 +43,12 @@ from qtracker.core.project import (
     scan_autosaves,
     write_autosave,
 )
+from qtracker.core.render import ViewState, build_display_list
 from qtracker.core.timebase import TimeBase
 from qtracker.core.video.writer import VideoExportOptions
 from qtracker.engine.analysis_runner import run_analysis, run_autotune, sample_autotune_indices
 from qtracker.engine.frame_provider import FrameProvider
-from qtracker.engine.tasks import TaskConflictError, TaskManager, TaskSnapshot, TaskState
+from qtracker.engine.tasks import TaskManager, TaskSnapshot, TaskState
 from qtracker.render import resolve_fonts
 from qtracker.ui.commands import (
     DeleteObservationsCommand,
@@ -60,7 +68,7 @@ from qtracker.ui.errors import error_title, user_message
 logger = logging.getLogger(__name__)
 
 
-class DocumentMode(str, Enum):
+class DocumentMode(StrEnum):
     NORMAL = "normal"
     READ_ONLY = "read_only"
     SOURCE_MISSING = "source_missing"
@@ -148,9 +156,7 @@ class DocumentController(QObject):
         self._owns_task_manager = task_manager is None
         self.task_manager = task_manager if task_manager is not None else TaskManager(parent=self)
         self.frame_provider = (
-            frame_provider
-            if frame_provider is not None
-            else FrameProvider(task_manager=self.task_manager, parent=self)
+            frame_provider if frame_provider is not None else FrameProvider(task_manager=self.task_manager, parent=self)
         )
         if app_settings is None:
             self.app_settings_path: Path | None = (
@@ -165,9 +171,7 @@ class DocumentController(QObject):
         self._autosave_dir = Path(autosave_dir) if autosave_dir is not None else app_paths.autosave_dir()
         self._presets_dir = Path(presets_dir) if presets_dir is not None else app_paths.presets_dir()
         self._bundled_presets_dir = (
-            Path(bundled_presets_dir)
-            if bundled_presets_dir is not None
-            else app_paths.bundled_presets_dir()
+            Path(bundled_presets_dir) if bundled_presets_dir is not None else app_paths.bundled_presets_dir()
         )
         self.dialog_parent = dialog_parent
         self.source_locate_handler: Callable[[LoadedProject], tuple[str, Path | None] | None] | None = None
@@ -226,9 +230,7 @@ class DocumentController(QObject):
         self.metrics_controller.sig_error.connect(lambda msg: self.sig_toast.emit("error", msg))
         self.export_controller.sig_toast.connect(self.sig_toast)
         self.export_controller.sig_export_finished.connect(self.sig_export_finished)
-        self.export_controller.sig_export_failed.connect(
-            lambda kind, msg: self.sig_error.emit("导出失败", msg)
-        )
+        self.export_controller.sig_export_failed.connect(lambda kind, msg: self.sig_error.emit("导出失败", msg))
 
         self.frame_provider.sig_meta_updated.connect(self._on_provider_meta_updated)
         self.frame_provider.sig_frame_ready.connect(self._on_provider_frame_ready)
@@ -307,9 +309,12 @@ class DocumentController(QObject):
             try:
                 provider_index = self.frame_provider.index
                 provider_path = self.frame_provider.source_path
-                if provider_path is not None and doc.data.source_path is not None:
-                    if Path(provider_path).resolve() == Path(doc.data.source_path).resolve():
-                        index = provider_index
+                if (
+                    provider_path is not None
+                    and doc.data.source_path is not None
+                    and Path(provider_path).resolve() == Path(doc.data.source_path).resolve()
+                ):
+                    index = provider_index
             except Exception:
                 index = None
         self.timebase = self._make_timebase(doc.data.source_meta, doc.data.calibration, index)
@@ -474,10 +479,8 @@ class DocumentController(QObject):
             self.document.dirty = dirty
         if dirty != self._last_dirty_emitted:
             self._last_dirty_emitted = dirty
-            try:
+            with contextlib.suppress(RuntimeError):
                 self.sig_dirty_changed.emit(dirty)
-            except RuntimeError:
-                pass
 
     def _mark_non_undo_dirty(self) -> None:
         self._non_undo_dirty = True
@@ -521,7 +524,7 @@ class DocumentController(QObject):
             RecentEntry(
                 path=absolute,
                 name=Path(path).name,
-                opened_at=datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+                opened_at=datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
                 source_exists=Path(path).exists(),
             ),
         )
@@ -562,26 +565,18 @@ class DocumentController(QObject):
         for path in self._autosave_files_for_document(doc):
             remove_autosave(path)
         if doc.path is None:
-            remove_autosave(
-                autosave_path(self._autosave_dir, None, session_id=self._session_id)
-            )
+            remove_autosave(autosave_path(self._autosave_dir, None, session_id=self._session_id))
 
     # ----- task cancellation helper -------------------------------------
     def _cancel_all_tasks(self, wait_ms: int = 2000) -> None:
         had_analysis = self._analysis_task_id is not None
         had_autotune = self._autotune_task_id is not None
-        try:
+        with contextlib.suppress(Exception):
             self.preview_controller.cancel()
-        except Exception:
-            pass
-        try:
+        with contextlib.suppress(Exception):
             self.metrics_controller.clear()
-        except Exception:
-            pass
-        try:
+        with contextlib.suppress(Exception):
             self.export_controller.cancel_all()
-        except Exception:
-            pass
         try:
             self.task_manager.cancel_all(wait_ms=wait_ms)
         except Exception:
@@ -596,16 +591,11 @@ class DocumentController(QObject):
         self._auto_analyze_pending = False
         self._auto_tune_pending = False
         if had_analysis:
-            try:
+            with contextlib.suppress(RuntimeError):
                 self.sig_analysis_state_changed.emit(False)
-            except RuntimeError:
-                pass
         if had_autotune:
-            try:
+            with contextlib.suppress(RuntimeError):
                 self.sig_autotune_state_changed.emit(False)
-            except RuntimeError:
-                pass
-
 
     # ----- lifecycle -----------------------------------------------------
     def new_document(self) -> None:
@@ -783,10 +773,8 @@ class DocumentController(QObject):
             if tasks_cancelled:
                 return
             tasks_cancelled = True
-            try:
+            with contextlib.suppress(Exception):
                 self._cancel_all_tasks(wait_ms=1500)
-            except Exception:
-                pass
 
         if status in (SourceStatus.OK, SourceStatus.RELOCATED) and resolved_source is not None:
             cancel_tasks_once()
@@ -800,19 +788,14 @@ class DocumentController(QObject):
                 source_missing = True
                 resolved_source = None
             else:
-                if (
-                    actual_meta.width != data.source_meta.width
-                    or actual_meta.height != data.source_meta.height
-                ):
+                if actual_meta.width != data.source_meta.width or actual_meta.height != data.source_meta.height:
                     self.sig_toast.emit(
                         "warning",
                         f"源视频尺寸 {actual_meta.width}×{actual_meta.height} 与项目记录 "
                         f"{data.source_meta.width}×{data.source_meta.height} 不一致，已进入只读模式",
                     )
-                    try:
+                    with contextlib.suppress(Exception):
                         self.frame_provider.clear()
-                    except Exception:
-                        pass
                     mode = _READ_ONLY_MODE
                     source_missing = True
                     resolved_source = None
@@ -865,18 +848,13 @@ class DocumentController(QObject):
                 except Exception as exc:
                     self._emit_error("重新定位失败", exc)
                     return False
-                if (
-                    actual_meta.width != data.source_meta.width
-                    or actual_meta.height != data.source_meta.height
-                ):
+                if actual_meta.width != data.source_meta.width or actual_meta.height != data.source_meta.height:
                     self.sig_error.emit(
                         "重新定位失败",
                         "所选视频尺寸与项目记录不一致，无法绑定",
                     )
-                    try:
+                    with contextlib.suppress(Exception):
                         self.frame_provider.clear()
-                    except Exception:
-                        pass
                     return False
                 manifest_source = getattr(getattr(loaded, "manifest", None), "source", None)
                 expected_fp = getattr(manifest_source, "fingerprint", None)
@@ -884,16 +862,15 @@ class DocumentController(QObject):
                 if expected_fp and not expected_fp.endswith("0" * 64):
                     try:
                         from qtracker.core.project.model import source_fingerprint
+
                         if expected_size and candidate.stat().st_size != expected_size:
                             raise ValueError("文件大小与项目记录不一致")
                         if source_fingerprint(candidate) != expected_fp:
                             raise ValueError("文件内容指纹与项目记录不一致")
                     except Exception as exc:
                         self.sig_error.emit("重新定位失败", f"所选视频与项目不匹配：{exc}")
-                        try:
+                        with contextlib.suppress(Exception):
                             self.frame_provider.clear()
-                        except Exception:
-                            pass
                         return False
                 data.source_path = candidate
                 resolved_source = candidate
@@ -1088,9 +1065,7 @@ class DocumentController(QObject):
         box.setWindowTitle(self.tr("未保存的更改"))
         box.setText(self.tr("文档有未保存的更改，是否保存？"))
         box.setStandardButtons(
-            QMessageBox.StandardButton.Save
-            | QMessageBox.StandardButton.Discard
-            | QMessageBox.StandardButton.Cancel
+            QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel
         )
         box.setDefaultButton(QMessageBox.StandardButton.Save)
         box.setButtonText(QMessageBox.StandardButton.Save, self.tr("保存"))
@@ -1130,9 +1105,7 @@ class DocumentController(QObject):
             return
         if self._autosave_task_id is not None:
             snapshot = self.task_manager.get(self._autosave_task_id)
-            if snapshot is not None and snapshot.state in (
-                TaskState.QUEUED, TaskState.RUNNING, TaskState.CANCELLING
-            ):
+            if snapshot is not None and snapshot.state in (TaskState.QUEUED, TaskState.RUNNING, TaskState.CANCELLING):
                 return
             self._autosave_task_id = None
         try:
@@ -1145,13 +1118,15 @@ class DocumentController(QObject):
             task_id = self.task_manager.submit(
                 "autosave",
                 self.tr("自动保存"),
-                lambda ctx, d=data_snapshot, pp=project_path, ui=ui_state, sid=session_id, ad=autosave_dir: write_autosave(
-                    ad,
-                    d,
-                    app_version=__version__,
-                    project_path=pp,
-                    session_id=sid,
-                    ui_state=ui,
+                lambda ctx, d=data_snapshot, pp=project_path, ui=ui_state, sid=session_id, ad=autosave_dir: (
+                    write_autosave(
+                        ad,
+                        d,
+                        app_version=__version__,
+                        project_path=pp,
+                        session_id=sid,
+                        ui_state=ui,
+                    )
                 ),
                 exclusive_key="autosave",
                 on_success=lambda result, ref=doc_ref: self._on_autosave_success(result, ref),
@@ -1267,10 +1242,7 @@ class DocumentController(QObject):
             self._emit_error("帧切换失败", exc)
             return
         count = self.frame_count
-        if count > 0:
-            target = max(0, min(target, count - 1))
-        else:
-            target = max(0, target)
+        target = max(0, min(target, count - 1)) if count > 0 else max(0, target)
         if target == self.current_frame:
             return
         self.current_frame = target
@@ -1289,10 +1261,7 @@ class DocumentController(QObject):
         except (TypeError, ValueError):
             return
         count = self.frame_count
-        if count > 0:
-            target = max(0, min(target, count - 1))
-        else:
-            target = max(0, target)
+        target = max(0, min(target, count - 1)) if count > 0 else max(0, target)
         if target == self.current_frame:
             return
         self.current_frame = target
@@ -1375,9 +1344,7 @@ class DocumentController(QObject):
             self.sig_error.emit("参数无效", "需要 AnalysisParams")
             return
         try:
-            normalized = params.model_copy(
-                update={"roi": doc.data.analysis_roi, "frame_range": doc.data.frame_range}
-            )
+            normalized = params.model_copy(update={"roi": doc.data.analysis_roi, "frame_range": doc.data.frame_range})
             if doc.data.source_meta.frame_count is not None:
                 normalized.validate_for_meta(doc.data.source_meta)
         except Exception as exc:
@@ -1474,9 +1441,7 @@ class DocumentController(QObject):
         ids = doc.data.tracks.ids()
         return (max(ids) if ids else 0) + 1
 
-    def add_observation(
-        self, frame: int, x: float, y: float, track_id: int | None = None
-    ) -> int | None:
+    def add_observation(self, frame: int, x: float, y: float, track_id: int | None = None) -> int | None:
         ts = self._editable_track_set()
         if ts is None:
             return None
@@ -1557,9 +1522,7 @@ class DocumentController(QObject):
             self.sig_error.emit("删除观测失败", f"帧号无效: {frame!r}")
             return
         ids = [
-            tid
-            for tid in self.selection
-            if ts.get(tid) is not None and ts.get(tid).index_of(int(frame)) is not None
+            tid for tid in self.selection if ts.get(tid) is not None and ts.get(tid).index_of(int(frame)) is not None
         ]
         if not ids:
             return
@@ -1664,10 +1627,7 @@ class DocumentController(QObject):
         if track.index_of(int(frame_from)) is None or track.index_of(int(frame_to)) is None:
             self.sig_error.emit("补齐缺口失败", "插值区间两端必须都有观测")
             return
-        if not any(
-            track.index_of(int(frame)) is None
-            for frame in range(int(frame_from) + 1, int(frame_to))
-        ):
+        if not any(track.index_of(int(frame)) is None for frame in range(int(frame_from) + 1, int(frame_to))):
             self.sig_error.emit("补齐缺口失败", "区间内没有缺失帧")
             return
         command = InterpolateGapCommand(ts, tid, frame_from, frame_to)
@@ -1700,9 +1660,7 @@ class DocumentController(QObject):
                 return False
         doc = self.document
         tracks = doc.data.tracks if doc is not None else TrackSet()
-        manual_count = sum(
-            1 for track in tracks if any(int(s) == 1 for s in track.sources.tolist())
-        )
+        manual_count = sum(1 for track in tracks if any(int(s) == 1 for s in track.sources.tolist()))
         text = self.tr(
             "将用新的分析结果替换当前 {count} 条轨迹（其中 {manual} 条含手工修正）。"
             "旧结果会保留在撤销历史中，可用 Ctrl+Z 撤销。"
@@ -1765,9 +1723,7 @@ class DocumentController(QObject):
             task_id = self.task_manager.submit(
                 "analysis",
                 self.tr("粒子分析"),
-                lambda ctx, p=effective, sp=source_path: run_analysis(
-                    ctx, source_path=sp, params=p
-                ),
+                lambda ctx, p=effective, sp=source_path: run_analysis(ctx, source_path=sp, params=p),
                 exclusive_key="analysis",
                 on_success=lambda result, s=seq, ref=doc_ref, old=old_tracks: self._on_analysis_success(
                     result, s, ref, old
@@ -1783,10 +1739,7 @@ class DocumentController(QObject):
         return True
 
     def _on_analysis_success(self, result, seq: int, doc_ref: Document, old_tracks: TrackSet) -> None:
-        if (
-            self.document is not doc_ref
-            or seq != self._analysis_seq
-        ):
+        if self.document is not doc_ref or seq != self._analysis_seq:
             logger.info("丢弃过期的分析结果: seq=%s", seq)
             return
         if not isinstance(result, TrackSet):
@@ -2015,9 +1968,7 @@ class DocumentController(QObject):
         except Exception as exc:
             self._emit_error("导出失败", exc)
             return None
-        return self.export_controller.submit_data_export(
-            doc.data.tracks, self.timebase, doc.data.calibration, options
-        )
+        return self.export_controller.submit_data_export(doc.data.tracks, self.timebase, doc.data.calibration, options)
 
     def export_data(self, *args, **kwargs):
         return self.submit_data_export(*args, **kwargs)
@@ -2099,26 +2050,16 @@ class DocumentController(QObject):
         return self.export_controller.submit_video_export(options)
 
     def shutdown(self) -> None:
-        try:
+        with contextlib.suppress(Exception):
             self.autosave_timer.stop()
-        except Exception:
-            pass
-        try:
+        with contextlib.suppress(Exception):
             self.preview_controller.shutdown()
-        except Exception:
-            pass
-        try:
+        with contextlib.suppress(Exception):
             self.metrics_controller.clear()
-        except Exception:
-            pass
-        try:
+        with contextlib.suppress(Exception):
             self.task_manager.cancel_all(wait_ms=2000)
-        except Exception:
-            pass
-        try:
+        with contextlib.suppress(Exception):
             self.frame_provider.shutdown()
-        except Exception:
-            pass
         try:
             if self._owns_task_manager:
                 self.task_manager.shutdown()

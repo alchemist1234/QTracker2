@@ -7,7 +7,6 @@ from qtracker.core.detection.result import DetectionFrame
 from qtracker.core.errors import CoreValidationError, OperationCancelled
 from qtracker.core.params import TrackingParams
 from qtracker.core.tracking import Kalman2D, Tracker
-from qtracker.core.tracking.edits import set_observation
 
 
 def det(frame: int, points) -> DetectionFrame:
@@ -20,7 +19,7 @@ def det(frame: int, points) -> DetectionFrame:
 
 
 def _default_params(**kwargs) -> TrackingParams:
-    defaults = dict(search_radius_px=20.0, max_missing_frames=10, min_confirm_frames=1)
+    defaults = {"search_radius_px": 20.0, "max_missing_frames": 10, "min_confirm_frames": 1}
     defaults.update(kwargs)
     return TrackingParams(**defaults)
 
@@ -59,7 +58,7 @@ def test_linear_tracks_with_noise_associate_correctly():
     for frame in range(n_frames):
         points = []
         truth = []
-        for (x0, y0), (vx, vy) in zip(starts, velocities):
+        for (x0, y0), (vx, vy) in zip(starts, velocities, strict=False):
             x = x0 + vx * frame + rng.normal(0, 0.3)
             y = y0 + vy * frame + rng.normal(0, 0.3)
             points.append((x, y))
@@ -78,9 +77,7 @@ def test_linear_tracks_with_noise_associate_correctly():
         assert len(track.frames) == n_frames
         # find closest ground-truth particle at frame 0
         start = (track.xs[0], track.ys[0])
-        gt_index = int(
-            np.argmin([np.hypot(start[0] - p[0], start[1] - p[1]) for p in truth_positions[0]])
-        )
+        gt_index = int(np.argmin([np.hypot(start[0] - p[0], start[1] - p[1]) for p in truth_positions[0]]))
         x0, y0 = starts[gt_index]
         vx, vy = velocities[gt_index]
         expected_x = x0 + vx * np.asarray(track.frames)
@@ -127,7 +124,9 @@ def test_near_miss_tracks_do_not_swap():
 
 def test_gap_reconnection_and_max_missing_frames():
     points = [(10.0 + frame, 20.0) for frame in list(range(0, 5)) + list(range(10, 15))]
-    frames = [det(frame, [point]) for frame, point in zip(list(range(0, 5)) + list(range(10, 15)), points)]
+    frames = [
+        det(frame, [point]) for frame, point in zip(list(range(0, 5)) + list(range(10, 15)), points, strict=False)
+    ]
 
     tracker_reconnect = Tracker(_default_params(search_radius_px=10, max_missing_frames=6))
     reconnected = tracker_reconnect.run(frames)
@@ -150,9 +149,7 @@ def test_min_confirm_frames_filters_transient_noise():
         det(4, [(23.0, 20.0)]),
         det(5, [(24.0, 20.0)]),
     ]
-    tracker = Tracker(
-        _default_params(search_radius_px=10, max_missing_frames=5, min_confirm_frames=3)
-    )
+    tracker = Tracker(_default_params(search_radius_px=10, max_missing_frames=5, min_confirm_frames=3))
     result = tracker.run(frames)
     assert len(result) == 1
     track = result.get(result.ids()[0])

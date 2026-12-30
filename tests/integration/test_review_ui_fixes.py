@@ -9,7 +9,6 @@ from fractions import Fraction
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QMessageBox
 
@@ -24,9 +23,7 @@ from tests.fixtures.video_factory import make_video
 
 
 def _make_window(tmp_path, qtbot, **settings_kwargs):
-    settings = AppSettings(
-        **{"auto_analyze_on_open": False, "auto_preview": False, **settings_kwargs}
-    )
+    settings = AppSettings(**{"auto_analyze_on_open": False, "auto_preview": False, **settings_kwargs})
     ctrl = DocumentController(
         app_settings=settings,
         app_settings_path=tmp_path / "settings.json",
@@ -105,9 +102,7 @@ def test_cancel_all_tasks_emits_analysis_state_false(qapp, qtbot, tmp_path, monk
                 time.sleep(0.01)
             ctx.check_cancelled()
 
-        monkeypatch.setattr(
-            "qtracker.ui.controllers.document_controller.run_analysis", slow_analysis
-        )
+        monkeypatch.setattr("qtracker.ui.controllers.document_controller.run_analysis", slow_analysis)
         assert ctrl.start_analysis() is True
         assert started.wait(2.0)
         window.parameter_panel.set_analysis_running(True)

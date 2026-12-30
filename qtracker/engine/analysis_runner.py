@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import atexit
+import contextlib
 import logging
 import math
 import multiprocessing
@@ -10,12 +11,14 @@ import os
 import threading
 import time
 from collections import deque
+from collections.abc import Callable, Sequence
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable, Sequence
+from typing import TYPE_CHECKING
 
 import numpy as np
-from qtracker.core.detection import DetectionPipeline, DetectionFrame, DetectionPreview
+
+from qtracker.core.detection import DetectionFrame, DetectionPipeline, DetectionPreview
 from qtracker.core.detection.autotune import AutoTuneResult, SampleBox, autotune_parameters
 from qtracker.core.errors import CoreValidationError, FrameOutOfRangeError, OperationCancelled
 from qtracker.core.models import ROI, TrackSet
@@ -120,11 +123,7 @@ def _plan_chunks_with_keyframes(
             pos = int(np.searchsorted(kfs, target_end))
             left = max(pos - 1, lo)
             right = min(pos, hi - 1)
-            choice = (
-                left
-                if abs(int(kfs[left]) - target_end) <= abs(int(kfs[right]) - target_end)
-                else right
-            )
+            choice = left if abs(int(kfs[left]) - target_end) <= abs(int(kfs[right]) - target_end) else right
             cut = int(kfs[choice])
         else:
             cut = target_end
@@ -169,7 +168,7 @@ def plan_chunks(
     return chunks
 
 
-def _check(task: "TaskContext") -> None:
+def _check(task: TaskContext) -> None:
     check = getattr(task, "check_cancelled", None)
     if callable(check):
         check()
@@ -179,7 +178,7 @@ def _check(task: "TaskContext") -> None:
         raise OperationCancelled("任务已取消")
 
 
-def _report(task: "TaskContext", progress: float | None, message: str = "") -> None:
+def _report(task: TaskContext, progress: float | None, message: str = "") -> None:
     report = getattr(task, "report", None)
     if callable(report):
         report(progress, message)
@@ -213,10 +212,8 @@ def _process_worker_init(
         source = _PROCESS_STATE.get("source")
         _PROCESS_STATE["source"] = None
         if source is not None:
-            try:
+            with contextlib.suppress(Exception):
                 source.close()
-            except Exception:
-                pass
 
     atexit.register(_close_source)
 
@@ -275,7 +272,7 @@ def _configure_source_index(
 
 
 def _run_process_detection(
-    task: "TaskContext",
+    task: TaskContext,
     *,
     source_path: str,
     params: AnalysisParams,
@@ -307,16 +304,12 @@ def _run_process_detection(
         def watch_cancel() -> None:
             while not stop_watch.is_set():
                 if parent_cancel is not None and parent_cancel.is_set():
-                    try:
+                    with contextlib.suppress(Exception):
                         cancel_proxy.set()
-                    except Exception:
-                        pass
                     return
                 stop_watch.wait(0.02)
 
-        watcher = threading.Thread(
-            target=watch_cancel, name="qtracker-cancel-watch", daemon=True
-        )
+        watcher = threading.Thread(target=watch_cancel, name="qtracker-cancel-watch", daemon=True)
         watcher.start()
         detection_dict = params.detection.model_dump(mode="json")
         executor = ProcessPoolExecutor(
@@ -363,15 +356,11 @@ def _run_process_detection(
         return detections
     except BaseException:
         if cancel_proxy is not None:
-            try:
+            with contextlib.suppress(Exception):
                 cancel_proxy.set()
-            except Exception:
-                pass
         for _, future in pending:
-            try:
+            with contextlib.suppress(Exception):
                 future.cancel()
-            except Exception:
-                pass
         raise
     finally:
         stop_watch.set()
@@ -380,14 +369,12 @@ def _run_process_detection(
         if executor is not None:
             executor.shutdown(wait=True, cancel_futures=True)
         if manager is not None:
-            try:
+            with contextlib.suppress(Exception):
                 manager.shutdown()
-            except Exception:
-                pass
 
 
 def _run_thread_detection(
-    task: "TaskContext",
+    task: TaskContext,
     *,
     source_path: str | Path,
     params: AnalysisParams,
@@ -424,9 +411,7 @@ def _run_thread_detection(
             source.close()
         return results
 
-    executor = ThreadPoolExecutor(
-        max_workers=worker_count, thread_name_prefix="qtracker-detect"
-    )
+    executor = ThreadPoolExecutor(max_workers=worker_count, thread_name_prefix="qtracker-detect")
 
     def submit_next() -> None:
         nonlocal next_idx
@@ -449,17 +434,15 @@ def _run_thread_detection(
         if cancel_event is not None:
             cancel_event.set()
         for _, future in pending:
-            try:
+            with contextlib.suppress(Exception):
                 future.cancel()
-            except Exception:
-                pass
         raise
     finally:
         executor.shutdown(wait=False, cancel_futures=True)
 
 
 def run_analysis(
-    task: "TaskContext",
+    task: TaskContext,
     *,
     source_path: str | Path,
     params: AnalysisParams,
@@ -502,20 +485,12 @@ def run_analysis(
                 total = int(meta.frame_count)
             frame_range = params.frame_range
             if frame_range.start < 0 or frame_range.end > total or frame_range.start >= frame_range.end:
-                raise CoreValidationError(
-                    f"帧范围 [{frame_range.start}, {frame_range.end}) 超出视频总帧数 {total}"
-                )
+                raise CoreValidationError(f"帧范围 [{frame_range.start}, {frame_range.end}) 超出视频总帧数 {total}")
             start, end = frame_range.start, frame_range.end
-        if params.roi is not None:
-            if (
-                params.roi.x < 0
-                or params.roi.y < 0
-                or params.roi.x1 > meta.width
-                or params.roi.y1 > meta.height
-            ):
-                raise CoreValidationError(
-                    f"分析 ROI {params.roi.to_list()} 超出视频画面 {meta.width}x{meta.height}"
-                )
+        if params.roi is not None and (
+            params.roi.x < 0 or params.roi.y < 0 or params.roi.x1 > meta.width or params.roi.y1 > meta.height
+        ):
+            raise CoreValidationError(f"分析 ROI {params.roi.to_list()} 超出视频画面 {meta.width}x{meta.height}")
         if end > start and source_factory is create_source:
             planned = plan_chunks(start, end, workers)
             needs_index = start > 0 or len(planned) > 1
@@ -526,9 +501,7 @@ def run_analysis(
             if probe.index is not None:
                 prebuilt_index = probe.index
                 prebuilt_frame_pts = getattr(probe, "frame_pts", None)
-                chunks = plan_chunks(
-                    start, end, workers, keyframes=prebuilt_index.keyframes
-                )
+                chunks = plan_chunks(start, end, workers, keyframes=prebuilt_index.keyframes)
             else:
                 chunks = planned
         elif end > start:
@@ -563,10 +536,7 @@ def run_analysis(
     if use_process:
         worker_count = max(1, min(worker_count, len(chunks)))
         process_workers = _planned_process_workers(worker_count)
-        estimated_tree_mb = (
-            _AUTO_PARENT_RESERVE_MB
-            + process_workers * _AUTO_WORKER_RSS_ESTIMATE_MB
-        )
+        estimated_tree_mb = _AUTO_PARENT_RESERVE_MB + process_workers * _AUTO_WORKER_RSS_ESTIMATE_MB
         if estimated_tree_mb > _AUTO_TREE_RSS_BUDGET_MB:
             logger.warning(
                 "进程池预计峰值内存 %.0f MB 超过参考预算 %.1f MB（process_workers=%d）",
@@ -626,7 +596,7 @@ def run_analysis(
 
 
 def run_preview(
-    task: "TaskContext",
+    task: TaskContext,
     *,
     source_path: str | Path,
     frame_index: int,
@@ -643,9 +613,7 @@ def run_preview(
     source = source_factory(source_path)
     try:
         if source.meta.frame_count is not None and frame_index >= source.meta.frame_count:
-            raise FrameOutOfRangeError(
-                f"帧号超出视频范围: {frame_index} >= {source.meta.frame_count}"
-            )
+            raise FrameOutOfRangeError(f"帧号超出视频范围: {frame_index} >= {source.meta.frame_count}")
         frame = source.read_frame(frame_index)
     finally:
         source.close()
@@ -669,9 +637,7 @@ def run_preview(
     return preview
 
 
-def sample_autotune_indices(
-    current_frame: int, frame_count: int, max_frames: int = 3
-) -> list[int]:
+def sample_autotune_indices(current_frame: int, frame_count: int, max_frames: int = 3) -> list[int]:
     """Choose evenly spread frame indices for auto-tuning (always includes current frame)."""
     if frame_count <= 0:
         return [0]
@@ -696,7 +662,7 @@ def sample_autotune_indices(
 
 
 def run_autotune(
-    task: "TaskContext",
+    task: TaskContext,
     *,
     source_path: str | Path,
     base_params: AnalysisParams | None = None,
@@ -719,10 +685,7 @@ def run_autotune(
         if total <= 0:
             raise CoreValidationError("无法读取视频帧信息，无法自动调参")
         if samples:
-            if frame_indices:
-                chosen = [max(0, min(int(frame_indices[0]), total - 1))]
-            else:
-                chosen = [0]
+            chosen = [max(0, min(int(frame_indices[0]), total - 1))] if frame_indices else [0]
         elif frame_indices:
             chosen = [max(0, min(int(i), total - 1)) for i in frame_indices]
         else:

@@ -11,7 +11,7 @@ from qtracker.core.tracking.edits import (
     split_track,
 )
 from qtracker.core.tracking.kalman import Kalman2D
-from qtracker.core.tracking.tracker import TrackStats, Tracker
+from qtracker.core.tracking.tracker import Tracker, TrackStats
 
 __all__ = [
     "Kalman2D",

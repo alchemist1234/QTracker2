@@ -7,8 +7,8 @@ from PySide6.QtGui import QColor, QPainter, QPalette, QPen
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
-    QSplitter,
     QSizePolicy,
+    QSplitter,
     QStackedWidget,
     QToolButton,
     QVBoxLayout,
@@ -186,9 +186,7 @@ class ToolWindowStripButton(QToolButton):
                 )
 
             text_color = QColor(
-                palette.color(
-                    QPalette.ColorRole.Highlight if checked else QPalette.ColorRole.WindowText
-                )
+                palette.color(QPalette.ColorRole.Highlight if checked else QPalette.ColorRole.WindowText)
             )
             if not checked:
                 text_color.setAlpha(210 if self._hover else 165)
@@ -199,7 +197,7 @@ class ToolWindowStripButton(QToolButton):
             if not title:
                 return
             if _contains_cjk(title):
-                lines = [ch for ch in title]
+                lines = list(title)
                 available_h = max(1, self.height() - 8)
                 # Stack upright glyphs top-to-bottom (CJK-style vertical label);
                 # shrink the font only when the available strip is too short.
@@ -243,10 +241,7 @@ class ToolWindowStripButton(QToolButton):
                     while True:
                         font.setPointSizeF(point_size)
                         painter.setFont(font)
-                        if (
-                            painter.fontMetrics().horizontalAdvance(title) <= available_w
-                            or point_size <= min_point
-                        ):
+                        if painter.fontMetrics().horizontalAdvance(title) <= available_w or point_size <= min_point:
                             break
                         point_size = max(min_point, point_size - 0.5)
                     painter.drawText(
@@ -305,9 +300,7 @@ class _BottomToolButton(QToolButton):
                 accent = QColor(palette.color(QPalette.ColorRole.Highlight))
                 painter.fillRect(0, self.height() - 2, self.width(), 2, accent)
             text_color = QColor(
-                palette.color(
-                    QPalette.ColorRole.Highlight if checked else QPalette.ColorRole.WindowText
-                )
+                palette.color(QPalette.ColorRole.Highlight if checked else QPalette.ColorRole.WindowText)
             )
             if not checked:
                 text_color.setAlpha(215 if self._hover else 175)
@@ -325,9 +318,7 @@ class _BottomHeader(QWidget):
         painter = QPainter(self)
         try:
             palette = self.palette()
-            painter.fillRect(
-                self.rect(), QColor(palette.color(QPalette.ColorRole.AlternateBase))
-            )
+            painter.fillRect(self.rect(), QColor(palette.color(QPalette.ColorRole.AlternateBase)))
             line = QColor(palette.color(QPalette.ColorRole.Mid))
             line.setAlpha(120)
             painter.setPen(QPen(line, 1))

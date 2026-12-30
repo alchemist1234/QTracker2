@@ -25,8 +25,8 @@ def test_gated_assignment_matches_full_hungarian_random():
         valid = dist <= float(rng.uniform(8.0, 45.0))
         full_rows, full_cols = tracker_module._assign_full(dist, valid)
         rows, cols = tracker_module._gated_assignment(dist, valid)
-        assert list(zip(rows.tolist(), cols.tolist())) == list(
-            zip(full_rows.tolist(), full_cols.tolist())
+        assert list(zip(rows.tolist(), cols.tolist(), strict=False)) == list(
+            zip(full_rows.tolist(), full_cols.tolist(), strict=False)
         )
 
 
@@ -41,14 +41,14 @@ def test_component_decomposition_matches_full_hungarian(monkeypatch):
         valid = dist <= 18.0
         full_rows, full_cols = tracker_module._assign_full(dist, valid)
         comp_rows, comp_cols = tracker_module._assign_components(dist, valid)
-        assert sorted(zip(full_rows.tolist(), full_cols.tolist())) == sorted(
-            zip(comp_rows.tolist(), comp_cols.tolist())
+        assert sorted(zip(full_rows.tolist(), full_cols.tolist(), strict=False)) == sorted(
+            zip(comp_rows.tolist(), comp_cols.tolist(), strict=False)
         )
         # Force the threshold path through _gated_assignment as well.
         monkeypatch.setattr(tracker_module, "_COMPONENT_MATRIX_THRESHOLD", 1)
         rows, cols = tracker_module._gated_assignment(dist, valid)
-        assert sorted(zip(rows.tolist(), cols.tolist())) == sorted(
-            zip(full_rows.tolist(), full_cols.tolist())
+        assert sorted(zip(rows.tolist(), cols.tolist(), strict=False)) == sorted(
+            zip(full_rows.tolist(), full_cols.tolist(), strict=False)
         )
         monkeypatch.setattr(tracker_module, "_COMPONENT_MATRIX_THRESHOLD", 50000)
 
@@ -62,20 +62,18 @@ def test_gated_assignment_one_to_one_and_symmetric_ties():
     dist = np.hypot(dx[None, :] - xs[:, None], dy[None, :] - ys[:, None])
     valid = dist <= 20.0
     rows, cols = tracker_module._gated_assignment(dist, valid)
-    assert list(zip(rows.tolist(), cols.tolist())) == [(0, 0), (1, 1), (2, 2)]
+    assert list(zip(rows.tolist(), cols.tolist(), strict=False)) == [(0, 0), (1, 1), (2, 2)]
 
     sym_x = np.array([10.0, 50.0])
     sym_y = np.array([20.0, 20.0])
     sym_dx = np.array([10.0, 50.0])
     sym_dy = np.array([20.0, 20.0])
-    sym_dist = np.hypot(
-        sym_dx[None, :] - sym_x[:, None], sym_dy[None, :] - sym_y[:, None]
-    )
+    sym_dist = np.hypot(sym_dx[None, :] - sym_x[:, None], sym_dy[None, :] - sym_y[:, None])
     sym_valid = sym_dist <= 20.0
     first = tracker_module._gated_assignment(sym_dist, sym_valid)
     second = tracker_module._gated_assignment(sym_dist, sym_valid)
-    assert list(zip(first[0].tolist(), first[1].tolist())) == list(
-        zip(second[0].tolist(), second[1].tolist())
+    assert list(zip(first[0].tolist(), first[1].tolist(), strict=False)) == list(
+        zip(second[0].tolist(), second[1].tolist(), strict=False)
     )
 
 
@@ -97,10 +95,7 @@ def test_prediction_none_mode_and_constant_velocity_agree_on_linear_motion():
     velocities = [(1.0 + 0.3 * i, 0.5 + 0.2 * i) for i in range(6)]
     frames = []
     for frame in range(n_frames):
-        points = [
-            (x0 + vx * frame, y0 + vy * frame)
-            for (x0, y0), (vx, vy) in zip(starts, velocities)
-        ]
+        points = [(x0 + vx * frame, y0 + vy * frame) for (x0, y0), (vx, vy) in zip(starts, velocities, strict=False)]
         frames.append(_det(frame, points))
 
     results = {}

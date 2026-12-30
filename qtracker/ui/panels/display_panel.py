@@ -298,9 +298,7 @@ class DisplayPanel(QWidget):
     def set_calibration(self, calibration: Calibration) -> None:
         unit = "µm/s" if calibration.px_per_um else "px/s"
         self.speed_unit_label.setText(unit)
-        self._display = self._display.model_copy(
-            update={"speed_units": "um" if calibration.px_per_um else "px"}
-        )
+        self._display = self._display.model_copy(update={"speed_units": "um" if calibration.px_per_um else "px"})
 
     def set_display(self, display: DisplaySettings) -> None:
         self._loading = True
@@ -379,6 +377,7 @@ class DisplayPanel(QWidget):
             return
         self._update_enabled()
         try:
+
             def font_family(combo: QFontComboBox) -> str:
                 if combo.currentIndex() < 0:
                     stored = combo.property("_qtracker_font_family")
@@ -388,6 +387,7 @@ class DisplayPanel(QWidget):
                     return str(data)
                 family = combo.currentFont().family() or combo.currentText()
                 return str(family) if family else ""
+
             display = DisplaySettings(
                 schema_version=self._display.schema_version,
                 show_particles=self.show_particles_check.isChecked(),

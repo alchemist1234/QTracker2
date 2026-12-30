@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from qtracker.core.errors import CoreValidationError
-from qtracker.core.models import FrameRange, ROI, VideoMeta
+from qtracker.core.models import ROI, FrameRange, VideoMeta
 from qtracker.core.util import is_valid_hex_color
 
 
@@ -38,7 +38,7 @@ def _is_off_or_odd(value: int, *, allow_one_off: bool = False) -> bool:
     return value >= 1 and value % 2 == 1
 
 
-class DetectionMode(str, Enum):
+class DetectionMode(StrEnum):
     THRESHOLD = "threshold"
     OTSU = "otsu"
     ADAPTIVE = "adaptive"
@@ -137,17 +137,12 @@ class AnalysisParams(_Model):
     frame_range: FrameRange | None = None
 
     def validate_for_meta(self, meta: VideoMeta) -> None:
-        if self.roi is not None:
-            if self.roi.x1 > meta.width or self.roi.y1 > meta.height:
-                raise CoreValidationError(
-                    f"分析 ROI {self.roi.to_list()} 超出视频画面 {meta.width}x{meta.height}"
-                )
-        if self.frame_range is not None and meta.frame_count is not None:
-            if self.frame_range.end > meta.frame_count:
-                raise CoreValidationError(
-                    f"帧范围 [{self.frame_range.start}, {self.frame_range.end}) "
-                    f"超出视频总帧数 {meta.frame_count}"
-                )
+        if self.roi is not None and (self.roi.x1 > meta.width or self.roi.y1 > meta.height):
+            raise CoreValidationError(f"分析 ROI {self.roi.to_list()} 超出视频画面 {meta.width}x{meta.height}")
+        if self.frame_range is not None and meta.frame_count is not None and self.frame_range.end > meta.frame_count:
+            raise CoreValidationError(
+                f"帧范围 [{self.frame_range.start}, {self.frame_range.end}) 超出视频总帧数 {meta.frame_count}"
+            )
 
 
 class GradientStop(_Model):

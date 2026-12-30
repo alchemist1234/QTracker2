@@ -137,9 +137,7 @@ def test_delete_merge_split_relabel_interpolate_roundtrip():
 def test_replace_tracks_command_roundtrip():
     old = TrackSet.from_tracks([Track(1, [0, 1], [1, 2], [3, 4])], next_id=2)
     ts = old.copy()
-    new = TrackSet.from_tracks(
-        [Track(2, [0, 2], [5, 6], [7, 8]), Track(3, [1], [9], [10])], next_id=4
-    )
+    new = TrackSet.from_tracks([Track(2, [0, 2], [5, 6], [7, 8]), Track(3, [1], [9], [10])], next_id=4)
     stack = QUndoStack()
     cmd = ReplaceTracksCommand(ts, new, old_tracks=old)
     stack.push(cmd)

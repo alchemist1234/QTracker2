@@ -1,9 +1,7 @@
-import builtins
 import csv
 import json
 import threading
 from fractions import Fraction
-from pathlib import Path
 
 import pytest
 
@@ -14,7 +12,6 @@ from qtracker.core.io import (
     export_metrics_data,
     xlsx_available,
 )
-from qtracker.core.io import export as export_module
 from qtracker.core.models import Calibration, Track, TrackSet, VideoMeta
 from qtracker.core.timebase import TimeBase
 
@@ -129,15 +126,11 @@ def test_xlsx_missing_dependency_and_available_export(tmp_path, monkeypatch):
     out = tmp_path / "data.xlsx"
     options = DataExportOptions(output_path=out, fmt=DataExportFormat.XLSX)
     if xlsx_available():
-        result = export_metrics_data(
-            FakeTask(), track_set=ts, timebase=tb, calibration=Calibration(), options=options
-        )
+        result = export_metrics_data(FakeTask(), track_set=ts, timebase=tb, calibration=Calibration(), options=options)
         assert result.observations_written == 5 and out.exists() and out.stat().st_size > 0
     else:
         with pytest.raises(ExportError) as info:
-            export_metrics_data(
-                FakeTask(), track_set=ts, timebase=tb, calibration=Calibration(), options=options
-            )
+            export_metrics_data(FakeTask(), track_set=ts, timebase=tb, calibration=Calibration(), options=options)
         assert "openpyxl" in str(info.value)
         assert not out.exists()
         assert not (tmp_path / ".part-data.xlsx").exists()

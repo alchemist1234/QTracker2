@@ -37,12 +37,17 @@ def update_translations(*, compile_only: bool = False) -> int:
         lupdate = _tool("pyside6-lupdate")
         cmd = [
             lupdate,
-            "-extensions", "py",
-            "-locations", "none",
-            "-source-language", "zh_CN",
-            "-target-language", "en_US",
+            "-extensions",
+            "py",
+            "-locations",
+            "none",
+            "-source-language",
+            "zh_CN",
+            "-target-language",
+            "en_US",
             *PYTHON_FILES,
-            "-ts", str(TS_FILE),
+            "-ts",
+            str(TS_FILE),
         ]
         result = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True)
         if result.returncode != 0:

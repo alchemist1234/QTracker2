@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import math
 import multiprocessing
@@ -26,13 +27,13 @@ from qtracker.core.errors import (
     VideoOpenError,
 )
 from qtracker.core.io import DataExportFormat, DataExportOptions, export_metrics_data
-from qtracker.core.models import Calibration, FrameRange, ROI, VideoMeta
+from qtracker.core.models import ROI, Calibration, FrameRange, VideoMeta
 from qtracker.core.params import AnalysisParams, DisplaySettings
 from qtracker.core.project import ProjectData, load_project, save_project
 from qtracker.core.timebase import TimeBase
 from qtracker.core.util import split_indexes_text
-from qtracker.engine.analysis_runner import run_analysis
 from qtracker.core.video.source import create_source
+from qtracker.engine.analysis_runner import run_analysis
 
 BUNDLED_PRESETS = bundled_resource_root() / "presets"
 
@@ -93,6 +94,7 @@ def _preset_dirs() -> list[Path]:
 
 def resolve_preset(spec: str | None):
     from qtracker.core.config import load_preset
+
     if spec is None or spec == "default":
         return load_preset(BUNDLED_PRESETS / "default.json")
     path = Path(spec)
@@ -156,6 +158,7 @@ def _format_from_path(path: Path, explicit: str | None) -> DataExportFormat:
 
 def _source_meta(video: Path) -> VideoMeta:
     from qtracker.engine.source_factory import ensure_frame_count
+
     source = create_source(video)
     try:
         total = ensure_frame_count(source)
@@ -194,10 +197,8 @@ def _install_sigint(task: CliTask):
 
 def _restore_sigint(old) -> None:
     if old is not None:
-        try:
+        with contextlib.suppress(Exception):
             signal.signal(signal.SIGINT, old)
-        except Exception:
-            pass
 
 
 def cmd_analyze(args) -> int:
@@ -209,9 +210,8 @@ def cmd_analyze(args) -> int:
     updates = {}
     if args.roi:
         updates["roi"] = _parse_roi(args.roi)
-    if args.scale is not None:
-        if not math.isfinite(args.scale) or args.scale <= 0:
-            raise CliArgumentError("--scale 必须为大于 0 的有限数值")
+    if args.scale is not None and (not math.isfinite(args.scale) or args.scale <= 0):
+        raise CliArgumentError("--scale 必须为大于 0 的有限数值")
     if args.fps is not None and (not math.isfinite(args.fps) or args.fps <= 0):
         raise CliArgumentError("--fps 必须为大于 0 的有限数值")
     meta = _source_meta(video)
@@ -266,11 +266,16 @@ def cmd_analyze(args) -> int:
             )
             save_project(project_path, data, app_version=__version__)
         if not args.out and not args.project and not args.quiet:
-            print(json.dumps({
-                "tracks": len(tracks),
-                "observations": tracks.all_observation_count(),
-                "track_ids": tracks.ids(),
-            }, ensure_ascii=False))
+            print(
+                json.dumps(
+                    {
+                        "tracks": len(tracks),
+                        "observations": tracks.all_observation_count(),
+                        "track_ids": tracks.ids(),
+                    },
+                    ensure_ascii=False,
+                )
+            )
         return EXIT_OK
     finally:
         _restore_sigint(old_handler)

@@ -4,13 +4,11 @@ from fractions import Fraction
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QEventLoop, QTimer
 
 from qtracker.compat.legacy_config import first_run_migration
 from qtracker.core.config import AppSettings, load_app_settings
-from qtracker.core.models import Calibration, FrameRange, ROI, Track, TrackSet, VideoMeta
+from qtracker.core.models import ROI, Calibration, FrameRange, Track, TrackSet
 from qtracker.core.params import AnalysisParams, DisplaySettings
-from qtracker.core.timebase import TimeBase
 from qtracker.engine.frame_provider import FrameProvider
 from qtracker.engine.tasks import TaskManager, TaskState
 from qtracker.ui.controllers import DocumentController
@@ -44,16 +42,14 @@ def _open_video(qtbot, ctrl, tmp_path, name="v.avi", width=160, height=120, fram
 
 def test_controller_open_edit_undo_dirty_params_nonundo(qapp, qtbot, tmp_path):
     ctrl = _controller(tmp_path)
-    video = _open_video(qtbot, ctrl, tmp_path)
+    _open_video(qtbot, ctrl, tmp_path)
     assert ctrl.document is not None
     assert ctrl.document.path is None and ctrl.dirty is False
     assert ctrl.mode == "normal" and not ctrl.is_read_only
     assert ctrl.timebase is not None and ctrl.timebase.meta.width == 160
     assert ctrl.document.data.source_meta.frame_count == 5
     doc = ctrl.document
-    doc.data.tracks = TrackSet.from_tracks(
-        [Track(1, [0, 1], [10.0, 20.0], [10.0, 10.0])], next_id=2
-    )
+    doc.data.tracks = TrackSet.from_tracks([Track(1, [0, 1], [10.0, 20.0], [10.0, 10.0])], next_id=2)
     ctrl._update_dirty()
     # add / move / undo / redo
     new_id = ctrl.add_observation(0, 30.0, 30.0, 2)
@@ -173,7 +169,7 @@ def test_preview_and_analysis_workflow_with_undo(qapp, qtbot, tmp_path):
     assert not preview_errors
     # analysis from empty tracks: no confirmation prompt
     toasts = []
-    ctrl.sig_toast.connect(lambda l, m: toasts.append((l, m)))
+    ctrl.sig_toast.connect(lambda level, m: toasts.append((level, m)))
     finished = []
     ctrl.sig_analysis_finished.connect(lambda ok, msg: finished.append((ok, msg)))
     assert ctrl.start_analysis() is True
@@ -213,10 +209,8 @@ def test_preview_and_analysis_workflow_with_undo(qapp, qtbot, tmp_path):
 
 def test_controller_save_open_roundtrip_and_recent(qapp, qtbot, tmp_path):
     ctrl = _controller(tmp_path)
-    video = _open_video(qtbot, ctrl, tmp_path)
-    ctrl.document.data.tracks = TrackSet.from_tracks(
-        [Track(1, [0, 1], [10.0, 20.0], [5.0, 6.0])], next_id=2
-    )
+    _open_video(qtbot, ctrl, tmp_path)
+    ctrl.document.data.tracks = TrackSet.from_tracks([Track(1, [0, 1], [10.0, 20.0], [5.0, 6.0])], next_id=2)
     ctrl.set_display(DisplaySettings(show_particles=False, particle_size_px=6.0))
     ctrl.set_calibration(Calibration(px_per_um=2.5))
     ctrl.set_analysis_roi(ROI(1, 2, 20, 10))
@@ -262,9 +256,7 @@ def test_controller_save_open_roundtrip_and_recent(qapp, qtbot, tmp_path):
 def test_missing_source_opens_read_only_and_blocks_edits(qapp, qtbot, tmp_path):
     ctrl = _controller(tmp_path)
     video = _open_video(qtbot, ctrl, tmp_path, name="gone.avi")
-    ctrl.document.data.tracks = TrackSet.from_tracks(
-        [Track(1, [0, 1], [10.0, 20.0], [5.0, 6.0])], next_id=2
-    )
+    ctrl.document.data.tracks = TrackSet.from_tracks([Track(1, [0, 1], [10.0, 20.0], [5.0, 6.0])], next_id=2)
     ctrl.set_calibration(Calibration(px_per_um=2.0))
     path = tmp_path / "missing_source.qtrk"
     assert ctrl.save_as(path) is True
@@ -297,10 +289,8 @@ def test_missing_source_opens_read_only_and_blocks_edits(qapp, qtbot, tmp_path):
 
 def test_autosave_recovery_and_discard(qapp, qtbot, tmp_path):
     ctrl = _controller(tmp_path)
-    video = _open_video(qtbot, ctrl, tmp_path)
-    ctrl.document.data.tracks = TrackSet.from_tracks(
-        [Track(1, [0, 1], [10.0, 20.0], [5.0, 6.0])], next_id=2
-    )
+    _open_video(qtbot, ctrl, tmp_path)
+    ctrl.document.data.tracks = TrackSet.from_tracks([Track(1, [0, 1], [10.0, 20.0], [5.0, 6.0])], next_id=2)
     ctrl.set_calibration(Calibration(px_per_um=3.0))
     ctrl._update_dirty()
     ctrl.trigger_autosave()
@@ -403,7 +393,6 @@ def test_frame_provider_clear_and_cache_budget(qapp, qtbot, tmp_path):
 
 
 def test_first_run_migration_creates_preset_settings_and_backup(tmp_path):
-    from pathlib import Path
 
     fixture = Path(__file__).resolve().parents[2] / "fixtures" / "data" / "legacy_config.ini"
     legacy = tmp_path / "config.ini"

@@ -48,7 +48,7 @@ class SpeedChartWidget(QWidget):
                 mask = metrics.obs_track_id == tid
                 times = metrics.obs_time_s[mask]
                 speeds = metrics.obs_speed[mask]
-                pts = [(float(t), float(s)) for t, s in zip(times, speeds) if s == s]
+                pts = [(float(t), float(s)) for t, s in zip(times, speeds, strict=False) if s == s]
                 if pts:
                     series.append((tid, pts))
             if not series:
@@ -81,7 +81,9 @@ class SpeedChartWidget(QWidget):
             font.setPointSize(8)
             painter.setFont(font)
             painter.drawText(QRectF(4, plot.top() - 8, margin_l - 8, 16), Qt.AlignmentFlag.AlignRight, f"{v_max:.3g}")
-            painter.drawText(QRectF(4, plot.bottom() - 8, margin_l - 8, 16), Qt.AlignmentFlag.AlignRight, f"{v_min:.3g}")
+            painter.drawText(
+                QRectF(4, plot.bottom() - 8, margin_l - 8, 16), Qt.AlignmentFlag.AlignRight, f"{v_min:.3g}"
+            )
             painter.drawText(
                 QRectF(plot.left(), plot.bottom() + 4, plot.width(), 18),
                 Qt.AlignmentFlag.AlignCenter,
@@ -90,9 +92,11 @@ class SpeedChartWidget(QWidget):
             painter.save()
             painter.translate(14, plot.center().y())
             painter.rotate(-90)
-            painter.drawText(QRectF(-plot.height() / 2, -10, plot.height(), 18), Qt.AlignmentFlag.AlignCenter, metrics.units.speed)
+            painter.drawText(
+                QRectF(-plot.height() / 2, -10, plot.height(), 18), Qt.AlignmentFlag.AlignCenter, metrics.units.speed
+            )
             painter.restore()
-            for idx, (tid, pts) in enumerate(series):
+            for tid, pts in series:
                 color = QColor(self._colors[(tid - 1) % len(self._colors)])
                 painter.setPen(QPen(color, 1.6))
                 prev_ok = False

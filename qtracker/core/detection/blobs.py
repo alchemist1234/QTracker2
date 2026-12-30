@@ -11,7 +11,7 @@ from scipy import ndimage
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components as sparse_connected_components
 
-from qtracker.core.params import DetectionParams, DetectionMode
+from qtracker.core.params import DetectionMode, DetectionParams
 
 logger = logging.getLogger(__name__)
 
@@ -42,9 +42,7 @@ def _finalize_detection_arrays(
     return xs_arr[order], ys_arr[order], areas_arr[order], ints_arr[order]
 
 
-def _sparse_connected_labels(
-    xs: np.ndarray, ys: np.ndarray, width: int, height: int
-) -> tuple[int, np.ndarray]:
+def _sparse_connected_labels(xs: np.ndarray, ys: np.ndarray, width: int, height: int) -> tuple[int, np.ndarray]:
     """Label 8-connected foreground pixels using 4 forward-neighbor offsets.
 
     The returned labels are remapped to raster first-pixel order so that
@@ -79,9 +77,7 @@ def _sparse_connected_labels(
     if rows_parts:
         rows = np.concatenate(rows_parts)
         cols = np.concatenate(cols_parts)
-        graph = coo_matrix(
-            (np.ones(rows.size, dtype=np.int8), (rows, cols)), shape=(n, n)
-        )
+        graph = coo_matrix((np.ones(rows.size, dtype=np.int8), (rows, cols)), shape=(n, n))
         n_comp, labels = sparse_connected_components(graph, directed=False)
         n_comp = int(n_comp)
         labels = labels.astype(np.int32, copy=False)
@@ -203,9 +199,7 @@ def _detect_components_sparse(
             sub_labels = _split_component(comp_mask, params.split_radius)
             if sub_labels is None:
                 counts["split_failed"] += 1
-                cx, cy, intensity = _centroid_and_intensity(
-                    gray_crop, comp_mask, bx, by, params.subpixel
-                )
+                cx, cy, intensity = _centroid_and_intensity(gray_crop, comp_mask, bx, by, params.subpixel)
                 xs_out.append(cx)
                 ys_out.append(cy)
                 areas_out.append(area_f_comp)
@@ -220,9 +214,7 @@ def _detect_components_sparse(
                 if sub_area < params.min_area or sub_area > params.max_area:
                     counts["split_rejected"] += 1
                     continue
-                cx, cy, intensity = _centroid_and_intensity(
-                    gray_crop, sub_mask, bx, by, params.subpixel
-                )
+                cx, cy, intensity = _centroid_and_intensity(gray_crop, sub_mask, bx, by, params.subpixel)
                 xs_out.append(cx)
                 ys_out.append(cy)
                 areas_out.append(sub_area)
@@ -259,9 +251,7 @@ def background_correct(gray: np.ndarray, kernel_size: int) -> np.ndarray:
     return np.clip(corrected, 0, 255).astype(np.uint8)
 
 
-def segment(
-    gray: np.ndarray, params: DetectionParams
-) -> tuple[np.ndarray, str]:
+def segment(gray: np.ndarray, params: DetectionParams) -> tuple[np.ndarray, str]:
     """Return (binary uint8 0/255, mode description)."""
     mode = params.mode
     if mode == DetectionMode.THRESHOLD:
@@ -313,9 +303,7 @@ def morphology(binary: np.ndarray, params: DetectionParams) -> np.ndarray:
     return result
 
 
-def _split_component(
-    mask: np.ndarray, split_radius: float
-) -> np.ndarray | None:
+def _split_component(mask: np.ndarray, split_radius: float) -> np.ndarray | None:
     """Split a touching component mask into sub-regions using distance markers.
 
     Returns an int32 label image (0 = outside, 1..k = sub-regions) or None if
@@ -323,7 +311,7 @@ def _split_component(
     """
     if split_radius <= 0:
         return None
-    mask_u8 = (mask.astype(np.uint8) * 255)
+    mask_u8 = mask.astype(np.uint8) * 255
     if int(mask_u8.sum()) == 0:
         return None
     # Pad with a zero border so the tight component crop does not inflate
@@ -336,14 +324,8 @@ def _split_component(
     kernel_size = max(3, int(round(split_radius)) | 1)
     kernel = np.ones((kernel_size, kernel_size), np.uint8)
     dilated = cv2.dilate(dist_smooth, kernel)
-    peaks = (
-        (dist_smooth >= dilated - 1e-4)
-        & (dist >= 0.75 * split_radius)
-        & mask
-    ).astype(np.uint8)
-    num_peaks, peak_labels, _, peak_centroids = cv2.connectedComponentsWithStats(
-        peaks, connectivity=8
-    )
+    peaks = ((dist_smooth >= dilated - 1e-4) & (dist >= 0.75 * split_radius) & mask).astype(np.uint8)
+    num_peaks, peak_labels, _, peak_centroids = cv2.connectedComponentsWithStats(peaks, connectivity=8)
     candidates: list[tuple[float, int, int]] = []
     for lbl in range(1, num_peaks):
         px = int(round(float(peak_centroids[lbl][0])))
@@ -423,9 +405,7 @@ def _split_component(
     seed_mask = markers > 0
     # Marker-based partition: assign every mask pixel to its nearest marker.
     try:
-        nearest_indices = ndimage.distance_transform_edt(
-            ~seed_mask, return_distances=False, return_indices=True
-        )
+        nearest_indices = ndimage.distance_transform_edt(~seed_mask, return_distances=False, return_indices=True)
         nearest_labels = markers[nearest_indices[0], nearest_indices[1]]
         out = np.where(mask, nearest_labels, 0).astype(np.int32)
     except Exception:
@@ -444,7 +424,6 @@ def _centroid_and_intensity(
     subpixel: bool,
 ) -> tuple[float, float, float]:
     rows, cols = np.nonzero(mask)
-    area = float(rows.size)
     values = gray_crop[mask].astype(np.float64)
     intensity = float(values.mean()) if values.size else 0.0
     if subpixel and values.size:
@@ -516,9 +495,7 @@ def detect_components(
             xs, ys, areas, ints = sparse
             return binary, xs, ys, areas, ints, sparse_counts
 
-    num, labels, stats, centroids = cv2.connectedComponentsWithStats(
-        binary, connectivity=8
-    )
+    num, labels, stats, centroids = cv2.connectedComponentsWithStats(binary, connectivity=8)
     counts["components"] = max(0, int(num) - 1)
     split_area = float(np.pi * (1.05 * float(params.split_radius)) ** 2)
     xs: list[float] = []
@@ -532,9 +509,7 @@ def detect_components(
         if area_f < params.min_area:
             counts["rejected_area"] += 1
             counts["rejected_too_small"] += 1
-            counts["rejected_small_max_area"] = max(
-                int(counts["rejected_small_max_area"]), int(area_f)
-            )
+            counts["rejected_small_max_area"] = max(int(counts["rejected_small_max_area"]), int(area_f))
             continue
         if area_f > params.max_area:
             counts["rejected_area"] += 1
@@ -543,8 +518,8 @@ def detect_components(
             if prev_large_min <= 0 or area_f < prev_large_min:
                 counts["rejected_large_min_area"] = int(area_f)
             continue
-        comp_mask = labels[y:y + h, x:x + w] == label
-        gray_crop = source_gray[y:y + h, x:x + w]
+        comp_mask = labels[y : y + h, x : x + w] == label
+        gray_crop = source_gray[y : y + h, x : x + w]
         sub_labels = None
         if params.split_enabled and area_f >= split_area:
             sub_labels = _split_component(comp_mask, params.split_radius)
@@ -553,9 +528,7 @@ def detect_components(
             else:
                 counts["split"] += 1
         if sub_labels is None:
-            cx, cy, intensity = _centroid_and_intensity(
-                gray_crop, comp_mask, x, y, params.subpixel
-            )
+            cx, cy, intensity = _centroid_and_intensity(gray_crop, comp_mask, x, y, params.subpixel)
             xs.append(cx)
             ys.append(cy)
             areas.append(area_f)
@@ -569,15 +542,11 @@ def detect_components(
                 if sub_area < params.min_area or sub_area > params.max_area:
                     counts["split_rejected"] += 1
                     continue
-                cx, cy, intensity = _centroid_and_intensity(
-                    gray_crop, sub_mask, x, y, params.subpixel
-                )
+                cx, cy, intensity = _centroid_and_intensity(gray_crop, sub_mask, x, y, params.subpixel)
                 xs.append(cx)
                 ys.append(cy)
                 areas.append(sub_area)
                 intensities.append(intensity)
 
-    det_xs, det_ys, det_areas, det_ints = _finalize_detection_arrays(
-        xs, ys, areas, intensities
-    )
+    det_xs, det_ys, det_areas, det_ints = _finalize_detection_arrays(xs, ys, areas, intensities)
     return binary, det_xs, det_ys, det_areas, det_ints, counts

@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
 from threading import Event
-from typing import Callable, Iterator
 
 import numpy as np
 
@@ -35,7 +35,7 @@ class VideoIndex:
     """Frame index built by demuxing packet timestamps."""
 
     frame_count: int
-    keyframes: np.ndarray          # int32[k] sorted frame indices
+    keyframes: np.ndarray  # int32[k] sorted frame indices
     frame_times_s: np.ndarray | None  # float64[n] for VFR, else None
     time_base: Fraction | None
     is_vfr: bool
@@ -84,7 +84,7 @@ class VideoSource(ABC):
     def close(self) -> None:
         raise NotImplementedError
 
-    def __enter__(self) -> "VideoSource":
+    def __enter__(self) -> VideoSource:
         return self
 
     def __exit__(self, exc_type, exc_value, exc_tb) -> None:

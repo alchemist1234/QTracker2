@@ -2,7 +2,8 @@ from fractions import Fraction
 
 import pytest
 
-from qtracker.core.models import Calibration, FrameRange, ROI, Track, TrackSet, VideoMeta
+from qtracker.core.errors import CoreValidationError
+from qtracker.core.models import ROI, Calibration, FrameRange, Track, TrackSet, VideoMeta
 from qtracker.core.params import AnalysisParams, DisplaySettings
 from qtracker.core.project import Document, ProjectData
 
@@ -55,9 +56,7 @@ def test_document_clone_data_is_independent():
 
 
 def test_trackset_copy_and_subset_preserve_next_id_and_revision():
-    ts = TrackSet.from_tracks(
-        [Track(1, [0], [1], [2]), Track(3, [1, 2], [3, 4], [5, 6])], next_id=7
-    )
+    ts = TrackSet.from_tracks([Track(1, [0], [1], [2]), Track(3, [1, 2], [3, 4], [5, 6])], next_id=7)
     ts.revision = 4
     copied = ts.copy()
     assert copied is not ts
@@ -74,5 +73,5 @@ def test_trackset_copy_and_subset_preserve_next_id_and_revision():
     assert empty.next_id == 7
     bad = ts.copy()
     bad.next_id = 0
-    with pytest.raises(Exception):
+    with pytest.raises(CoreValidationError):
         bad.validate()

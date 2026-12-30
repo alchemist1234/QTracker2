@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from enum import IntEnum
 from fractions import Fraction
-from typing import Iterable, Iterator
 
 import numpy as np
 
@@ -54,18 +54,16 @@ class FrameRange:
     def contains(self, frame: int) -> bool:
         return self.start <= frame < self.end
 
-    def clamp(self, total_frames: int) -> "FrameRange":
+    def clamp(self, total_frames: int) -> FrameRange:
         if total_frames <= 0:
             raise CoreValidationError("视频帧数无效，无法裁剪帧范围")
         new_start = max(0, min(self.start, total_frames))
         new_end = max(0, min(self.end, total_frames))
         if new_end <= new_start:
-            raise CoreValidationError(
-                f"帧范围 [{self.start}, {self.end}) 超出视频总帧数 {total_frames}"
-            )
+            raise CoreValidationError(f"帧范围 [{self.start}, {self.end}) 超出视频总帧数 {total_frames}")
         return FrameRange(new_start, new_end)
 
-    def intersect(self, other: "FrameRange") -> "FrameRange | None":
+    def intersect(self, other: FrameRange) -> FrameRange | None:
         start = max(self.start, other.start)
         end = min(self.end, other.end)
         if end <= start:
@@ -99,7 +97,7 @@ class ROI:
     def y1(self) -> int:
         return self.y + self.h
 
-    def clamp(self, width: int, height: int) -> "ROI | None":
+    def clamp(self, width: int, height: int) -> ROI | None:
         if width <= 0 or height <= 0:
             return None
         x0 = max(0, min(self.x, width))
@@ -111,7 +109,7 @@ class ROI:
         return ROI(x0, y0, x1 - x0, y1 - y0)
 
     @classmethod
-    def from_xyxy(cls, x0: int, y0: int, x1: int, y1: int) -> "ROI":
+    def from_xyxy(cls, x0: int, y0: int, x1: int, y1: int) -> ROI:
         if x1 <= x0 or y1 <= y0:
             raise CoreValidationError(f"无效的 ROI 边界: ({x0}, {y0}, {x1}, {y1})")
         if x0 < 0 or y0 < 0:
@@ -158,7 +156,11 @@ class Calibration:
 
     def __post_init__(self):
         if self.px_per_um is not None:
-            if not isinstance(self.px_per_um, (int, float)) or not math.isfinite(float(self.px_per_um)) or self.px_per_um <= 0:
+            if (
+                not isinstance(self.px_per_um, (int, float))
+                or not math.isfinite(float(self.px_per_um))
+                or self.px_per_um <= 0
+            ):
                 raise CoreValidationError(f"比例尺 px_per_um 必须大于 0 且为有限数: {self.px_per_um}")
             object.__setattr__(self, "px_per_um", float(self.px_per_um))
         if self.fps_override is not None:
@@ -182,9 +184,7 @@ class Track:
         self.id = int(track_id)
         frames_arr = np.asarray(frames)
         if frames_arr.size and not np.issubdtype(frames_arr.dtype, np.integer):
-            raise CoreValidationError(
-                f"轨迹 {self.id} 的 frames 必须是整数数组，实际为 {frames_arr.dtype}"
-            )
+            raise CoreValidationError(f"轨迹 {self.id} 的 frames 必须是整数数组，实际为 {frames_arr.dtype}")
         self.frames = np.ascontiguousarray(frames_arr, dtype=np.int32).reshape(-1)
         self.xs = np.ascontiguousarray(xs, dtype=np.float32).reshape(-1)
         self.ys = np.ascontiguousarray(ys, dtype=np.float32).reshape(-1)
@@ -193,9 +193,7 @@ class Track:
         else:
             sources_arr = np.asarray(sources)
             if sources_arr.size and not np.issubdtype(sources_arr.dtype, np.integer):
-                raise CoreValidationError(
-                    f"轨迹 {self.id} 的 sources 必须是整数数组，实际为 {sources_arr.dtype}"
-                )
+                raise CoreValidationError(f"轨迹 {self.id} 的 sources 必须是整数数组，实际为 {sources_arr.dtype}")
             self.sources = np.ascontiguousarray(sources_arr, dtype=np.uint8).reshape(-1)
         self.validate()
         self.frames.setflags(write=False)
@@ -204,9 +202,7 @@ class Track:
         self.sources.setflags(write=False)
 
     @classmethod
-    def _from_trusted(
-        cls, track_id: int, frames, xs, ys, sources=None
-    ) -> "Track":
+    def _from_trusted(cls, track_id: int, frames, xs, ys, sources=None) -> Track:
         """Internal constructor for arrays produced by trusted core paths.
 
         The caller must run ``TrackSet.validate()`` (which calls
@@ -235,13 +231,10 @@ class Track:
         n = len(self.frames)
         if len(self.xs) != n or len(self.ys) != n:
             raise CoreValidationError(
-                f"轨迹 {self.id} 的 frames/xs/ys 长度不一致: "
-                f"{len(self.frames)}/{len(self.xs)}/{len(self.ys)}"
+                f"轨迹 {self.id} 的 frames/xs/ys 长度不一致: {len(self.frames)}/{len(self.xs)}/{len(self.ys)}"
             )
         if len(self.sources) != n:
-            raise CoreValidationError(
-                f"轨迹 {self.id} 的 sources 长度不一致: {len(self.sources)} != {n}"
-            )
+            raise CoreValidationError(f"轨迹 {self.id} 的 sources 长度不一致: {len(self.sources)} != {n}")
         if n > 0:
             if np.any(self.frames < 0):
                 raise CoreValidationError(f"轨迹 {self.id} 含负帧号")
@@ -252,7 +245,7 @@ class Track:
             if np.any(self.sources > int(ObservationSource.INTERPOLATED)):
                 raise CoreValidationError(f"轨迹 {self.id} 含非法观测来源值")
 
-    def copy(self) -> "Track":
+    def copy(self) -> Track:
         # Fast structural copy: arrays are copied and made read-only like a
         # freshly constructed Track, without re-running full validation.
         cloned = Track.__new__(Track)
@@ -386,11 +379,9 @@ class TrackSet:
         tids_list = tids.tolist()
         obs_list = obs.tolist()
         frame_index = self._frame_index
-        for frame, start, count in zip(
-            unique_frames.tolist(), starts.tolist(), counts.tolist()
-        ):
+        for frame, start, count in zip(unique_frames.tolist(), starts.tolist(), counts.tolist(), strict=False):
             end = start + count
-            frame_index[int(frame)] = list(zip(tids_list[start:end], obs_list[start:end]))
+            frame_index[int(frame)] = list(zip(tids_list[start:end], obs_list[start:end], strict=False))
 
     def rebuild_index(self) -> None:
         self._frame_index.clear()
@@ -399,7 +390,7 @@ class TrackSet:
 
     # ----- construction --------------------------------------------------
     @classmethod
-    def from_tracks(cls, tracks: Iterable[Track], next_id: int | None = None) -> "TrackSet":
+    def from_tracks(cls, tracks: Iterable[Track], next_id: int | None = None) -> TrackSet:
         result = cls()
         seen: set[int] = set()
         max_id = 0
@@ -418,16 +409,14 @@ class TrackSet:
         minimum_next = max_id + 1 if max_id > 0 else 1
         if next_id is not None:
             if next_id < minimum_next:
-                raise CoreValidationError(
-                    f"next_id={next_id} 必须大于最大轨迹 ID {max_id}"
-                )
+                raise CoreValidationError(f"next_id={next_id} 必须大于最大轨迹 ID {max_id}")
             result.next_id = int(next_id)
         else:
             result.next_id = minimum_next
         return result
 
     @classmethod
-    def _from_trusted_tracks(cls, tracks: list[Track], *, next_id: int) -> "TrackSet":
+    def _from_trusted_tracks(cls, tracks: list[Track], *, next_id: int) -> TrackSet:
         """Internal fast constructor for tracks already validated by their owner."""
         result = cls()
         for track in tracks:
@@ -468,7 +457,7 @@ class TrackSet:
         }
 
     @classmethod
-    def from_csr(cls, arrays: dict[str, np.ndarray]) -> "TrackSet":
+    def from_csr(cls, arrays: dict[str, np.ndarray]) -> TrackSet:
         if not isinstance(arrays, dict):
             raise CoreValidationError("CSR 数据必须是数组字典")
         required = ["offsets", "track_ids", "frames", "xs", "ys", "sources"]
@@ -509,9 +498,7 @@ class TrackSet:
         ):
             arr = arrays[key]
             if arr.dtype != expected_dtype or arr.ndim != 1 or len(arr) != obs_count:
-                raise CoreValidationError(
-                    f"{key} 必须是长度为 {obs_count} 的 {expected_dtype.__name__} 一维数组"
-                )
+                raise CoreValidationError(f"{key} 必须是长度为 {obs_count} 的 {expected_dtype.__name__} 一维数组")
 
         tracks: list[Track] = []
         for i in range(n_tracks):
@@ -585,9 +572,8 @@ class TrackSet:
         self._frame_index.clear()
         self.revision += 1
 
-
     # ----- copy / subset -------------------------------------------------
-    def copy(self) -> "TrackSet":
+    def copy(self) -> TrackSet:
         """Return an independent deep copy preserving IDs, next_id and revision."""
         cloned = TrackSet()
         cloned._tracks = {tid: track.copy() for tid, track in self._tracks.items()}
@@ -596,7 +582,7 @@ class TrackSet:
         cloned.revision = self.revision
         return cloned
 
-    def subset(self, ids: Iterable[int]) -> "TrackSet":
+    def subset(self, ids: Iterable[int]) -> TrackSet:
         """Return a new TrackSet containing only the requested existing IDs."""
         requested: list[int] = []
         seen: set[int] = set()
@@ -626,9 +612,7 @@ class TrackSet:
             total += len(track)
         index_entries = 0
         if self._frame_index:
-            frames_lists: dict[int, list[int]] = {
-                tid: track.frames.tolist() for tid, track in tracks.items()
-            }
+            frames_lists: dict[int, list[int]] = {tid: track.frames.tolist() for tid, track in tracks.items()}
             lengths: dict[int, int] = {tid: len(values) for tid, values in frames_lists.items()}
             for frame, entries in self._frame_index.items():
                 if not entries:
@@ -636,9 +620,7 @@ class TrackSet:
                 for track_id, obs_index in entries:
                     track_frames = frames_lists.get(track_id)
                     if track_frames is None or not (0 <= obs_index < lengths[track_id]):
-                        raise CoreValidationError(
-                            f"帧索引包含无效条目: frame={frame}, track={track_id}"
-                        )
+                        raise CoreValidationError(f"帧索引包含无效条目: frame={frame}, track={track_id}")
                     if track_frames[obs_index] != frame:
                         raise CoreValidationError(
                             f"帧索引与轨迹数据不一致: frame={frame}, track={track_id}, obs={obs_index}"

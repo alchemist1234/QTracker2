@@ -127,17 +127,13 @@ class ResultsDock(QWidget):
         self._apply_scope()
         self._update_cards()
         self._update_units_note()
-        self.status_label.setText(
-            self.tr("指标已更新") if metrics is not None else self.tr("暂无轨迹数据")
-        )
+        self.status_label.setText(self.tr("指标已更新") if metrics is not None else self.tr("暂无轨迹数据"))
 
     def set_calculating(self, calculating: bool) -> None:
         if calculating:
             self.status_label.setText(self.tr("计算中…"))
         elif self.status_label.text() == self.tr("计算中…"):
-            self.status_label.setText(
-                self.tr("指标已更新") if self._metrics is not None else self.tr("暂无轨迹数据")
-            )
+            self.status_label.setText(self.tr("指标已更新") if self._metrics is not None else self.tr("暂无轨迹数据"))
 
     def set_stale(self, stale: bool) -> None:
         if stale:
@@ -221,12 +217,8 @@ class ResultsDock(QWidget):
             speeds = [s.mean_speed for s in summaries if s.mean_speed == s.mean_speed]
             max_speeds = [s.max_speed for s in summaries if s.max_speed == s.max_speed]
             unit = self._metrics.units.speed if self._metrics else "px/s"
-            self.card_mean_speed.setText(
-                f"{sum(speeds)/len(speeds):.3g} {unit}" if speeds else "—"
-            )
-            self.card_max_speed.setText(
-                f"{max(max_speeds):.3g} {unit}" if max_speeds else "—"
-            )
+            self.card_mean_speed.setText(f"{sum(speeds) / len(speeds):.3g} {unit}" if speeds else "—")
+            self.card_max_speed.setText(f"{max(max_speeds):.3g} {unit}" if max_speeds else "—")
         else:
             self.card_duration.setText("0 s")
             self.card_mean_speed.setText("—")
@@ -239,9 +231,7 @@ class ResultsDock(QWidget):
                 self.calibration_button.setVisible(False)
                 return
             calibrated = self._metrics.px_per_um is not None
-        self.units_note_label.setText(
-            "" if calibrated else self.tr("未设置比例尺，结果以像素为单位")
-        )
+        self.units_note_label.setText("" if calibrated else self.tr("未设置比例尺，结果以像素为单位"))
         self.calibration_button.setVisible(not calibrated)
 
     def _on_export_clicked(self) -> None:

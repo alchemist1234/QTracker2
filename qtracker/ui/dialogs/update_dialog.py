@@ -328,9 +328,7 @@ class UpdateDialog(QDialog):
 
     def _show_up_to_date(self) -> None:
         self.state = "up_to_date"
-        self.status_label.setText(
-            self.tr("当前已是最新版本（v{version}）").format(version=self._current_version)
-        )
+        self.status_label.setText(self.tr("当前已是最新版本（v{version}）").format(version=self._current_version))
         self._set_detail(self.tr("未发现新版本。"))
         self._set_notes("")
         self._set_progress_visible(False)
@@ -382,9 +380,7 @@ class UpdateDialog(QDialog):
         self.state = "downloading"
         self.status_label.setText(self.tr("正在下载 v{version}…").format(version=info.latest_version))
         asset = info.asset_for(system=self._system, machine=self._machine)
-        self._set_detail(
-            self.tr("安装包：{name}").format(name=asset.name) if asset is not None else ""
-        )
+        self._set_detail(self.tr("安装包：{name}").format(name=asset.name) if asset is not None else "")
         self._set_notes(info.notes or "")
         self._set_progress_visible(True, busy=True)
         self._set_release_visible(False)
@@ -407,9 +403,7 @@ class UpdateDialog(QDialog):
             )
         else:
             self.progress_bar.setRange(0, 0)
-            self.progress_label.setText(
-                self.tr("已下载 {done}").format(done=_format_bytes(downloaded))
-            )
+            self.progress_label.setText(self.tr("已下载 {done}").format(done=_format_bytes(downloaded)))
         self.progress_label.setVisible(True)
 
     def _show_downloaded(self, result: update_core.DownloadedUpdate) -> None:

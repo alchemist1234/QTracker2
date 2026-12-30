@@ -7,10 +7,10 @@ import io
 import logging
 import math
 import pickle
-from contextlib import contextmanager
-from dataclasses import dataclass, field
 import sys
 import types
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -50,8 +50,6 @@ _FRAME_LABEL_POS = {
 }
 
 
-
-
 @contextmanager
 def _legacy_pickle_compat():
     """Temporarily alias old ``src.model.models.GradientColor`` for legacy QSettings pickles."""
@@ -68,17 +66,20 @@ def _legacy_pickle_compat():
                         module.__path__ = []  # type: ignore[attr-defined]
                     sys.modules[name] = module
                     created.append(name)
+
             @dataclass
             class GradientColor:
                 pos: float = 0.0
                 color: QColor | None = None
+
             GradientColor.__name__ = "GradientColor"
             GradientColor.__qualname__ = "GradientColor"
-            setattr(sys.modules[module_name], "GradientColor", GradientColor)
+            sys.modules[module_name].GradientColor = GradientColor
         yield
     finally:
         for name in reversed(created):
             sys.modules.pop(name, None)
+
 
 _INI_ESCAPES = {
     "a": 7,
@@ -366,9 +367,7 @@ def _to_gradient_stops(value) -> list[GradientStop]:
     return stops
 
 
-def _normalize_odd(
-    value: int, minimum: int, name: str, warnings: list[str]
-) -> int:
+def _normalize_odd(value: int, minimum: int, name: str, warnings: list[str]) -> int:
     """Normalize legacy kernel sizes to valid odd values, recording a warning."""
     if value <= 0:
         return 0
@@ -427,9 +426,7 @@ def _build_analysis(reader: _Reader, warnings: list[str]) -> AnalysisParams:
         if sigma_space < 1:
             warnings.append("旧参数 bilateral_space 无效，已调整为 1")
             sigma_space = 1
-        bilateral = BilateralParams(
-            diameter=diameter, sigma_color=sigma_color, sigma_space=sigma_space, enabled=True
-        )
+        bilateral = BilateralParams(diameter=diameter, sigma_color=sigma_color, sigma_space=sigma_space, enabled=True)
     else:
         bilateral = None
 
@@ -475,8 +472,7 @@ def _build_analysis(reader: _Reader, warnings: list[str]) -> AnalysisParams:
     stop_frame = _to_int(reader.value("analyze/stop_frame", 0), 0)
     if start_frame != 1 or stop_frame > 0:
         warnings.append(
-            f"旧帧范围设置（start_frame={start_frame}, stop_frame={stop_frame}）未迁入预设，"
-            "请在项目中重新设置帧范围"
+            f"旧帧范围设置（start_frame={start_frame}, stop_frame={stop_frame}）未迁入预设，请在项目中重新设置帧范围"
         )
 
     warnings.append(
@@ -484,9 +480,7 @@ def _build_analysis(reader: _Reader, warnings: list[str]) -> AnalysisParams:
     )
     if split_enabled:
         warnings.append("旧配置中的粒子分裂设置已迁移，v3 新分析引擎起将真实生效")
-    warnings.append(
-        "旧版轨迹速度颜色阈值单位为 px/帧，迁移后记录为 px/s，显示效果可能需要重新调整阈值"
-    )
+    warnings.append("旧版轨迹速度颜色阈值单位为 px/帧，迁移后记录为 px/s，显示效果可能需要重新调整阈值")
 
     detection = DetectionParams(
         mode=DetectionMode.GRADIENT,
@@ -524,16 +518,10 @@ def _build_analysis(reader: _Reader, warnings: list[str]) -> AnalysisParams:
 
 
 def _build_display(reader: _Reader, warnings: list[str]) -> DisplaySettings:
-    particle_colors = _read_color_list(
-        reader, "display/particle_color", ["#00FF00"], warnings
-    )
+    particle_colors = _read_color_list(reader, "display/particle_color", ["#00FF00"], warnings)
     mark_colors = _read_color_list(reader, "display/mark_color", ["#FF0000"], warnings)
-    trajectory_colors = _read_color_list(
-        reader, "display/trajectory_color", ["#0000FF"], warnings
-    )
-    frame_label_colors = _read_color_list(
-        reader, "display/frame_label_color", ["#0000FF"], warnings
-    )
+    trajectory_colors = _read_color_list(reader, "display/trajectory_color", ["#0000FF"], warnings)
+    frame_label_colors = _read_color_list(reader, "display/frame_label_color", ["#0000FF"], warnings)
 
     particle_size = _to_float(reader.value("display/particle_size", 4), 4.0)
     if particle_size <= 0:
@@ -583,17 +571,13 @@ def _build_display(reader: _Reader, warnings: list[str]) -> DisplaySettings:
         mark_colors=mark_colors,
         mark_size_pt=mark_size,
         mark_font=_read_font_family(reader, "display/mark_font", warnings),
-        same_mark_color_with_particle=_to_bool(
-            reader.value("display/same_mark_color_with_particle", False), False
-        ),
+        same_mark_color_with_particle=_to_bool(reader.value("display/same_mark_color_with_particle", False), False),
         trajectory_colors=trajectory_colors,
         trajectory_width_px=trajectory_width,
         same_trajectory_color_with_particle=_to_bool(
             reader.value("display/same_trajectory_color_with_particle", False), False
         ),
-        trajectory_color_with_speed=_to_bool(
-            reader.value("display/trajectory_color_change_with_speed", False), False
-        ),
+        trajectory_color_with_speed=_to_bool(reader.value("display/trajectory_color_change_with_speed", False), False),
         speed_gradient=speed_gradient,
         min_color_speed=min_color_speed,
         max_color_speed=max_color_speed,
@@ -671,10 +655,7 @@ def import_legacy_config(legacy_path: str | Path) -> LegacyImportResult:
         )
 
 
-from dataclasses import dataclass as _dataclass
-
-
-@_dataclass
+@dataclass
 class LegacyStartupResult:
     migrated: bool
     warnings: list[str]
@@ -709,9 +690,7 @@ def first_run_migration(
     result = import_legacy_config(legacy_path)
     warnings = list(result.warnings)
     if result.calibration.px_per_um is not None:
-        warnings.append(
-            f"旧比例尺 scale={result.calibration.px_per_um} 未迁入预设，请在项目中重新标定"
-        )
+        warnings.append(f"旧比例尺 scale={result.calibration.px_per_um} 未迁入预设，请在项目中重新标定")
     preset = Preset(
         name="旧版配置（v2 迁移）",
         description=f"从旧配置文件 {legacy_path.name} 自动迁移",
@@ -739,6 +718,7 @@ def first_run_migration(
     backup_ok = False
     try:
         import shutil
+
         if not backup_path.exists():
             shutil.copyfile(legacy_path, backup_path)
         backup_ok = True

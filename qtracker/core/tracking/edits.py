@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Iterable
+from collections.abc import Iterable
 
 import numpy as np
 
@@ -71,9 +71,7 @@ def set_observation(
     return track_id
 
 
-def move_observation(
-    ts: TrackSet, track_id: int, frame: int, dx: float, dy: float
-) -> tuple[float, float]:
+def move_observation(ts: TrackSet, track_id: int, frame: int, dx: float, dy: float) -> tuple[float, float]:
     before = ts.revision
     track = ts.get(int(track_id))
     if track is None:
@@ -155,7 +153,7 @@ def merge_tracks(ts: TrackSet, track_ids: Iterable[int]) -> int:
     merged: dict[int, tuple[float, float, int]] = {}
     # ids sorted ascending; overlap keeps the smaller original track ID
     for track in tracks:
-        for frame, x, y, source in zip(track.frames, track.xs, track.ys, track.sources):
+        for frame, x, y, source in zip(track.frames, track.xs, track.ys, track.sources, strict=False):
             key = int(frame)
             if key not in merged:
                 merged[key] = (float(x), float(y), int(source))
@@ -243,29 +241,19 @@ def interpolate_gap(ts: TrackSet, track_id: int, frame_from: int, frame_to: int)
     before = ts.revision
     x0, y0 = float(track.xs[idx_from]), float(track.ys[idx_from])
     x1, y1 = float(track.xs[idx_to]), float(track.ys[idx_to])
-    existing = set(int(f) for f in track.frames)
+    existing = {int(f) for f in track.frames}
     new_entries: list[tuple[int, float, float, int]] = []
     for frame in range(int(frame_from) + 1, int(frame_to)):
         if frame in existing:
             continue
         t = (frame - frame_from) / (frame_to - frame_from)
-        new_entries.append(
-            (frame, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, int(ObservationSource.INTERPOLATED))
-        )
+        new_entries.append((frame, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, int(ObservationSource.INTERPOLATED)))
     if not new_entries:
         return 0
-    frames = np.concatenate(
-        [track.frames, np.asarray([entry[0] for entry in new_entries], dtype=np.int32)]
-    )
-    xs = np.concatenate(
-        [track.xs, np.asarray([entry[1] for entry in new_entries], dtype=np.float32)]
-    )
-    ys = np.concatenate(
-        [track.ys, np.asarray([entry[2] for entry in new_entries], dtype=np.float32)]
-    )
-    sources = np.concatenate(
-        [track.sources, np.asarray([entry[3] for entry in new_entries], dtype=np.uint8)]
-    )
+    frames = np.concatenate([track.frames, np.asarray([entry[0] for entry in new_entries], dtype=np.int32)])
+    xs = np.concatenate([track.xs, np.asarray([entry[1] for entry in new_entries], dtype=np.float32)])
+    ys = np.concatenate([track.ys, np.asarray([entry[2] for entry in new_entries], dtype=np.float32)])
+    sources = np.concatenate([track.sources, np.asarray([entry[3] for entry in new_entries], dtype=np.uint8)])
     order = np.argsort(frames, kind="stable")
     ts.replace_track(Track(track.id, frames[order], xs[order], ys[order], sources[order]))
     _finish(ts, before, True)

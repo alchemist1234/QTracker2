@@ -90,11 +90,13 @@ def user_guide_path(language: str | None = None) -> Path | None:
     if language is None:
         try:
             from qtracker.i18n import current_language
+
             language = current_language()
         except Exception:
             language = "zh_CN"
     try:
         from qtracker.i18n import resolve_language
+
         resolved = resolve_language(language)
     except Exception:
         resolved = "en" if str(language).lower().startswith("en") else "zh_CN"

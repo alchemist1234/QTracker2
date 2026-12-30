@@ -59,9 +59,7 @@ class MetricsResult:
     summaries: dict[int, TrackSummary]
 
 
-def compute_metrics(
-    track_set: TrackSet, timebase: TimeBase, calibration: Calibration
-) -> MetricsResult:
+def compute_metrics(track_set: TrackSet, timebase: TimeBase, calibration: Calibration) -> MetricsResult:
     """Compute per-observation kinematics and per-track summaries."""
     if not isinstance(track_set, TrackSet):
         raise CoreValidationError("compute_metrics 需要 TrackSet")
@@ -100,9 +98,7 @@ def compute_metrics(
         xs_px = track.xs.astype(np.float64)
         ys_px = track.ys.astype(np.float64)
         try:
-            times = np.asarray(
-                [timebase.time_of(int(frame)) for frame in frames], dtype=np.float64
-            )
+            times = np.asarray([timebase.time_of(int(frame)) for frame in frames], dtype=np.float64)
         except ValueError as exc:
             raise CoreValidationError(f"轨迹 {track_id} 时间戳无效: {exc}") from exc
         xs = xs_px * space_scale

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from pathlib import Path
 
@@ -144,11 +145,7 @@ class PreviewController(QObject):
             self._active_task_id = None
             self._active_seq = None
             self.sig_preview_busy.emit(False)
-        if (
-            snapshot.state == TaskState.FAILED
-            and seq == self._seq
-            and self._pending is None
-        ):
+        if snapshot.state == TaskState.FAILED and seq == self._seq and self._pending is None:
             self.sig_preview_failed.emit(snapshot.error or "预览失败")
         if self._pending is not None and not self._debounce.isActive() and not self._retry.isActive():
             self._retry.start()
@@ -159,10 +156,8 @@ class PreviewController(QObject):
         self._debounce.stop()
         self._retry.stop()
         if self._active_task_id is not None:
-            try:
+            with contextlib.suppress(Exception):
                 self._task_manager.cancel(self._active_task_id)
-            except Exception:
-                pass
         self.sig_preview_cleared.emit()
 
     def shutdown(self) -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import faulthandler
 import logging
 import sys
@@ -34,22 +35,18 @@ def setup_logging(log_dir: Path | None = None, level: int = logging.INFO) -> Pat
         log_dir.mkdir(parents=True, exist_ok=True)
         resolved = log_path.resolve()
         existing = [
-            h for h in root.handlers
-            if isinstance(h, RotatingFileHandler)
-            and Path(h.baseFilename).resolve() == resolved
+            h
+            for h in root.handlers
+            if isinstance(h, RotatingFileHandler) and Path(h.baseFilename).resolve() == resolved
         ]
         if existing:
             file_handler = existing[0]
         else:
-            file_handler = RotatingFileHandler(
-                log_path, maxBytes=5 * 1024 * 1024, backupCount=5, encoding="utf-8"
-            )
+            file_handler = RotatingFileHandler(log_path, maxBytes=5 * 1024 * 1024, backupCount=5, encoding="utf-8")
     except OSError as exc:
         if sys.stderr is not None:
-            try:
+            with contextlib.suppress(Exception):
                 sys.stderr.write(f"无法创建日志文件 {log_path}: {exc}\n")
-            except Exception:
-                pass
     formatter = logging.Formatter("%(asctime)s %(levelname)s [%(name)s] %(message)s")
     if file_handler is not None:
         file_handler.setLevel(level)
@@ -68,9 +65,7 @@ def setup_logging(log_dir: Path | None = None, level: int = logging.INFO) -> Pat
 def log_unhandled_exception(exc_type, exc_value, exc_tb, context: str = "主线程") -> None:
     if issubclass(exc_type, KeyboardInterrupt):
         return
-    logging.getLogger("qtracker.unhandled").error(
-        "未捕获异常（%s）", context, exc_info=(exc_type, exc_value, exc_tb)
-    )
+    logging.getLogger("qtracker.unhandled").error("未捕获异常（%s）", context, exc_info=(exc_type, exc_value, exc_tb))
 
 
 def _show_exception_dialog(exc_value: BaseException) -> None:
@@ -102,7 +97,9 @@ def install_exception_hooks(show_dialog: bool = True) -> None:
         if issubclass(args.exc_type, SystemExit):
             return
         log_unhandled_exception(
-            args.exc_type, args.exc_value, args.exc_traceback,
+            args.exc_type,
+            args.exc_value,
+            args.exc_traceback,
             context=f"线程 {args.thread.name if args.thread else '未知'}",
         )
 
@@ -135,7 +132,7 @@ def enable_faulthandler(log_path: str | Path | None = None) -> bool:
         if log_path is not None:
             path = Path(log_path).with_name("qtracker-fatal.log")
             path.parent.mkdir(parents=True, exist_ok=True)
-            handle = open(path, "a", encoding="utf-8")
+            handle = open(path, "a", encoding="utf-8")  # noqa: SIM115
             faulthandler.enable(file=handle, all_threads=True)
             _faulthandler_file = handle
         else:
@@ -143,9 +140,7 @@ def enable_faulthandler(log_path: str | Path | None = None) -> bool:
         return True
     except Exception:
         if handle is not None:
-            try:
+            with contextlib.suppress(Exception):
                 handle.close()
-            except Exception:
-                pass
         _logger.debug("无法启用 faulthandler", exc_info=True)
         return False

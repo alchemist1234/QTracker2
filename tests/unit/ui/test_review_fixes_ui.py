@@ -9,7 +9,7 @@ import numpy as np
 from PySide6.QtCore import QPersistentModelIndex, Qt
 from PySide6.QtGui import QImage
 
-from qtracker.core.models import Calibration, FrameRange, ROI, Track, TrackSet, VideoMeta
+from qtracker.core.models import ROI, Calibration, Track, TrackSet, VideoMeta
 from qtracker.core.params import AnalysisParams, DisplaySettings
 from qtracker.core.project import ProjectData
 from qtracker.ui.canvas import CanvasWidget
@@ -93,7 +93,7 @@ def test_canvas_preview_mask_draws_inside_roi_rect(qtbot):
 
 
 def test_toast_hides_when_last_toast_removed(qtbot):
-    parent = SimpleNamespace()
+    SimpleNamespace()
     from PySide6.QtWidgets import QWidget
 
     host = QWidget()

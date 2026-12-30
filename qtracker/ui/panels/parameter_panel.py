@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from qtracker.core.config import list_presets, load_preset, save_preset, Preset, delete_preset
+from qtracker.core.config import Preset, delete_preset, list_presets, load_preset, save_preset
 from qtracker.core.detection.autotune import (
     AutoTuneResult,
     DiagnosticHint,
@@ -38,7 +38,7 @@ from qtracker.core.detection.autotune import (
     compile_semantic_to_params,
     extract_semantic_from_params,
 )
-from qtracker.core.models import FrameRange, ROI, VideoMeta
+from qtracker.core.models import ROI, FrameRange, VideoMeta
 from qtracker.core.params import (
     AnalysisParams,
     BilateralParams,
@@ -97,7 +97,6 @@ class _AutoHideLabel(QLabel):
         self.setVisible(bool(text))
 
 
-
 class ParameterPanel(QWidget):
     sig_params_changed = Signal(object)
     sig_frame_range_changed = Signal(object)
@@ -121,9 +120,7 @@ class ParameterPanel(QWidget):
 
         self._presets_dir = Path(presets_dir) if presets_dir is not None else app_paths.presets_dir()
         self._bundled_dir = (
-            Path(bundled_presets_dir)
-            if bundled_presets_dir is not None
-            else app_paths.bundled_presets_dir()
+            Path(bundled_presets_dir) if bundled_presets_dir is not None else app_paths.bundled_presets_dir()
         )
         self._loading = False
         self._params = AnalysisParams()
@@ -182,9 +179,7 @@ class ParameterPanel(QWidget):
         self.preset_combo = QComboBox(self.analysis_tab)
         self.preset_combo.setMinimumWidth(64)
         self.preset_combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.preset_combo.setSizeAdjustPolicy(
-            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
-        )
+        self.preset_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.preset_combo.setMinimumContentsLength(8)
         self.preset_combo.setPlaceholderText(self.tr("自定义参数"))
         self.save_preset_button = QToolButton(self.analysis_tab)
@@ -212,9 +207,7 @@ class ParameterPanel(QWidget):
         smart_row.setContentsMargins(0, 0, 0, 0)
         smart_row.setSpacing(4)
         self.autotune_button = _expanding_button(QPushButton(self.tr("智能推荐"), self.analysis_tab))
-        self.autotune_button.setToolTip(
-            self.tr("自动分析抽样画面的明暗极性、光照不均、噪声与典型粒径，生成推荐参数")
-        )
+        self.autotune_button.setToolTip(self.tr("自动分析抽样画面的明暗极性、光照不均、噪声与典型粒径，生成推荐参数"))
         self.sample_pick_button = _expanding_button(QPushButton(self.tr("拾取调参"), self.analysis_tab))
         self.sample_pick_button.setCheckable(True)
         self.sample_pick_button.setToolTip(
@@ -333,9 +326,7 @@ class ParameterPanel(QWidget):
         _setup_form(tf)
         self.simple_polarity_combo = QComboBox(target_box)
         self.simple_polarity_combo.setMinimumWidth(64)
-        self.simple_polarity_combo.setSizeAdjustPolicy(
-            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
-        )
+        self.simple_polarity_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.simple_polarity_combo.setMinimumContentsLength(6)
         self.simple_polarity_combo.addItem(self.tr("自动识别（推荐）"), "auto")
         self.simple_polarity_combo.addItem(self.tr("深色背景上的亮粒子/荧光"), "bright_on_dark")
@@ -390,9 +381,7 @@ class ParameterPanel(QWidget):
         _setup_form(mf)
         self.simple_motion_combo = QComboBox(motion_box)
         self.simple_motion_combo.setMinimumWidth(64)
-        self.simple_motion_combo.setSizeAdjustPolicy(
-            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
-        )
+        self.simple_motion_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.simple_motion_combo.setMinimumContentsLength(5)
         self.simple_motion_combo.addItem(self.tr("慢速 / 微动"), "slow")
         self.simple_motion_combo.addItem(self.tr("中速（默认）"), "medium")
@@ -622,12 +611,8 @@ class ParameterPanel(QWidget):
 
     def set_autotune_running(self, running: bool) -> None:
         self._autotune_running = bool(running)
-        self.autotune_button.setEnabled(
-            not running and not self._analysis_running and self._smart_available
-        )
-        self.sample_pick_button.setEnabled(
-            not running and not self._analysis_running and self._smart_available
-        )
+        self.autotune_button.setEnabled(not running and not self._analysis_running and self._smart_available)
+        self.sample_pick_button.setEnabled(not running and not self._analysis_running and self._smart_available)
         self.content_stack.setEnabled(not running and not self._analysis_running)
         self.start_button.setEnabled(not running and not self._analysis_running)
 
@@ -690,7 +675,9 @@ class ParameterPanel(QWidget):
             idx = self.simple_polarity_combo.findData(semantic.polarity)
             self.simple_polarity_combo.setCurrentIndex(max(0, idx))
             self.simple_diameter_min_spin.setValue(float(semantic.diameter_min_px))
-            self.simple_diameter_max_spin.setValue(max(float(semantic.diameter_min_px) + 0.5, float(semantic.diameter_max_px)))
+            self.simple_diameter_max_spin.setValue(
+                max(float(semantic.diameter_min_px) + 0.5, float(semantic.diameter_max_px))
+            )
             self.simple_sensitivity_slider.setValue(int(round(max(0.0, min(100.0, float(semantic.sensitivity))))))
             self.simple_uneven_check.setChecked(bool(semantic.uneven_lighting))
             self.simple_denoise_check.setChecked(bool(semantic.denoise))
@@ -731,9 +718,7 @@ class ParameterPanel(QWidget):
         self._update_sensitivity_label(int(self.simple_sensitivity_slider.value()))
         semantic = self._build_semantic()
         try:
-            params = compile_semantic_to_params(
-                semantic, profile=self._last_profile, base_params=self._params
-            )
+            params = compile_semantic_to_params(semantic, profile=self._last_profile, base_params=self._params)
         except Exception as exc:
             self.set_validation_error(str(exc))
             return
@@ -776,7 +761,9 @@ class ParameterPanel(QWidget):
                 btn = QPushButton(hint.action_label, frame)
                 btn.setToolTip(self.tr("点击应用系统根据当前画面给出的修复参数"))
                 btn.clicked.connect(
-                    lambda checked=False, p=hint.suggested_params, text=hint.action_label: self._apply_diagnostic_fix(p, text)
+                    lambda checked=False, p=hint.suggested_params, text=hint.action_label: self._apply_diagnostic_fix(
+                        p, text
+                    )
                 )
                 row.addWidget(btn)
             self.diagnosis_layout.addWidget(frame)
@@ -790,9 +777,7 @@ class ParameterPanel(QWidget):
             return
         incoming = params.model_copy(deep=True)
         try:
-            normalized = incoming.model_copy(
-                update={"roi": self._params.roi, "frame_range": self._params.frame_range}
-            )
+            normalized = incoming.model_copy(update={"roi": self._params.roi, "frame_range": self._params.frame_range})
             self._sync_panels_and_emit(normalized)
         except Exception as exc:
             self.set_validation_error(str(exc))
@@ -800,9 +785,7 @@ class ParameterPanel(QWidget):
         self.error_label.setText("")
         self.clear_preset_selection()
         self.set_diagnostic_hints([])
-        self.sig_toast.emit(
-            "info", self.tr("已应用诊断修复：{label}").format(label=action_label)
-        )
+        self.sig_toast.emit("info", self.tr("已应用诊断修复：{label}").format(label=action_label))
 
     def _sync_panels_and_emit(self, params: AnalysisParams) -> None:
         self._params = params.model_copy(deep=True)
@@ -965,12 +948,8 @@ class ParameterPanel(QWidget):
         self._analysis_running = bool(running)
         self.analysis_content.setEnabled(not running)
         self.simple_content.setEnabled(not running)
-        self.autotune_button.setEnabled(
-            not running and not self._autotune_running and self._smart_available
-        )
-        self.sample_pick_button.setEnabled(
-            not running and not self._autotune_running and self._smart_available
-        )
+        self.autotune_button.setEnabled(not running and not self._autotune_running and self._smart_available)
+        self.sample_pick_button.setEnabled(not running and not self._autotune_running and self._smart_available)
         self.start_preset_enabled(not running)
         self.start_button.setVisible(not running)
         self.cancel_button.setVisible(running)
@@ -1045,7 +1024,11 @@ class ParameterPanel(QWidget):
                 sigma_space=max(1, int(self.bilateral_space_spin.value())),
                 enabled=True,
             )
-        clahe = float(self.clahe_spin.value()) if self.apply_hist_eq_check.isChecked() and self.clahe_spin.value() > 0 else None
+        clahe = (
+            float(self.clahe_spin.value())
+            if self.apply_hist_eq_check.isChecked() and self.clahe_spin.value() > 0
+            else None
+        )
         detection = DetectionParams(
             mode=mode,
             threshold=int(self.threshold_spin.value()),
@@ -1202,9 +1185,7 @@ class ParameterPanel(QWidget):
         self.preset_combo.blockSignals(False)
 
     def _slug_for_name(self, name: str) -> str:
-        base = "".join(
-            ch.lower() if ch.isascii() and ch.isalnum() else "-" for ch in name
-        ).strip("-")
+        base = "".join(ch.lower() if ch.isascii() and ch.isalnum() else "-" for ch in name).strip("-")
         if not base:
             base = "preset"
         existing = {info.slug for info in self._presets}

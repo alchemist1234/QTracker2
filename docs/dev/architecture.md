@@ -22,7 +22,7 @@
 - 禁 `except: pass`，异常带稳定 `code`（`qtracker/core/errors.py`），UI 通过 `qtracker/ui/errors.py`+`translations/` 本地化。
 
 ## 测试与工具
-- `uv run pytest -q`（`QT_QPA_PLATFORM=offscreen`）；`uv run ruff check .`；`uv run python app.py --smoke-test`。
+- `uv run pytest -q`（`QT_QPA_PLATFORM=offscreen`）；`uv run ruff check . / uv run ruff format --check . / uv run mypy`；`uv run python app.py --smoke-test`。
 - 基准：`tools/bench/bench_baseline.py`(v3.0), `bench_v32.py`, `bench_v33.py`, `bench_v34.py`, `bench_v35.py`；报告 `docs/benchmarks/`。
 - 打包：`scripts/build.py --dry-run`、`scripts/build_windows.ps1`、`scripts/build_macos.sh`、`scripts/verify_bundle.py`；翻译：`scripts/update_translations.py`；示例视频：`scripts/make_sample.py`。
 - CLI：`python -m qtracker.cli analyze|export-data`（不导入 Qt）。

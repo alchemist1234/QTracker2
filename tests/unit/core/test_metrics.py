@@ -145,30 +145,59 @@ def test_metrics_vfr_timebase_and_non_monotonic_times():
 
 
 def _reference_metrics(track_set, timebase, calibration):
-    rows = {key: [] for key in [
-        "track_id", "frame", "time_s", "x_px", "y_px", "x", "y", "dx", "dy",
-        "distance", "dt_s", "speed", "angle_deg",
-    ]}
+    rows = {
+        key: []
+        for key in [
+            "track_id",
+            "frame",
+            "time_s",
+            "x_px",
+            "y_px",
+            "x",
+            "y",
+            "dx",
+            "dy",
+            "distance",
+            "dt_s",
+            "speed",
+            "angle_deg",
+        ]
+    }
     scale = 1.0 / calibration.px_per_um if calibration.px_per_um is not None else 1.0
     for track in track_set:
         prev = None
-        for frame, x_px, y_px in zip(track.frames, track.xs, track.ys):
+        for frame, x_px, y_px in zip(track.frames, track.xs, track.ys, strict=False):
             x = float(x_px) * scale
             y = float(y_px) * scale
             time_s = timebase.time_of(int(frame))
-            row = dict(
-                track_id=track.id, frame=int(frame), time_s=time_s,
-                x_px=float(x_px), y_px=float(y_px), x=x, y=y,
-                dx=float("nan"), dy=float("nan"), distance=float("nan"),
-                dt_s=float("nan"), speed=float("nan"), angle_deg=float("nan"),
-            )
+            row = {
+                "track_id": track.id,
+                "frame": int(frame),
+                "time_s": time_s,
+                "x_px": float(x_px),
+                "y_px": float(y_px),
+                "x": x,
+                "y": y,
+                "dx": float("nan"),
+                "dy": float("nan"),
+                "distance": float("nan"),
+                "dt_s": float("nan"),
+                "speed": float("nan"),
+                "angle_deg": float("nan"),
+            }
             if prev is not None:
                 dt = time_s - prev["time_s"]
                 dx = x - prev["x"]
                 dy = y - prev["y"]
                 dist = distance(0.0, 0.0, dx, dy)
-                row.update(dt_s=dt, dx=dx, dy=dy, distance=dist, speed=dist / dt,
-                           angle_deg=angle_to_y(prev["x"], prev["y"], x, y))
+                row.update(
+                    dt_s=dt,
+                    dx=dx,
+                    dy=dy,
+                    distance=dist,
+                    speed=dist / dt,
+                    angle_deg=angle_to_y(prev["x"], prev["y"], x, y),
+                )
             rows_add(row, rows)
             prev = row
     return rows
@@ -193,8 +222,19 @@ def test_metrics_vectorized_matches_python_reference():
     result = compute_metrics(ts, tb, calibration)
     reference = _reference_metrics(ts, tb, calibration)
     for key in [
-        "track_id", "frame", "time_s", "x_px", "y_px", "x", "y", "dx", "dy",
-        "distance", "dt_s", "speed", "angle_deg",
+        "track_id",
+        "frame",
+        "time_s",
+        "x_px",
+        "y_px",
+        "x",
+        "y",
+        "dx",
+        "dy",
+        "distance",
+        "dt_s",
+        "speed",
+        "angle_deg",
     ]:
         actual = getattr(result, f"obs_{key}")
         expected = np.asarray(reference[key])

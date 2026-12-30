@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Iterable
+from collections.abc import Iterable
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
 
@@ -50,6 +50,7 @@ class TrackSummaryModel(QAbstractTableModel):
     def _apply_sort(self) -> None:
         col = self._sort_column
         reverse = self._sort_order == Qt.SortOrder.DescendingOrder
+
         def key(s):
             if col == 0:
                 return s.track_id
@@ -72,6 +73,7 @@ class TrackSummaryModel(QAbstractTableModel):
             if col == 9:
                 return s.max_speed if s.max_speed == s.max_speed else float("-inf")
             return s.track_id
+
         self._summaries.sort(key=key, reverse=reverse)
 
     def sort(self, column: int, order: Qt.SortOrder = Qt.SortOrder.AscendingOrder) -> None:
@@ -85,7 +87,6 @@ class TrackSummaryModel(QAbstractTableModel):
 
     def _headers(self) -> list[str]:
         m = self._metrics
-        space = m.units.space if m else "um"
         speed = m.units.speed if m else "um/s"
         dist = m.units.distance if m else "um"
         return [

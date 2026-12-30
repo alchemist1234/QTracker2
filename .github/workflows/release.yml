@@ -19,6 +19,7 @@ jobs:
           - os: macos-15
             artifact: qtracker-macos-arm64
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     env:
       HAS_MACOS_CERT: "${{ secrets.MACOS_CERTIFICATE_P12_BASE64 != '' && 'true' || 'false' }}"
     steps:
@@ -26,13 +27,17 @@ jobs:
         with:
           fetch-depth: 0
       - uses: astral-sh/setup-uv@v5
-      - run: uv sync --extra xlsx
+        with:
+          enable-cache: true
+      - run: uv sync --extra xlsx --locked
       - name: Verify release tag matches app version
         shell: bash
         run: uv run python -c "import os, qtracker; tag = os.environ['GITHUB_REF_NAME']; assert tag == 'v' + qtracker.__version__, f'{tag} != v{qtracker.__version__}'"
       - run: uv pip install -r requirements-build.txt
       - run: uv run python scripts/update_translations.py --compile-only
       - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
       - run: uv run pytest -q
         env:
           QT_QPA_PLATFORM: offscreen
@@ -107,6 +112,7 @@ jobs:
   release:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:

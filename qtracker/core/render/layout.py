@@ -17,19 +17,17 @@ def nice_number(value: float) -> float:
     if value <= 0:
         return 0.0
     exponent = math.floor(math.log10(value))
-    fraction = value / (10.0 ** exponent)
+    fraction = value / (10.0**exponent)
     if fraction >= 5.0:
         nice = 5.0
     elif fraction >= 2.0:
         nice = 2.0
     else:
         nice = 1.0
-    return nice * (10.0 ** exponent)
+    return nice * (10.0**exponent)
 
 
-def nice_scale_bar_length(
-    target_px: float, px_per_um: float | None = None
-) -> tuple[float, str]:
+def nice_scale_bar_length(target_px: float, px_per_um: float | None = None) -> tuple[float, str]:
     """Choose a nice physical/pixel length not exceeding ``target_px``.
 
     Returns ``(length_px, label)`` where label uses µm when calibrated.

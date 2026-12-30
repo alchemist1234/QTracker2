@@ -44,9 +44,7 @@ def test_theme_toggle_updates_stylesheet_descendants(qapp, qtbot, tmp_path):
     try:
         window.show()
         qapp.processEvents()
-        title = next(
-            label for label in window.welcome_page.findChildren(QLabel) if label.text() == "QTracker"
-        )
+        title = next(label for label in window.welcome_page.findChildren(QLabel) if label.text() == "QTracker")
         targets = (
             window.particle_list,
             window.left_window,

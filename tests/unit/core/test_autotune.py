@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+
 import numpy as np
 import pytest
 
@@ -11,14 +12,11 @@ from qtracker.core.detection import (
     DetectionPipeline,
     SampleBox,
     SemanticAnalysisConfig,
-    analyze_image_profile,
     autotune_parameters,
     compile_semantic_to_params,
-    diagnose_preview,
     extract_semantic_from_params,
     infer_params_from_samples,
 )
-from qtracker.core.models import ROI
 from qtracker.core.params import AnalysisParams, DetectionMode, DetectionParams
 from tests.fixtures.synthetic_images import draw_gaussian_blobs
 
@@ -27,7 +25,7 @@ def _f1_and_error(xs, ys, true_centers, tol: float = 3.0) -> tuple[float, float]
     matched_true: set[int] = set()
     errors: list[float] = []
     tp = 0
-    for x, y in zip(xs, ys):
+    for x, y in zip(xs, ys, strict=False):
         best_idx = None
         best_dist = 1e9
         for i, (tx, ty) in enumerate(true_centers):
@@ -69,7 +67,15 @@ def test_scenario_1_darkfield_bright_blobs():
 def test_scenario_2_brightfield_dark_microbeads():
     centers = [(35.0, 40.0), (95.0, 45.0), (145.0, 85.0), (60.0, 95.0), (115.0, 105.0)]
     frame0 = draw_gaussian_blobs((140, 190), centers, sigma=3.8, amplitude=-145, background=225, noise_std=1.8, seed=11)
-    frame1 = draw_gaussian_blobs((140, 190), [(x + 3.0, y - 2.0) for x, y in centers], sigma=3.8, amplitude=-145, background=225, noise_std=1.8, seed=12)
+    frame1 = draw_gaussian_blobs(
+        (140, 190),
+        [(x + 3.0, y - 2.0) for x, y in centers],
+        sigma=3.8,
+        amplitude=-145,
+        background=225,
+        noise_std=1.8,
+        seed=12,
+    )
 
     result = autotune_parameters([frame0, frame1])
     assert result.params.detection.invert is True
@@ -98,7 +104,9 @@ def test_scenario_3_strong_illumination_gradient():
     )
     result = autotune_parameters([frame])
     assert result.params.detection.invert is True
-    assert result.params.detection.background_correction is True or result.params.detection.mode == DetectionMode.ADAPTIVE
+    assert (
+        result.params.detection.background_correction is True or result.params.detection.mode == DetectionMode.ADAPTIVE
+    )
 
     dets = DetectionPipeline(result.params.detection).detect(frame, 0)
     f1, _ = _f1_and_error(dets.xs, dets.ys, centers, tol=3.5)
@@ -214,9 +222,7 @@ def test_diagnose_preview_catches_common_user_mistakes():
     frame = draw_gaussian_blobs((90, 130), centers, sigma=3.0, amplitude=-160, background=220)
 
     # Mistake 1: Wrong polarity (invert=False on brightfield dark blobs with high threshold)
-    wrong_pol = AnalysisParams(
-        detection=DetectionParams(mode=DetectionMode.THRESHOLD, threshold=245, invert=False)
-    )
+    wrong_pol = AnalysisParams(detection=DetectionParams(mode=DetectionMode.THRESHOLD, threshold=245, invert=False))
     prev1 = DetectionPipeline(wrong_pol.detection).preview(frame, 0)
     assert len(prev1.detections) == 0
     assert prev1.diagnostics
@@ -246,9 +252,7 @@ def test_close_bright_particles_are_not_merged():
             x0 = 25 + c * 70
             y0 = 30 + r * 60
             centers += [(x0, y0), (x0 + sep, y0)]
-    frame = draw_gaussian_blobs(
-        (140, 190), centers, sigma=sigma, amplitude=200, background=15, noise_std=1.5, seed=7
-    )
+    frame = draw_gaussian_blobs((140, 190), centers, sigma=sigma, amplitude=200, background=15, noise_std=1.5, seed=7)
     result = autotune_parameters([frame])
     assert result.profile.touching_fraction >= 0.2
     assert result.profile.illumination_nonuniformity < 0.2

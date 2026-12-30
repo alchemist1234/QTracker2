@@ -1,5 +1,4 @@
 import threading
-import time
 from fractions import Fraction
 from pathlib import Path
 
@@ -8,7 +7,7 @@ import numpy as np
 import pytest
 
 from qtracker.core.errors import ExportError, OperationCancelled
-from qtracker.core.models import Calibration, FrameRange, ROI, Track, TrackSet, VideoMeta
+from qtracker.core.models import ROI, Calibration, FrameRange, Track, TrackSet, VideoMeta
 from qtracker.core.params import DisplaySettings
 from qtracker.core.timebase import TimeBase
 from qtracker.core.video.writer import VideoExportOptions, resolve_video_codec
@@ -179,13 +178,13 @@ def test_export_cancel_pre_and_mid(tmp_path, qapp):
 
 def test_export_validation_errors(tmp_path, qapp):
     source = _make_source(tmp_path / "src.avi", frames=3, fps=10)
-    base = dict(
-        source_path=source,
-        output_path=tmp_path / "out.mp4",
-        frame_range=FrameRange(0, 3),
-        fps=Fraction(10, 1),
-        render_overlay=False,
-    )
+    base = {
+        "source_path": source,
+        "output_path": tmp_path / "out.mp4",
+        "frame_range": FrameRange(0, 3),
+        "fps": Fraction(10, 1),
+        "render_overlay": False,
+    }
     with pytest.raises(ExportError):
         export_video(FakeTask(), VideoExportOptions(**{**base, "frame_range": FrameRange(0, 4)}))
     with pytest.raises(ExportError):

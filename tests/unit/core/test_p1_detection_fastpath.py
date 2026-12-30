@@ -12,13 +12,13 @@ from qtracker.core.params import DetectionMode, DetectionParams
 
 
 def _params(**kwargs) -> DetectionParams:
-    defaults = dict(
-        mode=DetectionMode.THRESHOLD,
-        threshold=128,
-        min_area=2,
-        max_area=5000,
-        subpixel=True,
-    )
+    defaults = {
+        "mode": DetectionMode.THRESHOLD,
+        "threshold": 128,
+        "min_area": 2,
+        "max_area": 5000,
+        "subpixel": True,
+    }
     defaults.update(kwargs)
     return DetectionParams(**defaults)
 

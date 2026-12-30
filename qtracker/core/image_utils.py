@@ -15,9 +15,7 @@ def _gray_2d(image: np.ndarray) -> np.ndarray:
             return image[:, :, 0]
         if image.shape[2] in (3, 4):
             rgb = image[:, :, :3].astype(np.float32)
-            return (0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2]).astype(
-                np.float32
-            )
+            return (0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2]).astype(np.float32)
     raise CoreValidationError(f"不支持的图像形状: {image.shape}")
 
 
@@ -46,9 +44,7 @@ def normalize_to_uint8(image: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         return gray, gray
     raw = image if image.ndim == 2 else _gray_2d(image)
     if raw.dtype not in (np.uint16, np.float32, np.float64):
-        raise CoreValidationError(
-            f"不支持的数据类型: {raw.dtype}（支持 uint8/uint16/float32/float64）"
-        )
+        raise CoreValidationError(f"不支持的数据类型: {raw.dtype}（支持 uint8/uint16/float32/float64）")
     values = raw.astype(np.float32, copy=False)
     if values.size == 0:
         empty = np.empty(values.shape, dtype=np.uint8)

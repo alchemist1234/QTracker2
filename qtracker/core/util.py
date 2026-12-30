@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import re
-from typing import Iterable
+from collections.abc import Iterable
 
 COLOR_PATTERN = re.compile(r"^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\Z")
 
@@ -57,7 +57,7 @@ def split_indexes_text(text: str) -> set[int]:
         pos = token.find("-")
         if pos > 0:
             left = token[:pos]
-            right = token[pos + 1:]
+            right = token[pos + 1 :]
             if left.isdecimal() and right.isdecimal():
                 min_index = min(int(left), int(right))
                 max_index = max(int(left), int(right))

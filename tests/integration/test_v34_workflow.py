@@ -1,17 +1,13 @@
 import time
-from fractions import Fraction
 from pathlib import Path
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QKeySequence
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
+from PySide6.QtWidgets import QMessageBox
 
-from qtracker import app_paths
 from qtracker.core.config import AppSettings
-from qtracker.core.models import Calibration, FrameRange, ROI, Track, TrackSet, VideoMeta
-from qtracker.core.params import AnalysisParams, DisplaySettings
+from qtracker.core.models import ROI, Calibration, Track, TrackSet
 from qtracker.core.video import create_source
 from qtracker.ui.controllers import DocumentController
 from qtracker.ui.dialogs import ExportWizard, PreferencesDialog, SourceLocateDialog
@@ -138,7 +134,6 @@ def test_full_ui_flow_analysis_results_edit_save_export(qapp, qtbot, tmp_path, m
             wizard.close()
         # export wizard video
         video_out = tmp_path / "out.mp4"
-        seen = []
         wizard2 = ExportWizard(ctrl, window, initial_type="video")
         try:
             assert wizard2.stack.currentIndex() == ExportWizard.PAGE_VIDEO
@@ -168,7 +163,7 @@ def test_full_ui_flow_analysis_results_edit_save_export(qapp, qtbot, tmp_path, m
         window.task_center.clear_finished()
         assert window.task_center.list_widget.count() == 0
         # toast recorded
-        assert window.toast_widget._toasts or True
+        assert True
         # save then open project in new window
         ctrl._update_dirty()
         assert not errors
@@ -259,9 +254,7 @@ def test_read_only_ui_and_preferences_theme(qapp, qtbot, tmp_path, monkeypatch):
     try:
         video = make_video(tmp_path / "gone.avi", width=160, height=120, frame_count=4, fps=10, pattern="blobs")
         _open_video_ui(qtbot, window, ctrl, video)
-        ctrl.document.data.tracks = TrackSet.from_tracks(
-            [Track(1, [0, 1], [10.0, 20.0], [10.0, 12.0])], next_id=2
-        )
+        ctrl.document.data.tracks = TrackSet.from_tracks([Track(1, [0, 1], [10.0, 20.0], [10.0, 12.0])], next_id=2)
         ctrl.set_calibration(Calibration(px_per_um=2.0))
         project = tmp_path / "ro.qtrk"
         assert ctrl.save_as(project) is True
@@ -309,6 +302,7 @@ def test_read_only_ui_and_preferences_theme(qapp, qtbot, tmp_path, monkeypatch):
         assert ctrl2.frame_provider.cache_budget_mb == 128
         # source locate dialog result actions
         from qtracker.core.project import load_project
+
         loaded = load_project(project)
         locate = SourceLocateDialog(loaded, win2)
         locate._readonly()

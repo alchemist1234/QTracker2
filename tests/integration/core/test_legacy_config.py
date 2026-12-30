@@ -1,7 +1,4 @@
-from fractions import Fraction
 from pathlib import Path
-
-import pytest
 
 from qtracker.compat.legacy_config import import_legacy_config
 

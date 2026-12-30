@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QTimer, Qt, Signal
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QGraphicsOpacityEffect,
@@ -53,9 +53,11 @@ class ToastWidget(QWidget):
             label.setFixedWidth(label_width)
             text_h = label.heightForWidth(label_width)
             if text_h <= 0:
-                text_h = label.fontMetrics().boundingRect(
-                    0, 0, label_width, 10000, Qt.TextFlag.TextWordWrap, label.text()
-                ).height()
+                text_h = (
+                    label.fontMetrics()
+                    .boundingRect(0, 0, label_width, 10000, Qt.TextFlag.TextWordWrap, label.text())
+                    .height()
+                )
             frame_h = max(34, int(text_h) + margins.top() + margins.bottom() + 2)
             frame.setFixedHeight(frame_h)
             frame.setFixedWidth(width)

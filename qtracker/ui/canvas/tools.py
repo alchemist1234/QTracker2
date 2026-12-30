@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from enum import Enum
+from enum import StrEnum
 
 
-class CanvasTool(str, Enum):
+class CanvasTool(StrEnum):
     SELECT = "select"
     PAN = "pan"
     ADD = "add"

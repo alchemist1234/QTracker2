@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Callable, Iterable
+from collections.abc import Callable, Iterable
 
 from PySide6.QtGui import QUndoCommand
 
@@ -310,9 +310,7 @@ class InterpolateGapCommand(_TrackCommand):
     def redo(self) -> None:
         if not self._prepared:
             self._before = _copy_track(self.track_set, self.track_id)
-            self.inserted = edit_ops.interpolate_gap(
-                self.track_set, self.track_id, self.frame_from, self.frame_to
-            )
+            self.inserted = edit_ops.interpolate_gap(self.track_set, self.track_id, self.frame_from, self.frame_to)
             self._after = _copy_track(self.track_set, self.track_id)
             self._prepared = True
         else:

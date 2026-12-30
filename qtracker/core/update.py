@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import http.client
 import json
@@ -16,10 +17,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from pathlib import Path
-from typing import Callable, Iterable
 
 from qtracker import __version__
 from qtracker.core.errors import OperationCancelled, UpdateError
@@ -115,9 +116,7 @@ def select_asset(
     arch = (machine or _platform.machine()).lower()
     if platform_name.startswith("win"):
         candidates = [
-            asset
-            for asset in asset_list
-            if asset.name.lower().endswith(".exe") and "setup" in asset.name.lower()
+            asset for asset in asset_list if asset.name.lower().endswith(".exe") and "setup" in asset.name.lower()
         ]
         if not candidates:
             candidates = [asset for asset in asset_list if asset.name.lower().endswith(".exe")]
@@ -188,10 +187,8 @@ def sha256_file(path: str | Path, chunk_size: int = 1024 * 1024) -> str:
 
 
 def _unlink_quiet(path: Path) -> None:
-    try:
+    with contextlib.suppress(OSError):
         path.unlink()
-    except OSError:
-        pass
 
 
 def _reason(exc: BaseException) -> str:
@@ -282,8 +279,21 @@ class _AtomHTMLText(HTMLParser):
     """Convert release notes HTML from the Atom feed into readable plain text."""
 
     _BLOCK_TAGS = {
-        "p", "div", "br", "li", "h1", "h2", "h3", "h4", "h5", "h6",
-        "tr", "pre", "blockquote", "ul", "ol",
+        "p",
+        "div",
+        "br",
+        "li",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "tr",
+        "pre",
+        "blockquote",
+        "ul",
+        "ol",
     }
 
     def __init__(self):
@@ -596,6 +606,7 @@ def check_for_update(
         except OSError as exc:
             logger.warning("写入更新缓存失败: %s", exc)
     return info
+
 
 def download_file(
     url: str,

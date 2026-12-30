@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from functools import lru_cache
-from typing import Sequence
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -14,7 +14,6 @@ from PySide6.QtGui import (
     QFontMetricsF,
     QImage,
     QPainter,
-    QPainterPath,
     QPen,
     QPolygonF,
     QTransform,
@@ -130,9 +129,7 @@ def resolve_fonts_for_display_list(dl: DisplayList) -> ResolvedFonts:
     families = _available_families()
     mapping: dict[str, str] = {"": _resolve_family("", families)}
     for primitive in dl.primitives:
-        if isinstance(primitive, DrawLabel):
-            mapping[primitive.font_family] = _resolve_family(primitive.font_family, families)
-        elif isinstance(primitive, DrawScaleBar):
+        if isinstance(primitive, (DrawLabel, DrawScaleBar)):
             mapping[primitive.font_family] = _resolve_family(primitive.font_family, families)
     return ResolvedFonts(mapping)
 
@@ -298,9 +295,7 @@ def paint_display_list(
                 family = prim.font_family or DEFAULT_FONT_FALLBACKS[0]
                 font = _font_for_family(family, prim.font_size_pt)
             text_w, text_h, ascent = _measure_text(family, float(prim.font_size_pt), prim.text)
-            tx, ty = _resolve_label_rect(
-                prim.x, prim.y, text_w, text_h, prim.anchor, image_w, image_h
-            )
+            tx, ty = _resolve_label_rect(prim.x, prim.y, text_w, text_h, prim.anchor, image_w, image_h)
             painter.setFont(font)
             painter.setPen(_qcolor(prim.color))
             painter.drawText(QPointF(tx, ty + ascent), prim.text)
@@ -384,9 +379,7 @@ def render_offscreen(
     if out_w <= 0 or out_h <= 0:
         raise ValueError(f"输出尺寸无效: {(out_w, out_h)}")
 
-    background_image = QImage(
-        background.data, width, height, width * 3, QImage.Format.Format_RGB888
-    )
+    background_image = QImage(background.data, width, height, width * 3, QImage.Format.Format_RGB888)
     output_image = QImage(out_w, out_h, QImage.Format.Format_RGB888)
     output_image.fill(QColor(0, 0, 0))
 

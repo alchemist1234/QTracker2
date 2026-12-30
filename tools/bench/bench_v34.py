@@ -199,8 +199,8 @@ def bench_preview_and_open(work: Path) -> dict:
 
 
 def bench_autosave_latency(work: Path, video: Path, tracks_n: int = 200, frames: int = 5000) -> dict:
-    app = QApplication.instance() or QApplication([])
-    meta = VideoMeta(width=480, height=270, fps=Fraction(30, 1), frame_count=frames)
+    QApplication.instance() or QApplication([])
+    VideoMeta(width=480, height=270, fps=Fraction(30, 1), frame_count=frames)
     ts = _make_large_track_set(tracks_n, frames)
     settings = AppSettings(auto_analyze_on_open=False, auto_preview=False)
     ctrl = DocumentController(
@@ -214,9 +214,7 @@ def bench_autosave_latency(work: Path, video: Path, tracks_n: int = 200, frames:
         ctrl.preview_controller.cancel()
         for _ in range(20):
             _pump(5)
-        ctrl.document.data.source_meta = VideoMeta(
-            width=480, height=270, fps=Fraction(30, 1), frame_count=frames
-        )
+        ctrl.document.data.source_meta = VideoMeta(width=480, height=270, fps=Fraction(30, 1), frame_count=frames)
         ctrl.document.data.tracks = ts
         ctrl._non_undo_dirty = True
         ctrl._update_dirty()
@@ -233,7 +231,7 @@ def bench_autosave_latency(work: Path, video: Path, tracks_n: int = 200, frames:
             _pump(10)
         total = time.perf_counter() - t0
         timer.stop()
-        gaps = [(b - a) * 1000 for a, b in zip(ticks, ticks[1:])]
+        gaps = [(b - a) * 1000 for a, b in zip(ticks, ticks[1:], strict=False)]
         return {
             "observations": tracks_n * frames,
             "snapshot_submit_ms": round(submit_elapsed * 1000, 2),
@@ -252,7 +250,7 @@ def main(argv=None) -> int:
     parser.add_argument("--out", type=Path, default=ROOT / "docs/benchmarks/v3.4.json")
     parser.add_argument("--report-md", type=Path, default=None)
     args = parser.parse_args(argv)
-    app = QApplication.instance() or QApplication([])
+    QApplication.instance() or QApplication([])
     work = Path(tempfile.mkdtemp(prefix="qtracker_v34_bench_"))
     video = make_video(work / "source.avi", width=480, height=270, frame_count=30, fps=30, pattern="blobs")
     print("Large project benchmark ...", flush=True)

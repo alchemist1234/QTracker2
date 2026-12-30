@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import threading
-from fractions import Fraction
 
 import numpy as np
 import pytest
@@ -49,7 +48,7 @@ def test_plan_chunks_aligns_boundaries_to_keyframes():
     keyframes = np.arange(0, 121, 8, dtype=np.int32)
     chunks = plan_chunks(0, 100, workers=4, keyframes=keyframes)
     assert chunks[0][0] == 0 and chunks[-1][1] == 100
-    for (a_start, a_end), (b_start, b_end) in zip(chunks, chunks[1:]):
+    for (_a_start, a_end), (b_start, _b_end) in zip(chunks, chunks[1:], strict=False):
         assert a_end == b_start
     for start, end in chunks:
         assert end > start and end - start <= 128
@@ -63,7 +62,7 @@ def test_plan_chunks_aligns_boundaries_to_keyframes():
     # Offset range: first boundary is the range start, inner boundaries align.
     off_chunks = plan_chunks(17, 93, workers=2, keyframes=keyframes)
     assert off_chunks[0][0] == 17 and off_chunks[-1][1] == 93
-    for start, end in off_chunks[1:]:
+    for start, _end in off_chunks[1:]:
         assert start in key_set
     for start, end in off_chunks:
         assert end > start and end - start <= 128
@@ -80,7 +79,14 @@ def test_plan_chunks_aligns_boundaries_to_keyframes():
 def test_should_use_process_routing(monkeypatch):
     use = analysis_runner._should_use_process
     monkeypatch.setattr(analysis_runner.os, "cpu_count", lambda: 8)
-    common = dict(default_source_factory=True, worker_count=4, chunk_count=4, total_frames=1000, width=1920, height=1080)
+    common = {
+        "default_source_factory": True,
+        "worker_count": 4,
+        "chunk_count": 4,
+        "total_frames": 1000,
+        "width": 1920,
+        "height": 1080,
+    }
     # Default memory budget cannot fit the measured spawn workers, so auto stays
     # on threads; explicit process remains available.
     assert use("auto", **common) is False
@@ -102,9 +108,7 @@ def test_should_use_process_routing(monkeypatch):
 
 
 def test_precomputed_index_shared_without_reindexing(tmp_path):
-    video = make_av_video(
-        tmp_path / "prebuilt.mp4", width=64, height=48, frames=12, pattern="index", gop_size=4
-    )
+    video = make_av_video(tmp_path / "prebuilt.mp4", width=64, height=48, frames=12, pattern="index", gop_size=4)
     source = create_source(video)
     index = source.ensure_index()
     frame_pts = source.frame_pts
@@ -173,15 +177,11 @@ def test_precomputed_index_vfr_preserves_times(tmp_path):
 
 @pytest.mark.parametrize("execution", ["process"])
 def test_process_execution_matches_thread_and_handles_cancel(tmp_path, execution):
-    video = make_av_video(
-        tmp_path / "proc.mp4", width=96, height=72, frames=70, pattern="blobs", gop_size=8
-    )
+    video = make_av_video(tmp_path / "proc.mp4", width=96, height=72, frames=70, pattern="blobs", gop_size=8)
     params = _params()
 
     task = _Task()
-    reference = run_analysis(
-        _Task(), source_path=video, params=params, execution="thread", workers=2
-    )
+    reference = run_analysis(_Task(), source_path=video, params=params, execution="thread", workers=2)
     result = run_analysis(task, source_path=video, params=params, execution=execution, workers=2)
     ref_csr, got_csr = reference.to_csr(), result.to_csr()
     assert set(ref_csr) == set(got_csr)

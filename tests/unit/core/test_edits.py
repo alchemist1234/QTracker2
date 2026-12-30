@@ -158,9 +158,7 @@ def test_relabel_track():
 
 
 def test_interpolate_gap_linear_and_preserves_existing():
-    ts = TrackSet.from_tracks(
-        [Track(1, [0, 4], [0.0, 40.0], [0.0, 20.0], [0, 0])], next_id=2
-    )
+    ts = TrackSet.from_tracks([Track(1, [0, 4], [0.0, 40.0], [0.0, 20.0], [0, 0])], next_id=2)
     rev = ts.revision
     inserted = edits.interpolate_gap(ts, 1, 0, 4)
     assert inserted == 3

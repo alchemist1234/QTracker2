@@ -7,17 +7,16 @@ import pytest
 from qtracker.engine.tasks import (
     TaskConflictError,
     TaskManager,
-    TaskSnapshot,
     TaskState,
 )
-from qtracker.core.errors import OperationCancelled
 
 
 def _wait_final(manager, task_id, qtbot, timeout=4000):
     qtbot.waitUntil(
-        lambda: manager.get(task_id) is not None
-        and manager.get(task_id).state
-        in (TaskState.SUCCEEDED, TaskState.FAILED, TaskState.CANCELLED),
+        lambda: (
+            manager.get(task_id) is not None
+            and manager.get(task_id).state in (TaskState.SUCCEEDED, TaskState.FAILED, TaskState.CANCELLED)
+        ),
         timeout=timeout,
     )
     return manager.get(task_id)
@@ -109,6 +108,7 @@ def test_cancel_running_task(qtbot):
     started = threading.Event()
     success = []
     try:
+
         def work(ctx):
             started.set()
             for _ in range(500):
@@ -118,9 +118,7 @@ def test_cancel_running_task(qtbot):
 
         task_id = manager.submit("analysis", "可取消", work, on_success=success.append)
         qtbot.waitUntil(started.is_set, timeout=2000)
-        qtbot.waitUntil(
-            lambda: manager.get(task_id).state == TaskState.RUNNING, timeout=2000
-        )
+        qtbot.waitUntil(lambda: manager.get(task_id).state == TaskState.RUNNING, timeout=2000)
         begin = time.perf_counter()
         assert manager.cancel(task_id) is True
         snapshot = _wait_final(manager, task_id, qtbot, timeout=2000)
@@ -188,9 +186,7 @@ def test_exclusive_key_conflict_and_reuse(qtbot):
     manager = TaskManager(max_workers=2)
     gate = threading.Event()
     try:
-        first = manager.submit(
-            "analysis", "一", lambda ctx: (gate.wait(3.0), "a")[1], exclusive_key="analysis"
-        )
+        first = manager.submit("analysis", "一", lambda ctx: (gate.wait(3.0), "a")[1], exclusive_key="analysis")
         with pytest.raises(TaskConflictError):
             manager.submit("analysis", "二", lambda ctx: "b", exclusive_key="analysis")
         # A different exclusive key is allowed

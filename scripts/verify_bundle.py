@@ -49,7 +49,8 @@ def verify_bundle(bundle_dir: str | Path, *, exe: str | Path | None = None, run_
         problems.append("missing Qt platform plugin directory (platforms/)")
     # FFmpeg shared libraries
     ffmpeg_libs = [
-        p for p in bundle.rglob("*")
+        p
+        for p in bundle.rglob("*")
         if p.is_file()
         and "avcodec" in p.name.lower()
         and (p.suffix.lower() in (".dll", ".dylib", ".so", ".pyd") or ".so" in p.suffixes)

@@ -22,8 +22,9 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -36,14 +37,14 @@ import numpy as np
 import psutil
 
 from qtracker import app_paths
-from qtracker.core.detection import DetectionPipeline, autotune_parameters, analyze_image_profile
+from qtracker.core.detection import DetectionPipeline, analyze_image_profile, autotune_parameters
 from qtracker.core.detection.result import DetectionFrame
-from qtracker.core.params import AnalysisParams, DetectionMode, DetectionParams, TrackingParams
 from qtracker.core.models import FrameRange
+from qtracker.core.params import AnalysisParams, DetectionMode, DetectionParams, TrackingParams
 from qtracker.core.tracking import Tracker
+from qtracker.core.video.source import create_source
 from qtracker.engine.analysis_runner import run_analysis
 from qtracker.engine.source_factory import ensure_frame_count
-from qtracker.core.video.source import create_source
 from tests.fixtures.synthetic_images import draw_gaussian_blobs
 
 
@@ -185,9 +186,7 @@ def run_stage_bench(video_frames: int, quick: bool) -> dict[str, Any]:
                     np.full(n, 235.0, dtype=np.float32),
                 )
             )
-        tracker_params = TrackingParams(
-            search_radius_px=20.0, max_missing_frames=5, min_confirm_frames=1
-        )
+        tracker_params = TrackingParams(search_radius_px=20.0, max_missing_frames=5, min_confirm_frames=1)
         track_stats, track_res = _measure(
             lambda: Tracker(tracker_params).run(track_frames, total_frames=60),
             repeats_track,
@@ -198,9 +197,7 @@ def run_stage_bench(video_frames: int, quick: bool) -> dict[str, Any]:
             "tracks": int(len(track_res)),
         }
 
-        preview_stats, preview_res = _measure(
-            lambda: pipe.preview(frames_rgb[0], 0), max(2, repeats_detect)
-        )
+        preview_stats, preview_res = _measure(lambda: pipe.preview(frames_rgb[0], 0), max(2, repeats_detect))
         metrics["preview_1080p_smart_default"] = {
             **preview_stats,
             "detections": int(len(preview_res.detections)),
@@ -271,6 +268,7 @@ def run_stage_bench(video_frames: int, quick: bool) -> dict[str, Any]:
             ("analysis_thread_w1", {"workers": 1}),
             ("analysis_thread_auto", {"workers": None}),
         ):
+
             def run_once(kw=kwargs):
                 return run_analysis(_FakeTask(), source_path=video, params=params, **kw)
 
@@ -285,8 +283,10 @@ def run_stage_bench(video_frames: int, quick: bool) -> dict[str, Any]:
     return metrics
 
 
-def _match_metrics(xs: np.ndarray, ys: np.ndarray, truth: list[tuple[float, float]], tol: float = 2.0) -> dict[str, Any]:
-    dets = [(float(x), float(y)) for x, y in zip(xs, ys)]
+def _match_metrics(
+    xs: np.ndarray, ys: np.ndarray, truth: list[tuple[float, float]], tol: float = 2.0
+) -> dict[str, Any]:
+    dets = [(float(x), float(y)) for x, y in zip(xs, ys, strict=False)]
     matched_truth: set[int] = set()
     matched_det: set[int] = set()
     errors: list[float] = []
@@ -374,7 +374,9 @@ def _run_recognition_scenario(
         elapsed = time.perf_counter() - started
         status = "error"
         error = f"{type(exc).__name__}: {exc}"
-        dets = DetectionFrame(0, np.empty(0, np.float32), np.empty(0, np.float32), np.empty(0, np.float32), np.empty(0, np.float32))
+        dets = DetectionFrame(
+            0, np.empty(0, np.float32), np.empty(0, np.float32), np.empty(0, np.float32), np.empty(0, np.float32)
+        )
         try:
             profile = analyze_image_profile([frame])
             est_radius = float(profile.estimated_radius_px)
@@ -405,14 +407,25 @@ def run_recognition_bench(quick: bool) -> dict[str, Any]:
 
     for noise in (2.0, 6.0, 12.0, 20.0):
         frame = draw_gaussian_blobs(
-            (height, width), base, sigma=2.5, amplitude=120, background=20,
-            noise_std=noise, seed=int(100 + noise),
+            (height, width),
+            base,
+            sigma=2.5,
+            amplitude=120,
+            background=20,
+            noise_std=noise,
+            seed=int(100 + noise),
         )
         cases.append((f"gauss_s2.5_a120_n{noise:g}", frame, base, {"amplitude": 120.0, "noise_std": noise}))
 
     frame_grad = draw_gaussian_blobs(
-        (height, width), base, sigma=2.5, amplitude=90, background=40,
-        gradient=120, noise_std=3.0, seed=301,
+        (height, width),
+        base,
+        sigma=2.5,
+        amplitude=90,
+        background=40,
+        gradient=120,
+        noise_std=3.0,
+        seed=301,
     )
     cases.append(("illum_gradient120_n3", frame_grad, base, {"amplitude": 90.0, "noise_std": 3.0}))
 
@@ -422,8 +435,13 @@ def run_recognition_bench(quick: bool) -> dict[str, Any]:
         (2.0, 30.0, 20.0, 601, "verylow_s2_a30_n20"),
     ):
         frame = draw_gaussian_blobs(
-            (height, width), base, sigma=sigma, amplitude=amp, background=18,
-            noise_std=noise, seed=seed,
+            (height, width),
+            base,
+            sigma=sigma,
+            amplitude=amp,
+            background=18,
+            noise_std=noise,
+            seed=seed,
         )
         cases.append((tag, frame, base, {"amplitude": amp, "noise_std": noise}))
 
@@ -433,8 +451,13 @@ def run_recognition_bench(quick: bool) -> dict[str, Any]:
     for cx, cy in pair_centers:  # 15 pairs -> 30 truth centers
         touching_centers.extend([(cx - 2.5, cy), (cx + 2.5, cy)])
     frame_touch = draw_gaussian_blobs(
-        (height, width), touching_centers, sigma=3.0, amplitude=210, background=15,
-        noise_std=1.0, seed=701,
+        (height, width),
+        touching_centers,
+        sigma=3.0,
+        amplitude=210,
+        background=15,
+        noise_std=1.0,
+        seed=701,
     )
     cases.append(("touching_pairs_d5_s3", frame_touch, touching_centers, {"amplitude": 210.0, "noise_std": 1.0}))
 
@@ -465,10 +488,7 @@ def run_recognition_bench(quick: bool) -> dict[str, Any]:
 
     if quick:
         cases = cases[::2]
-    results = [
-        _run_recognition_scenario(name, frame, centers, **meta)
-        for name, frame, centers, meta in cases
-    ]
+    results = [_run_recognition_scenario(name, frame, centers, **meta) for name, frame, centers, meta in cases]
 
     # Empirical noiseless quantization floor using a fixed conservative detector.
     floor_centers = _grid_centers(256, 256, 25, margin=20.0)
@@ -533,30 +553,24 @@ def run_environment_probe(probe_workers: bool) -> dict[str, Any]:
         cx, cy = int(rng.integers(5, W - 5)), int(rng.integers(5, H - 5))
         cv2.circle(pickle_mask, (cx, cy), 3, 255, -1)
     try:
-        cpu_ms = _timed_min(
-            lambda: cv2.connectedComponentsWithStats(pickle_mask, connectivity=8)
-        )
+        cpu_ms = _timed_min(lambda: cv2.connectedComponentsWithStats(pickle_mask, connectivity=8))
         ocl["cc_job"] = "1080p_100_disks"
         ocl["cpu_ccwa_ms"] = round(cpu_ms, 2)
         if ocl.get("useOpenCL_after"):
+
             def umat_cc():
-                n, lab, stats, cents = cv2.connectedComponentsWithStats(
-                    cv2.UMat(pickle_mask), connectivity=8
-                )
-                lab.get(); stats.get(); cents.get()
+                n, lab, stats, cents = cv2.connectedComponentsWithStats(cv2.UMat(pickle_mask), connectivity=8)
+                lab.get()
+                stats.get()
+                cents.get()
 
             umat_ms = _timed_min(umat_cc)
             n1, l1, s1, c1 = cv2.connectedComponentsWithStats(pickle_mask, connectivity=8)
-            n2, l2, s2, c2 = cv2.connectedComponentsWithStats(
-                cv2.UMat(pickle_mask), connectivity=8
-            )
+            n2, l2, s2, c2 = cv2.connectedComponentsWithStats(cv2.UMat(pickle_mask), connectivity=8)
             l2, s2, c2 = l2.get(), s2.get(), c2.get()
             ocl["umat_ccwa_ms"] = round(umat_ms, 2)
             ocl["bitwise_equal"] = bool(
-                n1 == n2
-                and np.array_equal(l1, l2)
-                and np.array_equal(s1, s2)
-                and np.array_equal(c1, c2)
+                n1 == n2 and np.array_equal(l1, l2) and np.array_equal(s1, s2) and np.array_equal(c1, c2)
             )
             ocl["speedup_vs_cpu"] = round(cpu_ms / max(1e-9, umat_ms), 2)
     except Exception as exc:  # noqa: BLE001

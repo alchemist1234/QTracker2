@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
@@ -73,18 +75,15 @@ class AboutDialog(QDialog):
     def _open_path(self, path) -> None:
         if path is None:
             return
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True) if path.suffix == "" else None
-        except OSError:
-            pass
+        with contextlib.suppress(OSError):
+            if path.suffix == "":
+                path.parent.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
     def _open_logs(self) -> None:
         directory = app_paths.logs_dir()
-        try:
+        with contextlib.suppress(OSError):
             directory.mkdir(parents=True, exist_ok=True)
-        except OSError:
-            pass
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(directory)))
 
     def _open_user_guide(self) -> None:

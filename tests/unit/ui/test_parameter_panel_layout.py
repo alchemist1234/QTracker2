@@ -86,7 +86,9 @@ def test_parameter_panel_fits_narrow_sidebar_without_horizontal_overflow(qapp, q
         assert button.width() >= button.sizeHint().width()
         assert button.text() in ("智能推荐", "拾取调参", "撤销推荐")
     # Smart actions share one equal-width row.
-    rows = [b.geometry().center().y() for b in (panel.autotune_button, panel.sample_pick_button, panel.undo_autotune_button)]
+    rows = [
+        b.geometry().center().y() for b in (panel.autotune_button, panel.sample_pick_button, panel.undo_autotune_button)
+    ]
     assert max(rows) - min(rows) <= 2
     assert abs(panel.autotune_button.width() - panel.sample_pick_button.width()) <= 1
     assert abs(panel.sample_pick_button.width() - panel.undo_autotune_button.width()) <= 1
@@ -101,8 +103,7 @@ def test_parameter_panel_fits_narrow_sidebar_without_horizontal_overflow(qapp, q
     assert panel.simple_diameter_min_spin.suffix() == ""
     assert panel.simple_diameter_max_spin.suffix() == ""
     assert (
-        panel.simple_diameter_max_spin.geometry().center().y()
-        - panel.simple_diameter_min_spin.geometry().center().y()
+        panel.simple_diameter_max_spin.geometry().center().y() - panel.simple_diameter_min_spin.geometry().center().y()
     ) > 10
 
     # Removed help texts are no longer present in the analysis panel.

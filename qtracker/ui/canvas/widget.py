@@ -11,7 +11,6 @@ import numpy as np
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QColor,
-    QCursor,
     QImage,
     QKeyEvent,
     QMouseEvent,
@@ -30,7 +29,6 @@ from qtracker.core.models import ROI
 from qtracker.core.render import DisplayList, DrawPoint
 from qtracker.render import paint_display_list, resolve_fonts_for_display_list
 from qtracker.ui.canvas.geometry import (
-    ROI_HANDLES,
     ViewTransform,
     clamp_move_delta,
     hit_test_particles,
@@ -167,11 +165,7 @@ class CanvasWidget(QWidget):
             raise TypeError("set_image 需要 QImage、numpy 数组或 None")
         self._image = image
         cache_key = frame_index if frame_index is not None else id(image)
-        if (
-            self._pixmap_cache is not None
-            and self._pixmap_image_ref is image
-            and self._pixmap_cache[0] == cache_key
-        ):
+        if self._pixmap_cache is not None and self._pixmap_image_ref is image and self._pixmap_cache[0] == cache_key:
             self.update()
             return
         pixmap = QPixmap.fromImage(image)
@@ -336,7 +330,7 @@ class CanvasWidget(QWidget):
         if points is not None:
             if hasattr(points, "xs") and hasattr(points, "ys"):
                 try:
-                    points = list(zip(points.xs.tolist(), points.ys.tolist()))
+                    points = list(zip(points.xs.tolist(), points.ys.tolist(), strict=False))
                 except Exception:
                     points = []
             elif isinstance(points, np.ndarray):
@@ -420,20 +414,13 @@ class CanvasWidget(QWidget):
         self._update_fit_overlay()
 
     def _update_fit_overlay(self) -> None:
-        visible = (
-            self._image is not None
-            and self._image_width > 0
-            and self._image_height > 0
-            and not self._fit_mode
-        )
+        visible = self._image is not None and self._image_width > 0 and self._image_height > 0 and not self._fit_mode
         if not visible:
             self.fit_overlay_button.hide()
             return
         self.fit_overlay_button.setText(self.tr("适配窗口"))
         self.fit_overlay_button.setToolTip(
-            self.tr("恢复为最合适大小并居中（F） · 当前缩放 {pct:.0f}%").format(
-                pct=self._scale * 100.0
-            )
+            self.tr("恢复为最合适大小并居中（F） · 当前缩放 {pct:.0f}%").format(pct=self._scale * 100.0)
         )
         self.fit_overlay_button.adjustSize()
         self.fit_overlay_button.show()
@@ -533,9 +520,7 @@ class CanvasWidget(QWidget):
                     self._image_height * self._scale,
                 )
                 painter.save()
-                painter.setRenderHint(
-                    QPainter.RenderHint.SmoothPixmapTransform, self._scale < 1.0
-                )
+                painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, self._scale < 1.0)
                 pixmap = self._pixmap_cache[1]
                 painter.drawPixmap(
                     image_rect_view,
@@ -545,9 +530,7 @@ class CanvasWidget(QWidget):
                 painter.restore()
                 if self._preview_mask is not None:
                     painter.save()
-                    painter.setRenderHint(
-                        QPainter.RenderHint.SmoothPixmapTransform, self._scale < 1.0
-                    )
+                    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, self._scale < 1.0)
                     if self._preview_mask_roi is not None:
                         roi = self._preview_mask_roi
                         target_rect = QRectF(
@@ -570,9 +553,13 @@ class CanvasWidget(QWidget):
                         ),
                     )
                     painter.restore()
-            elif self._image_width <= 0 or self._image_height <= 0:
-                if dl is not None and dl.image_width > 0 and dl.image_height > 0:
-                    self._set_frame_size(dl.image_width, dl.image_height, refit=self._fit_mode)
+            elif (
+                (self._image_width <= 0 or self._image_height <= 0)
+                and dl is not None
+                and dl.image_width > 0
+                and dl.image_height > 0
+            ):
+                self._set_frame_size(dl.image_width, dl.image_height, refit=self._fit_mode)
             if self._image_width > 0 and self._image_height > 0 and (dl is not None or has_image):
                 if dl is not None:
                     transform = QTransform()
@@ -590,8 +577,10 @@ class CanvasWidget(QWidget):
                     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
                     painter.setClipRect(
                         QRectF(
-                            self._offset.x(), self._offset.y(),
-                            self._image_width * self._scale, self._image_height * self._scale,
+                            self._offset.x(),
+                            self._offset.y(),
+                            self._image_width * self._scale,
+                            self._image_height * self._scale,
                         )
                     )
                     pen = QPen(QColor("#00E5FF"), 1.5)
@@ -728,13 +717,12 @@ class CanvasWidget(QWidget):
         if self._tool == CanvasTool.PAN:
             self.setCursor(Qt.CursorShape.OpenHandCursor)
             return
-        if self._tool == CanvasTool.ADD:
-            self.setCursor(Qt.CursorShape.CrossCursor)
-        elif self._tool == CanvasTool.ROI:
-            self.setCursor(Qt.CursorShape.CrossCursor)
-        elif self._tool == CanvasTool.MEASURE:
-            self.setCursor(Qt.CursorShape.CrossCursor)
-        elif self._tool == CanvasTool.SAMPLE_PICK:
+        if (
+            self._tool == CanvasTool.ADD
+            or self._tool == CanvasTool.ROI
+            or self._tool == CanvasTool.MEASURE
+            or self._tool == CanvasTool.SAMPLE_PICK
+        ):
             self.setCursor(Qt.CursorShape.CrossCursor)
         else:
             self.setCursor(Qt.CursorShape.ArrowCursor)
@@ -784,8 +772,7 @@ class CanvasWidget(QWidget):
         modifiers = event.modifiers()
 
         if button == Qt.MouseButton.MiddleButton or (
-            button == Qt.MouseButton.LeftButton
-            and (self._space_down or self._tool == CanvasTool.PAN)
+            button == Qt.MouseButton.LeftButton and (self._space_down or self._tool == CanvasTool.PAN)
         ):
             self._panning = True
             self._pan_origin = QPointF(pos)
@@ -833,9 +820,7 @@ class CanvasWidget(QWidget):
         # SELECT tool
         custom_fonts = self._resolved_fonts
         _ = custom_fonts
-        additive = bool(
-            modifiers & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
-        )
+        additive = bool(modifiers & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier))
         points = self._points_list()
         hit = hit_test_particles(
             points, (image_pt.x(), image_pt.y()), self.view_transform(), self._particle_radius, 6.0
@@ -847,10 +832,7 @@ class CanvasWidget(QWidget):
             selection = self._selection
             pending_single = None
             if additive:
-                if hit in selection:
-                    new_selection = selection - {hit}
-                else:
-                    new_selection = selection | {hit}
+                new_selection = selection - {hit} if hit in selection else selection | {hit}
                 self._set_selection_and_emit(new_selection)
             else:
                 if hit not in selection:
@@ -923,8 +905,7 @@ class CanvasWidget(QWidget):
             press = self._select_press
             if press.get("hit") is None:
                 if press.get("box_dragging") or (
-                    abs(pos.x() - press["start_view"].x()) >= 3.0
-                    or abs(pos.y() - press["start_view"].y()) >= 3.0
+                    abs(pos.x() - press["start_view"].x()) >= 3.0 or abs(pos.y() - press["start_view"].y()) >= 3.0
                 ):
                     press["box_dragging"] = True
                     press["box_current_view"] = QPointF(pos)
@@ -932,12 +913,10 @@ class CanvasWidget(QWidget):
                     self.update()
                 event.accept()
                 return
-            if not press.get("dragging"):
-                if (
-                    abs(pos.x() - press["start_view"].x()) >= 3.0
-                    or abs(pos.y() - press["start_view"].y()) >= 3.0
-                ):
-                    press["dragging"] = True
+            if not press.get("dragging") and (
+                abs(pos.x() - press["start_view"].x()) >= 3.0 or abs(pos.y() - press["start_view"].y()) >= 3.0
+            ):
+                press["dragging"] = True
             if press.get("dragging"):
                 scale = max(self._scale, 1e-9)
                 dx = (pos.x() - press["start_view"].x()) / scale
@@ -947,12 +926,8 @@ class CanvasWidget(QWidget):
                         dy = 0.0
                     else:
                         dx = 0.0
-                selected_points = [
-                    (x, y) for tid, x, y in press["points"] if tid in self._selection
-                ]
-                dx, dy = clamp_move_delta(
-                    selected_points, dx, dy, self._image_width, self._image_height
-                )
+                selected_points = [(x, y) for tid, x, y in press["points"] if tid in self._selection]
+                dx, dy = clamp_move_delta(selected_points, dx, dy, self._image_width, self._image_height)
                 self._drag_delta = (dx, dy)
                 self._drag_preview_dl = self._make_drag_preview(press["points"], dx, dy)
                 self.update()
@@ -960,9 +935,7 @@ class CanvasWidget(QWidget):
                 return
         super().mouseMoveEvent(event)
 
-    def _make_drag_preview(
-        self, points: list[tuple[int, float, float]], dx: float, dy: float
-    ) -> DisplayList | None:
+    def _make_drag_preview(self, points: list[tuple[int, float, float]], dx: float, dy: float) -> DisplayList | None:
         if self._display_list is None:
             return None
         if dx == 0.0 and dy == 0.0:
@@ -1001,13 +974,9 @@ class CanvasWidget(QWidget):
             end_img = self.view_to_image(pos)
             dx_view = abs(pos.x() - drag["start_view"].x())
             dy_view = abs(pos.y() - drag["start_view"].y())
-            is_positive = not bool(drag.get("alt")) and not bool(
-                event.modifiers() & Qt.KeyboardModifier.AltModifier
-            )
+            is_positive = not bool(drag.get("alt")) and not bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
             if dx_view < 4.0 and dy_view < 4.0:
-                box = SampleBox.from_point(
-                    start_img.x(), start_img.y(), half_size=10, is_positive=is_positive
-                )
+                box = SampleBox.from_point(start_img.x(), start_img.y(), half_size=10, is_positive=is_positive)
             else:
                 x0 = int(round(min(start_img.x(), end_img.x())))
                 y0 = int(round(min(start_img.y(), end_img.y())))
@@ -1025,7 +994,6 @@ class CanvasWidget(QWidget):
             press = self._select_press
             if press.get("hit") is None:
                 if press.get("box_dragging"):
-                    start_view = press["start_view"]
                     start_img = press["start_img"]
                     current_img = self.view_to_image(pos)
                     rect_img = (
@@ -1035,10 +1003,7 @@ class CanvasWidget(QWidget):
                         max(start_img.y(), current_img.y()),
                     )
                     selected = select_in_rect(press["points"], rect_img)
-                    if press.get("additive"):
-                        new_selection = self._selection | selected
-                    else:
-                        new_selection = selected
+                    new_selection = self._selection | selected if press.get("additive") else selected
                     self._set_selection_and_emit(frozenset(new_selection))
                 self._selection_box = None
                 self._select_press = None
@@ -1047,9 +1012,7 @@ class CanvasWidget(QWidget):
                 return
             if press.get("dragging"):
                 dx, dy = self._drag_delta
-                selected_ids = [
-                    tid for tid, _x, _y in press["points"] if tid in self._selection
-                ]
+                selected_ids = [tid for tid, _x, _y in press["points"] if tid in self._selection]
                 if selected_ids:
                     delta_map = {int(tid): (float(dx), float(dy)) for tid in selected_ids}
                     self.sig_move_requested.emit(delta_map)
@@ -1131,11 +1094,10 @@ class CanvasWidget(QWidget):
             return
         kind = drag["kind"]
         roi: ROI | None = drag.get("roi")
-        if drag["mode"] == "create":
-            if roi is None:
-                self._rois[kind] = drag["old_roi"]
-                self.update()
-                return
+        if drag["mode"] == "create" and roi is None:
+            self._rois[kind] = drag["old_roi"]
+            self.update()
+            return
         if roi is None:
             roi = drag["old_roi"]
         self._rois[kind] = roi
@@ -1167,9 +1129,7 @@ class CanvasWidget(QWidget):
             else:
                 x2 = x1
             x2, y2 = self._clamp_to_image(x2, y2)
-        if abs(view_pos.x() - drag["start_view"].x()) >= 1.0 or abs(
-            view_pos.y() - drag["start_view"].y()
-        ) >= 1.0:
+        if abs(view_pos.x() - drag["start_view"].x()) >= 1.0 or abs(view_pos.y() - drag["start_view"].y()) >= 1.0:
             drag["moved"] = True
         drag["current"] = (x2, y2)
         self._measure_line = (x1, y1, x2, y2)
@@ -1265,9 +1225,7 @@ class CanvasWidget(QWidget):
             step = 10.0 if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else 1.0
             dx = -step if key == Qt.Key.Key_Left else step if key == Qt.Key.Key_Right else 0.0
             dy = -step if key == Qt.Key.Key_Up else step if key == Qt.Key.Key_Down else 0.0
-            points = [
-                (x, y) for tid, x, y in self._points_list() if tid in self._selection
-            ]
+            points = [(x, y) for tid, x, y in self._points_list() if tid in self._selection]
             if not points:
                 return
             dx, dy = clamp_move_delta(points, dx, dy, self._image_width, self._image_height)
@@ -1343,9 +1301,7 @@ class CanvasWidget(QWidget):
             "roi_kind": self._roi_kind,
         }
         menu = QMenu(self)
-        single_id = hit if hit is not None else (
-            next(iter(self._selection)) if len(self._selection) == 1 else None
-        )
+        single_id = hit if hit is not None else (next(iter(self._selection)) if len(self._selection) == 1 else None)
 
         def add_action(label: str, name: str, extra: dict | None = None, enabled: bool = True):
             action = menu.addAction(label)
@@ -1354,9 +1310,7 @@ class CanvasWidget(QWidget):
             action_payload = dict(payload)
             if extra:
                 action_payload.update(extra)
-            action.triggered.connect(
-                lambda checked=False, n=name, p=action_payload: self._on_context_action(n, p)
-            )
+            action.triggered.connect(lambda checked=False, n=name, p=action_payload: self._on_context_action(n, p))
             return action
 
         if self._tool == CanvasTool.SAMPLE_PICK:

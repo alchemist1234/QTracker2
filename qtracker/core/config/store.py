@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
 import re
 import shutil
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 from pydantic import ValidationError
 
@@ -28,9 +29,7 @@ def _atomic_write_bytes(path: Path, payload: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp_path: Path | None = None
     try:
-        with tempfile.NamedTemporaryFile(
-            dir=str(path.parent), prefix=".tmp-", delete=False
-        ) as tmp:
+        with tempfile.NamedTemporaryFile(dir=str(path.parent), prefix=".tmp-", delete=False) as tmp:
             temp_path = Path(tmp.name)
             tmp.write(payload)
             tmp.flush()
@@ -39,10 +38,8 @@ def _atomic_write_bytes(path: Path, payload: bytes) -> None:
         temp_path = None
     finally:
         if temp_path is not None and temp_path.exists():
-            try:
+            with contextlib.suppress(OSError):
                 temp_path.unlink()
-            except OSError:
-                pass
 
 
 def load_app_settings(path: str | Path) -> AppSettings:
@@ -156,9 +153,7 @@ def delete_preset(presets_dir: str | Path, slug: str) -> None:
     target.unlink()
 
 
-def list_presets(
-    presets_dir: str | Path, bundled_dir: str | Path | None = None
-) -> list[PresetInfo]:
+def list_presets(presets_dir: str | Path, bundled_dir: str | Path | None = None) -> list[PresetInfo]:
     collected: dict[str, PresetInfo] = {}
 
     def scan(directory: Path, builtin: bool) -> None:

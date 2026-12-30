@@ -22,8 +22,7 @@ def test_toast_frames_have_consistent_content_fitted_heights(qapp, qtbot):
     short1 = toast.show_toast("info", "短消息")
     short2 = toast.show_toast("info", "另一条同样长度的提示")
     long_text = (
-        "这是一条很长的通知消息，用来确认消息框高度会随文字内容自动换行增长，"
-        "而不是被外层容器的固定高度拉伸或限制。"
+        "这是一条很长的通知消息，用来确认消息框高度会随文字内容自动换行增长，而不是被外层容器的固定高度拉伸或限制。"
     )
     long_frame = toast.show_toast("warning", long_text)
     toast.show()

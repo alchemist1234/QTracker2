@@ -33,9 +33,9 @@ class SourceLocateDialog(QDialog):
                 "原路径上的文件内容与项目记录不一致（文件：{name}）。\n期望视频：{w}×{h}，帧率 {fps}。"
             ).format(name=filename, w=meta.width, h=meta.height, fps=float(meta.fps))
         else:
-            message = self.tr(
-                "找不到项目引用的源视频文件：{name}\n期望视频：{w}×{h}，帧率 {fps}。"
-            ).format(name=filename, w=meta.width, h=meta.height, fps=float(meta.fps))
+            message = self.tr("找不到项目引用的源视频文件：{name}\n期望视频：{w}×{h}，帧率 {fps}。").format(
+                name=filename, w=meta.width, h=meta.height, fps=float(meta.fps)
+            )
         label = QLabel(message, self)
         label.setWordWrap(True)
         layout.addWidget(label)

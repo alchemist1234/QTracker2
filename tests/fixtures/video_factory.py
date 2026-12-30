@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from fractions import Fraction
 from pathlib import Path
 
@@ -29,9 +30,7 @@ def make_video(
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    writer = cv2.VideoWriter(
-        str(path), cv2.VideoWriter_fourcc(*fourcc), fps, (width, height)
-    )
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*fourcc), fps, (width, height))
     if not writer.isOpened():
         raise RuntimeError(f"Cannot open video writer for {path} ({fourcc})")
 
@@ -55,9 +54,9 @@ def _make_frame_array(width: int, height: int, index: int, pattern: str) -> np.n
     if pattern == "corners":
         frame = np.zeros((height, width, 3), dtype=np.uint8)
         frame[: height // 2, : width // 2] = 40
-        frame[: height // 2, width // 2:] = 110
-        frame[height // 2:, : width // 2] = 180
-        frame[height // 2:, width // 2:] = 245
+        frame[: height // 2, width // 2 :] = 110
+        frame[height // 2 :, : width // 2] = 180
+        frame[height // 2 :, width // 2 :] = 245
         return frame
     value = int(min(255, 20 + (index + 1) * 20))
     return np.full((height, width, 3), value, dtype=np.uint8)
@@ -105,10 +104,8 @@ def make_av_video(
         stream.width = width
         stream.height = height
         stream.pix_fmt = "yuv420p"
-        try:
+        with contextlib.suppress(Exception):
             stream.codec_context.gop_size = gop_size
-        except Exception:
-            pass
         if vfr:
             stream.codec_context.time_base = Fraction(1, 1000)
 

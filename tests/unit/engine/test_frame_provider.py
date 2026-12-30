@@ -10,7 +10,7 @@ from qtracker.core.models import VideoMeta
 from qtracker.core.video.source import Frame, VideoIndex, VideoSource
 from qtracker.engine.frame_provider import FrameProvider
 from qtracker.engine.tasks import TaskManager
-from tests.fixtures.video_factory import make_av_video, make_video
+from tests.fixtures.video_factory import make_av_video
 
 
 def _expected_intensity(frame_index: int) -> int:
@@ -32,9 +32,7 @@ def test_open_request_cache_and_failures(qapp, qtbot, tmp_path, provider_bundle)
     provider.sig_frame_ready.connect(lambda i, g, a: ready.append((i, g, a)))
     provider.sig_frame_failed.connect(lambda i, g, m: failed.append((i, g, m)))
 
-    video = make_av_video(
-        tmp_path / "a.mp4", width=48, height=32, frames=12, fps=Fraction(10, 1), gop_size=4
-    )
+    video = make_av_video(tmp_path / "a.mp4", width=48, height=32, frames=12, fps=Fraction(10, 1), gop_size=4)
     meta = provider.open_source(video)
     assert meta.width == 48 and meta.height == 32 and meta.frame_count == 12
     generation = provider.generation
@@ -85,9 +83,7 @@ def test_prefetch_fills_cache_without_emitting_ready(qapp, qtbot, tmp_path, prov
     ready.clear()
 
     provider.prefetch([1, 2, 4, 5])
-    qtbot.waitUntil(
-        lambda: all(provider.cache.contains(index) for index in (1, 2, 4, 5)), timeout=5000
-    )
+    qtbot.waitUntil(lambda: all(provider.cache.contains(index) for index in (1, 2, 4, 5)), timeout=5000)
     assert ready == []
     assert provider.get_cached(2) is not None
 
@@ -124,16 +120,12 @@ def test_index_task_updates_meta_for_cfr_and_vfr(qapp, qtbot, tmp_path, provider
     assert provider.meta.frame_count == 8
     qtbot.waitUntil(lambda: bool(meta_signals), timeout=2000)
 
-    vfr = make_av_video(
-        tmp_path / "vfr.mkv", width=48, height=32, frames=8, pattern="index", vfr=True, gop_size=4
-    )
+    vfr = make_av_video(tmp_path / "vfr.mkv", width=48, height=32, frames=8, pattern="index", vfr=True, gop_size=4)
     meta2 = provider.open_source(vfr)
     generation = provider.generation
     assert meta2.frame_count is None
     qtbot.waitUntil(
-        lambda: provider.index is not None
-        and provider.generation == generation
-        and provider.meta.frame_count == 8,
+        lambda: provider.index is not None and provider.generation == generation and provider.meta.frame_count == 8,
         timeout=5000,
     )
     assert provider.meta.is_vfr is True

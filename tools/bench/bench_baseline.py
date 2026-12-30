@@ -31,10 +31,9 @@ if str(ROOT) not in sys.path:
 import cv2
 import numpy as np
 import psutil
-
 from PySide6.QtCore import QBuffer, QByteArray, QRectF
-from PySide6.QtGui import QImage, QPixmap, QPainter, QColor
-from PySide6.QtWidgets import QApplication, QGraphicsScene, QGraphicsPixmapItem, QGraphicsEllipseItem
+from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
+from PySide6.QtWidgets import QApplication, QGraphicsEllipseItem, QGraphicsPixmapItem, QGraphicsScene
 
 from tests.fixtures.legacy_gradient_reference import legacy_detect_centers
 from tests.fixtures.video_factory import make_video
@@ -158,6 +157,7 @@ class _LegacySettings:
 
     def __init__(self, path: str):
         from PySide6.QtCore import QSettings
+
         self._settings = QSettings(path, QSettings.Format.IniFormat)
 
     def value(self, key: str, default=None):
@@ -184,21 +184,21 @@ def _measure_analysis(video_path: Path, settings, analysis_fps: float | None = N
         except Exception:
             return default
 
-    legacy_params = dict(
-        median_blur=read_int("analyze/median_blur", 1),
-        gaussian_blur=read_int("analyze/gaussian_blur", 3),
-        opening_size=read_int("analyze/opening_size", 1),
-        closing_size=read_int("analyze/closing_size", 1),
-        apply_hist_eq=bool(settings.boolean_value("analyze/apply_hist_eq", False)),
-        adaptive_hist_limit=read_int("analyze/adaptive_hist_limit", 0),
-        bilateral_size=read_int("analyze/bilateral_size", 6),
-        bilateral_color=read_int("analyze/bilateral_color", 75),
-        bilateral_space=read_int("analyze/bilateral_space", 75),
-        min_area=read_int("analyze/minimum_area_for_detection", 30),
-        max_area=read_int("analyze/maximum_area_for_detection", 3000),
-        derivative_order=read_int("analyze/derivative_order", 1),
-        kernel_size=read_int("analyze/kernel_size", 5),
-    )
+    legacy_params = {
+        "median_blur": read_int("analyze/median_blur", 1),
+        "gaussian_blur": read_int("analyze/gaussian_blur", 3),
+        "opening_size": read_int("analyze/opening_size", 1),
+        "closing_size": read_int("analyze/closing_size", 1),
+        "apply_hist_eq": bool(settings.boolean_value("analyze/apply_hist_eq", False)),
+        "adaptive_hist_limit": read_int("analyze/adaptive_hist_limit", 0),
+        "bilateral_size": read_int("analyze/bilateral_size", 6),
+        "bilateral_color": read_int("analyze/bilateral_color", 75),
+        "bilateral_space": read_int("analyze/bilateral_space", 75),
+        "min_area": read_int("analyze/minimum_area_for_detection", 30),
+        "max_area": read_int("analyze/maximum_area_for_detection", 3000),
+        "derivative_order": read_int("analyze/derivative_order", 1),
+        "kernel_size": read_int("analyze/kernel_size", 5),
+    }
     process = psutil.Process()
     start = time.perf_counter()
     capture = cv2.VideoCapture(str(video_path))
@@ -385,16 +385,13 @@ def main(argv=None) -> int:
     parser.add_argument("--config", type=Path, default=None, help="Optional legacy config.ini for analyzer settings")
     args = parser.parse_args(argv)
 
-    app = QApplication.instance() or QApplication([])
-    process = psutil.Process()
+    QApplication.instance() or QApplication([])
+    psutil.Process()
     created_at = time.strftime("%Y-%m-%d %H:%M:%S")
 
     with tempfile.TemporaryDirectory() as temp_dir_str:
         temp_dir = Path(temp_dir_str)
-        if args.video is not None:
-            video_path = Path(args.video)
-        else:
-            video_path = _generate_video(args, temp_dir)
+        video_path = Path(args.video) if args.video is not None else _generate_video(args, temp_dir)
 
         video_size_mb = round(video_path.stat().st_size / (1024 * 1024), 2) if video_path.exists() else None
 

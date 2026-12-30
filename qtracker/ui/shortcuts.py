@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import sys
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QKeySequence
-from PySide6.QtWidgets import QWidget
 
 
 def primary_modifier() -> Qt.KeyboardModifier:
@@ -48,10 +48,8 @@ def make_action(
     if icon is not None:
         action.setIcon(icon)
     if slot is not None:
-        try:
+        with contextlib.suppress(Exception):
             action.triggered.connect(slot)
-        except Exception:
-            pass
     return action
 
 

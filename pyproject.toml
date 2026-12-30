@@ -24,6 +24,7 @@ dev = [
     "pytest-benchmark>=5",
     "psutil>=6",
     "ruff>=0.6",
+    "mypy>=1.11",
 ]
 
 [tool.uv]
@@ -37,6 +38,93 @@ addopts = "-ra"
 [tool.ruff]
 line-length = 120
 target-version = "py312"
+extend-exclude = ["resources_rc.py"]
+force-exclude = true
 
 [tool.ruff.lint]
-select = ["E9", "F63", "F7", "F82"]
+select = ["E", "F", "W", "I", "B", "C4", "SIM", "UP"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["E402"]
+"scripts/**" = ["E402"]
+"tools/**" = ["E402"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["qtracker/core"]
+ignore_missing_imports = false
+check_untyped_defs = true
+
+# P0 baseline: modules with pre-existing dynamic/stub typing errors are
+# temporarily excluded; remove overrides as they are typed incrementally.
+[[tool.mypy.overrides]]
+module = [
+    "av.*",
+    "cv2.*",
+    "imagecodecs.*",
+    "numpy.*",
+    "openpyxl.*",
+    "pydantic.*",
+    "scipy.*",
+    "tifffile.*",
+]
+ignore_missing_imports = true
+
+# P0 baseline: temporarily disable only known error codes per module;
+# remove entries as modules are typed incrementally.
+[[tool.mypy.overrides]]
+module = ["qtracker.core.analysis.metrics"]
+disable_error_code = ["arg-type"]
+
+[[tool.mypy.overrides]]
+module = ["qtracker.core.detection.autotune"]
+disable_error_code = ["arg-type", "no-redef", "var-annotated"]
+
+[[tool.mypy.overrides]]
+module = ["qtracker.core.detection.blobs"]
+disable_error_code = ["assignment", "attr-defined", "no-redef"]
+
+[[tool.mypy.overrides]]
+module = ["qtracker.core.detection.pipeline"]
+disable_error_code = ["assignment"]
+
+[[tool.mypy.overrides]]
+module = ["qtracker.core.project.schema"]
+disable_error_code = ["assignment"]
+
+[[tool.mypy.overrides]]
+module = ["qtracker.core.project.store"]
+disable_error_code = ["arg-type"]
+
+[[tool.mypy.overrides]]
+module = ["qtracker.core.render.display_list"]
+disable_error_code = ["arg-type", "assignment", "call-overload", "operator"]
+
+[[tool.mypy.overrides]]
+module = ["qtracker.core.timebase"]
+disable_error_code = ["arg-type", "index"]
+
+[[tool.mypy.overrides]]
+module = ["qtracker.core.tracking.edits"]
+disable_error_code = ["assignment"]
+
+[[tool.mypy.overrides]]
+module = ["qtracker.core.tracking.tracker"]
+disable_error_code = ["arg-type", "return-value"]
+
+[[tool.mypy.overrides]]
+module = ["qtracker.core.update"]
+disable_error_code = ["arg-type", "assignment"]
+
+[[tool.mypy.overrides]]
+module = ["qtracker.core.util"]
+disable_error_code = ["call-overload"]
+
+[[tool.mypy.overrides]]
+module = ["qtracker.core.video.pyav_source"]
+disable_error_code = ["assignment", "call-overload"]
+
+[[tool.mypy.overrides]]
+module = ["qtracker.core.video.writer"]
+disable_error_code = ["arg-type", "assignment", "attr-defined", "return-value"]

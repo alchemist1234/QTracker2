@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import math
 import time
-from typing import Callable
+from collections.abc import Callable
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
@@ -127,20 +128,16 @@ class PlaybackController(QObject):
             try:
                 request(int(frame), urgent=True)
             except TypeError:
-                try:
+                with contextlib.suppress(Exception):
                     request(int(frame))
-                except Exception:
-                    pass
             except Exception:
                 pass
 
     def _clear_prefetch(self) -> None:
         clear = getattr(self._provider, "clear_prefetch", None)
         if callable(clear):
-            try:
+            with contextlib.suppress(Exception):
                 clear()
-            except Exception:
-                pass
 
     def _prefetch_frames(self, target: int, frame_range: FrameRange | None) -> None:
         prefetch = getattr(self._provider, "prefetch", None)
@@ -168,10 +165,8 @@ class PlaybackController(QObject):
                 if frame_range.start <= idx < frame_range.end:
                     indices.append(idx)
         if indices:
-            try:
+            with contextlib.suppress(Exception):
                 prefetch(indices)
-            except Exception:
-                pass
             self._last_prefetch_time = now
             self._last_prefetch_frame = target
 
@@ -216,10 +211,9 @@ class PlaybackController(QObject):
                     hi = mid - 1
             if self._loop and frame_range is not None:
                 return best, False
-            if target_time >= _time_of_clamped(tb, end - 1) + 1e-9:
+            if target_time >= _time_of_clamped(tb, end - 1) + 1e-9 and best >= end - 1:
                 # determine if next frame time has passed
-                if best >= end - 1:
-                    return end - 1, True
+                return end - 1, True
             return best, False
         frames_float = elapsed_s * fps * self._speed
         advance = int(math.floor(frames_float + 1e-9))

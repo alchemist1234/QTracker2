@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+
 import cv2
 import numpy as np
 
@@ -52,10 +53,8 @@ class DetectionPipeline:
         height, width = frame_rgb.shape[:2]
         if roi is not None:
             if roi.x < 0 or roi.y < 0 or roi.x1 > width or roi.y1 > height:
-                raise CoreValidationError(
-                    f"ROI {roi.to_list()} 超出图像画面 {width}x{height}"
-                )
-            region = frame_rgb[roi.y:roi.y1, roi.x:roi.x1]
+                raise CoreValidationError(f"ROI {roi.to_list()} 超出图像画面 {width}x{height}")
+            region = frame_rgb[roi.y : roi.y1, roi.x : roi.x1]
             origin_x, origin_y = roi.x, roi.y
         else:
             region = frame_rgb
@@ -84,9 +83,7 @@ class DetectionPipeline:
         if params.median_blur > 1:
             gray = cv2.medianBlur(gray, int(params.median_blur))
         if params.gaussian_blur > 1:
-            gray = cv2.GaussianBlur(
-                gray, (int(params.gaussian_blur), int(params.gaussian_blur)), 0
-            )
+            gray = cv2.GaussianBlur(gray, (int(params.gaussian_blur), int(params.gaussian_blur)), 0)
         return gray, raw_gray, origin_x, origin_y
 
     def _detect_internal(
@@ -97,9 +94,7 @@ class DetectionPipeline:
         binary, _ = segment(gray, params)
         binary = morphology(binary, params)
         centroid_raw = raw_gray if raw_gray.dtype != np.uint8 else None
-        binary, xs, ys, areas, intensities, counts = detect_components(
-            binary, gray, params, raw_gray=centroid_raw
-        )
+        binary, xs, ys, areas, intensities, counts = detect_components(binary, gray, params, raw_gray=centroid_raw)
         if origin_x:
             xs = xs + np.float32(origin_x)
         if origin_y:
@@ -136,9 +131,7 @@ class DetectionPipeline:
         if roi is not None and not isinstance(roi, ROI):
             raise CoreValidationError("roi 必须是 ROI 实例")
         started = time.perf_counter()
-        detections, binary, counts, raw_gray = self._detect_internal(
-            frame_rgb, frame_index, roi
-        )
+        detections, binary, counts, raw_gray = self._detect_internal(frame_rgb, frame_index, roi)
         elapsed_ms = (time.perf_counter() - started) * 1000.0
         preview = DetectionPreview(
             frame=int(frame_index),
@@ -154,9 +147,7 @@ class DetectionPipeline:
             from qtracker.core.detection.autotune import diagnose_preview
             from qtracker.core.params import AnalysisParams
 
-            preview.diagnostics = diagnose_preview(
-                preview, AnalysisParams(detection=self.params), raw_gray
-            )
+            preview.diagnostics = diagnose_preview(preview, AnalysisParams(detection=self.params), raw_gray)
         except Exception as exc:
             logger.warning("预览诊断生成失败: %s", exc)
             preview.diagnostics = []

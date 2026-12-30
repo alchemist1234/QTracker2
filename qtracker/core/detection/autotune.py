@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
 import math
 import time
-from typing import Literal, Sequence
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
+from typing import Literal
 
 import cv2
 import numpy as np
@@ -75,7 +76,7 @@ class SampleBox:
     is_positive: bool = True
 
     @classmethod
-    def from_point(cls, cx: float, cy: float, half_size: int = 18, *, is_positive: bool = True) -> "SampleBox":
+    def from_point(cls, cx: float, cy: float, half_size: int = 18, *, is_positive: bool = True) -> SampleBox:
         hs = max(6, int(half_size))
         return cls(
             x=max(0, int(round(cx)) - hs),
@@ -300,11 +301,7 @@ def _estimate_scale_and_touching(
                 radii.append(radius)
                 valid_labels.append(lbl)
                 areas_work.append(area_work)
-                if (
-                    snr >= 8.0
-                    and area_work >= 6.0
-                    and min(bw, bh) >= 3
-                ):
+                if snr >= 8.0 and area_work >= 6.0 and min(bw, bh) >= 3:
                     aspect = max(bw, bh) / max(1, min(bw, bh))
                     fill = area_work / max(1.0, float(bw * bh))
                     if aspect >= 1.28 or fill < 0.50:
@@ -316,18 +313,14 @@ def _estimate_scale_and_touching(
             valid_blobs = len(radii)
             large_blobs = 0
             if valid_blobs >= 3:
-                large_blobs = int(
-                    np.sum((areas_orig >= 1.55 * med_area) & (areas_orig <= 4.0 * med_area))
-                )
+                large_blobs = int(np.sum((areas_orig >= 1.55 * med_area) & (areas_orig <= 4.0 * med_area)))
             # Distance-transform peaks detect merged components and estimate the
             # local single-particle radius even when several blobs overlap.
             valid_mask = np.isin(labels, valid_labels).astype(np.uint8)
             dist = cv2.distanceTransform(valid_mask, cv2.DIST_L2, 5)
             dilated = cv2.dilate(dist, np.ones((3, 3), np.uint8))
             peak_mask = ((dist >= dilated - 1e-6) & (dist > 0.0)).astype(np.uint8)
-            n_peaks, peak_labels, _, peak_centroids = cv2.connectedComponentsWithStats(
-                peak_mask, connectivity=8
-            )
+            n_peaks, peak_labels, _, peak_centroids = cv2.connectedComponentsWithStats(peak_mask, connectivity=8)
             peak_radii: list[float] = []
             peaks_per_component: dict[int, int] = {}
             for pk in range(1, n_peaks):
@@ -346,9 +339,7 @@ def _estimate_scale_and_touching(
                 peak_radii.append(peak_r)
                 peaks_per_component[comp] = peaks_per_component.get(comp, 0) + 1
             merged_components = sum(1 for c in peaks_per_component.values() if c >= 2)
-            touching_frac = (
-                float(max(large_blobs, touching_count, merged_components)) / max(1, valid_blobs)
-            )
+            touching_frac = float(max(large_blobs, touching_count, merged_components)) / max(1, valid_blobs)
             comp_radius = float(np.median(arr))
             est_radius = comp_radius
             peak_radius = None
@@ -388,10 +379,7 @@ def analyze_image_profile(
     Computation is performed on a working copy whose max dimension is at most
     ``_PROFILE_MAX_DIM``; pixel-scale outputs are mapped back to original units.
     """
-    if isinstance(frames_rgb, np.ndarray) and frames_rgb.ndim in (2, 3):
-        frame_list = [frames_rgb]
-    else:
-        frame_list = list(frames_rgb)
+    frame_list = [frames_rgb] if isinstance(frames_rgb, np.ndarray) and frames_rgb.ndim in (2, 3) else list(frames_rgb)
     if not frame_list:
         raise CoreValidationError("analyze_image_profile 至少需要一帧图像")
 
@@ -453,7 +441,7 @@ def analyze_image_profile(
 
     # Illumination drift on a coarse grid after clipping extreme foreground tails.
     illum_scores: list[float] = []
-    for gray, bg_med in zip(work_grays, bg_medians):
+    for gray, bg_med in zip(work_grays, bg_medians, strict=False):
         margin = max(20.0, 4.5 * noise_work)
         gray_f = gray.astype(np.float32)
         if polarity == "dark_on_bright":
@@ -470,12 +458,8 @@ def analyze_image_profile(
             )
         else:
             coarse = clipped
-        bg_span = float(
-            np.diff(_quantiles(coarse, [5.0, 95.0]))[0]
-        )
-        total_span = max(
-            float(np.diff(_quantiles(gray, [1.0, 99.0]))[0]), 10.0
-        )
+        bg_span = float(np.diff(_quantiles(coarse, [5.0, 95.0]))[0])
+        total_span = max(float(np.diff(_quantiles(gray, [1.0, 99.0]))[0]), 10.0)
         illum_ratio = max(bg_span / total_span, bg_span / 80.0)
         illum_scores.append(min(1.0, illum_ratio))
     avg_illum = float(np.max(illum_scores)) if illum_scores else 0.0
@@ -486,11 +470,9 @@ def analyze_image_profile(
     touching_fracs: list[float] = []
     comp_radii: list[float] = []
     counts_est: list[float] = []
-    for res, signed in zip(chosen_residuals, chosen_signed):
+    for res, signed in zip(chosen_residuals, chosen_signed, strict=False):
         acf_sigma = _acf_sigma(signed)
-        r, snr, tfrac, comp_r, count_est = _estimate_scale_and_touching(
-            res, noise_work, scale_x, scale_y, acf_sigma
-        )
+        r, snr, tfrac, comp_r, count_est = _estimate_scale_and_touching(res, noise_work, scale_x, scale_y, acf_sigma)
         radii.append(r)
         snrs.append(snr)
         touching_fracs.append(tfrac)
@@ -538,9 +520,9 @@ def compile_semantic_to_params(
     r_typ = math.sqrt(d_min * d_max) / 2.0
     r_min = d_min / 2.0
     r_max = d_max / 2.0
-    min_area = max(2.0, round(math.pi * (r_min ** 2) * 0.65, 1))
+    min_area = max(2.0, round(math.pi * (r_min**2) * 0.65, 1))
     split_mult = 3.2 if semantic.split_touching else 1.8
-    max_area = max(min_area + 10.0, round(math.pi * (r_max ** 2) * split_mult, 1))
+    max_area = max(min_area + 10.0, round(math.pi * (r_max**2) * split_mult, 1))
     split_radius = max(1.5, round(max(r_min * 1.15, min(r_typ, r_max * 0.85)), 1))
 
     bg_kernel = _odd(max(31, min(251, round(10.0 * r_typ))), minimum=15, maximum=499)
@@ -656,9 +638,7 @@ def extract_semantic_from_params(params: AnalysisParams) -> tuple[SemanticAnalys
     """Project full AnalysisParams onto SemanticAnalysisConfig and report whether expert tweaks exist."""
     d = params.detection
     t = params.tracking
-    polarity: Literal["auto", "bright_on_dark", "dark_on_bright"] = (
-        "dark_on_bright" if d.invert else "bright_on_dark"
-    )
+    polarity: Literal["auto", "bright_on_dark", "dark_on_bright"] = "dark_on_bright" if d.invert else "bright_on_dark"
     # Invert area formulas: min_area = pi * (d_min/2)^2 * 0.65
     d_min = round(2.0 * math.sqrt(max(1.0, float(d.min_area)) / (math.pi * 0.65)), 1)
     split_mult = 3.2 if d.split_enabled else 1.8
@@ -680,8 +660,12 @@ def extract_semantic_from_params(params: AnalysisParams) -> tuple[SemanticAnalys
     else:
         sensitivity = 50.0
 
-    uneven_lighting = bool(d.background_correction or d.mode == DetectionMode.ADAPTIVE or (d.clahe_clip and d.clahe_clip > 0))
-    denoise = bool(d.gaussian_blur > 1 or d.median_blur > 1 or d.opening_size > 1 or (d.bilateral and d.bilateral.enabled))
+    uneven_lighting = bool(
+        d.background_correction or d.mode == DetectionMode.ADAPTIVE or (d.clahe_clip and d.clahe_clip > 0)
+    )
+    denoise = bool(
+        d.gaussian_blur > 1 or d.median_blur > 1 or d.opening_size > 1 or (d.bilateral and d.bilateral.enabled)
+    )
     split_touching = bool(d.split_enabled)
 
     if t.search_radius_px <= max(22.0, 2.8 * d_max):
@@ -770,13 +754,10 @@ def infer_params_from_samples(
 
         patch_outer = gray_full[ry0:ry1, rx0:rx1].astype(np.float32)
         ring_mask = np.ones(patch_outer.shape, dtype=bool)
-        ring_mask[(by0 - ry0):(by1 - ry0), (bx0 - rx0):(bx1 - rx0)] = False
+        ring_mask[(by0 - ry0) : (by1 - ry0), (bx0 - rx0) : (bx1 - rx0)] = False
         patch_inner = gray_full[by0:by1, bx0:bx1].astype(np.float32)
 
-        if np.any(ring_mask):
-            ring_vals = patch_outer[ring_mask]
-        else:
-            ring_vals = patch_outer.reshape(-1)
+        ring_vals = patch_outer[ring_mask] if np.any(ring_mask) else patch_outer.reshape(-1)
         bg_med = float(np.median(ring_vals))
         local_bg_medians.append(bg_med)
 
@@ -950,7 +931,7 @@ def _evaluate_candidate_frames(
     indices = list(frame_indices) if frame_indices is not None else list(range(len(frames_rgb)))
     if len(indices) < len(frames_rgb):
         indices.extend(range(len(indices), len(frames_rgb)))
-    for idx, frame in zip(indices, frames_rgb):
+    for idx, frame in zip(indices, frames_rgb, strict=False):
         prev = pipeline.preview(frame, int(idx), roi=roi, diagnose=False)
         det_frames.append(prev.detections)
         counts_list.append(prev.counts)
@@ -1004,7 +985,7 @@ def _score_detections(
     # ~1.8x the half-maximum area avoids preferring over-tight masks that bias
     # subpixel localization on high-SNR frames.
     area_target_factor = 1.8 if profile.noise_sigma < 4.0 else 1.0
-    expected_area = math.pi * (r_expected ** 2) * area_target_factor
+    expected_area = math.pi * (r_expected**2) * area_target_factor
     scale_match = math.exp(-abs(math.log(max(2.0, med_area) / max(2.0, expected_area))) * 0.45)
 
     # Check pile-up right at min_area (classic sign of noise leakage)
@@ -1013,10 +994,7 @@ def _score_detections(
 
     # 3. Temporal stability across sampled frames
     if len(counts_per_frame) >= 2:
-        diffs = [
-            abs(a - b) / max(a, b, 1)
-            for a, b in zip(counts_per_frame[:-1], counts_per_frame[1:])
-        ]
+        diffs = [abs(a - b) / max(a, b, 1) for a, b in zip(counts_per_frame[:-1], counts_per_frame[1:], strict=False)]
         temporal_score = max(0.0, 1.0 - float(np.mean(diffs)))
     else:
         temporal_score = 0.85
@@ -1041,9 +1019,7 @@ def _score_detections(
     all_intervals = np.concatenate([d.intensities for d in det_frames if len(d) > 0])
     median_intensity = float(np.median(all_intervals)) if all_intervals.size else 0.0
     noise_scale = max(1.0, float(profile.noise_sigma) * 1.2)
-    contrast_score = float(
-        np.clip(abs(median_intensity - float(profile.background_median)) / noise_scale, 0.0, 1.0)
-    )
+    contrast_score = float(np.clip(abs(median_intensity - float(profile.background_median)) / noise_scale, 0.0, 1.0))
 
     q = (
         0.30 * cleanliness
@@ -1064,9 +1040,7 @@ def _score_candidate(
     frame_indices: Sequence[int] | None = None,
 ) -> tuple[float, list[DetectionFrame], list[dict[str, int]]]:
     """Evaluate a candidate DetectionParams across sampled frames using unsupervised quality metric Q."""
-    det_frames, counts_list, fg_ratios = _evaluate_candidate_frames(
-        det_params, frames_rgb, frame_indices, roi
-    )
+    det_frames, counts_list, fg_ratios = _evaluate_candidate_frames(det_params, frames_rgb, frame_indices, roi)
     q = _score_detections(det_params, det_frames, counts_list, fg_ratios, profile)
     return q, det_frames, counts_list
 
@@ -1088,7 +1062,7 @@ def _estimate_tracking_from_detections(
             if dists.ndim == 2 and dists.shape[1] >= 2:
                 inter_particle_dists.extend(dists[:, 1].tolist())
 
-    for d_prev, d_cur in zip(det_frames[:-1], det_frames[1:]):
+    for d_prev, d_cur in zip(det_frames[:-1], det_frames[1:], strict=False):
         if len(d_prev) == 0 or len(d_cur) == 0:
             continue
         frame_gap = max(1, abs(int(d_cur.frame) - int(d_prev.frame)))
@@ -1140,10 +1114,7 @@ def autotune_parameters(
     High-resolution frames (>1280 px) are downscaled for fast candidate evaluation and
     resulting geometry parameters are scaled back to original pixel units.
     """
-    if isinstance(frames_rgb, np.ndarray) and frames_rgb.ndim in (2, 3):
-        frame_list = [frames_rgb]
-    else:
-        frame_list = list(frames_rgb)
+    frame_list = [frames_rgb] if isinstance(frames_rgb, np.ndarray) and frames_rgb.ndim in (2, 3) else list(frames_rgb)
     if not frame_list:
         raise CoreValidationError("autotune_parameters 至少需要一帧图像")
     if any(not isinstance(f, np.ndarray) for f in frame_list):
@@ -1198,10 +1169,7 @@ def autotune_parameters(
 
     scaled_frames: list[np.ndarray] = []
     for frame in frame_list:
-        if roi is not None:
-            crop = frame[int(roi.y):int(roi.y1), int(roi.x):int(roi.x1)]
-        else:
-            crop = frame
+        crop = frame[int(roi.y) : int(roi.y1), int(roi.x) : int(roi.x1)] if roi is not None else frame
         ch, cw = crop.shape[:2]
         nw = max(8, int(round(cw / downscale)))
         nh = max(8, int(round(ch / downscale)))
@@ -1297,9 +1265,7 @@ def _autotune_native(
         raise CoreValidationError("autotune_parameters 至少需要一帧图像")
 
     if samples:
-        return infer_params_from_samples(
-            frame_list[0], samples, roi=roi, base_params=base_params
-        )
+        return infer_params_from_samples(frame_list[0], samples, roi=roi, base_params=base_params)
 
     profile = analyze_image_profile(frame_list, roi=roi)
     invert = profile.polarity == "dark_on_bright"
@@ -1310,9 +1276,9 @@ def _autotune_native(
     has_touching = profile.touching_fraction >= 0.25
 
     r_area = max(r, 2.3 if very_high_noise else (2.0 if high_noise else r))
-    min_area = max(1.0, round(math.pi * (r_area ** 2) * (0.70 if high_noise else 0.38), 1))
+    min_area = max(1.0, round(math.pi * (r_area**2) * (0.70 if high_noise else 0.38), 1))
     area_mult = 5.5 if (has_touching or high_noise) else 3.2
-    max_area = max(min_area + 4.0, round(math.pi * (r_area ** 2) * area_mult, 1))
+    max_area = max(min_area + 4.0, round(math.pi * (r_area**2) * area_mult, 1))
     r_split = profile.component_radius_px if profile.component_radius_px > 0 else r
     split_radius = max(2.0, round(r_split * (0.85 if has_touching else 0.92), 1))
     bg_kernel = _odd(max(31, min(251, round(10.0 * r))), minimum=15, maximum=499)
@@ -1341,23 +1307,23 @@ def _autotune_native(
         w_max = float(np.percentile(work_gray, 99.7))
         stat_thresh = int(np.clip(round(max(w_med + k_sigma * w_std, w_med + 0.38 * (w_max - w_med))), 10, 245))
 
-    common = dict(
-        invert=invert,
-        apply_hist_eq=False,
-        clahe_clip=None,
-        gaussian_blur=g_blur,
-        median_blur=m_blur,
-        bilateral=None,
-        background_kernel=bg_kernel,
-        opening_size=open_k,
-        closing_size=0,
-        min_area=min_area,
-        max_area=max_area,
-        split_enabled=has_touching,
-        split_radius=split_radius,
-        subpixel=True,
-        adaptive_block_size=adaptive_block,
-    )
+    common = {
+        "invert": invert,
+        "apply_hist_eq": False,
+        "clahe_clip": None,
+        "gaussian_blur": g_blur,
+        "median_blur": m_blur,
+        "bilateral": None,
+        "background_kernel": bg_kernel,
+        "opening_size": open_k,
+        "closing_size": 0,
+        "min_area": min_area,
+        "max_area": max_area,
+        "split_enabled": has_touching,
+        "split_radius": split_radius,
+        "subpixel": True,
+        "adaptive_block_size": adaptive_block,
+    }
 
     # Contrast thresholds between background and foreground peak help separate
     # close particles whose low-threshold masks would bridge together.
@@ -1504,9 +1470,7 @@ def _autotune_native(
     # ranking thresholds by unsupervised scores; use it when it yields detections.
     forced_heavy: tuple[DetectionParams, list[DetectionFrame], list[dict[str, int]], list[float], float] | None = None
     if low_snr_heavy is not None:
-        h_dets, h_counts, h_fg = _evaluate_candidate_frames(
-            low_snr_heavy, eval_frames, eval_indices, roi
-        )
+        h_dets, h_counts, h_fg = _evaluate_candidate_frames(low_snr_heavy, eval_frames, eval_indices, roi)
         if h_dets and len(h_dets[0]) > 0:
             h_score = _score_detections(low_snr_heavy, h_dets, h_counts, h_fg, profile)
             forced_heavy = (low_snr_heavy, h_dets, h_counts, h_fg, h_score)
@@ -1516,13 +1480,9 @@ def _autotune_native(
     else:
         # Two-stage search: score all candidates on the reference frame, then
         # verify top-3 on the remaining sampled frames.
-        prelim: list[
-            tuple[float, DetectionParams, list[DetectionFrame], list[dict[str, int]], list[float]]
-        ] = []
+        prelim: list[tuple[float, DetectionParams, list[DetectionFrame], list[dict[str, int]], list[float]]] = []
         for cand in candidates:
-            dets, counts_list, fg_ratios = _evaluate_candidate_frames(
-                cand, eval_frames[:1], eval_indices[:1], roi
-            )
+            dets, counts_list, fg_ratios = _evaluate_candidate_frames(cand, eval_frames[:1], eval_indices[:1], roi)
             score = _score_detections(cand, dets, counts_list, fg_ratios, profile)
             prelim.append((score, cand, dets, counts_list, fg_ratios))
         prelim.sort(key=lambda item: item[0], reverse=True)
@@ -1550,14 +1510,10 @@ def _autotune_native(
 
     # Post-check: enable/repair splitting when detections look merged or oversized.
     nonempty_areas = [d.areas for d in best_dets if len(d) > 0]
-    all_areas = (
-        np.concatenate(nonempty_areas)
-        if nonempty_areas
-        else np.empty(0, dtype=np.float32)
-    )
+    all_areas = np.concatenate(nonempty_areas) if nonempty_areas else np.empty(0, dtype=np.float32)
     if forced_heavy is None and all_areas.size >= 2 and not best_det.split_enabled:
         med_a = float(np.median(all_areas))
-        expected_area = math.pi * (profile.estimated_radius_px ** 2)
+        expected_area = math.pi * (profile.estimated_radius_px**2)
         if np.any(all_areas >= 1.75 * med_a) or med_a >= 1.45 * expected_area:
             single_r = min(
                 math.sqrt(float(np.percentile(all_areas, 35)) / math.pi),
@@ -1728,9 +1684,7 @@ def diagnose_preview(
                 "opening_size": max(3, d.opening_size),
             }
         )
-        fixed_t = params.tracking.model_copy(
-            update={"min_confirm_frames": max(2, params.tracking.min_confirm_frames)}
-        )
+        fixed_t = params.tracking.model_copy(update={"min_confirm_frames": max(2, params.tracking.min_confirm_frames)})
         hints.append(
             DiagnosticHint(
                 code="noisy_background",

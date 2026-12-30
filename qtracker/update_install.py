@@ -83,7 +83,7 @@ def build_macos_update_script(
             f"PID={int(pid)}",
             f"APP={app}",
             f"DMG={dmg}",
-            'DEADLINE=$(( $(date +%s) + 60 ))',
+            "DEADLINE=$(( $(date +%s) + 60 ))",
             'while kill -0 "$PID" 2>/dev/null && [ "$(date +%s)" -lt "$DEADLINE" ]; do sleep 0.5; done',
             'if kill -0 "$PID" 2>/dev/null; then exit 1; fi',
             'MOUNT="$(mktemp -d "${TMPDIR:-/tmp}/qtracker-update.XXXXXX")"',
@@ -126,9 +126,7 @@ def find_macos_app_bundle(executable: str | Path | None = None) -> Path | None:
 def _detached_flags() -> int:
     if os.name != "nt":
         return 0
-    return int(getattr(subprocess, "DETACHED_PROCESS", 0)) | int(
-        getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    )
+    return int(getattr(subprocess, "DETACHED_PROCESS", 0)) | int(getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
 
 
 def launch_update_install(

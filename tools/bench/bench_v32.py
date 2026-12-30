@@ -28,6 +28,8 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import contextlib
+
 import av
 import cv2
 import numpy as np
@@ -93,10 +95,8 @@ def _request_frame_wait(provider: FrameProvider, index: int, timeout: float = 10
         loop.exec()
     elapsed = time.perf_counter() - started
     timer.stop()
-    try:
+    with contextlib.suppress(Exception):
         provider.sig_frame_ready.disconnect(on_ready)
-    except Exception:
-        pass
     if not holder:
         raise TimeoutError(f"Frame {index} timed out")
     return holder[0], elapsed
@@ -136,7 +136,7 @@ def generate_video(
             break
 
     radius = 3
-    yy, xx = np.mgrid[-radius:radius + 1, -radius:radius + 1]
+    yy, xx = np.mgrid[-radius : radius + 1, -radius : radius + 1]
     disk = (xx * xx + yy * yy) <= radius * radius
     motion = min(18.0, max(2.0, min(cell_w, cell_h) * 0.12))
 
@@ -146,10 +146,8 @@ def generate_video(
         stream.width = width
         stream.height = height
         stream.pix_fmt = "yuv420p"
-        try:
+        with contextlib.suppress(Exception):
             stream.codec_context.gop_size = 30
-        except Exception:
-            pass
         try:
             stream.options["preset"] = "ultrafast"
             stream.options["crf"] = "23"
@@ -196,7 +194,7 @@ class _BenchTask:
 
 
 def _measure_provider(video_path: Path, sample_frames: int, cache_mb: int = 256) -> tuple[dict, dict]:
-    app = QApplication.instance() or QApplication([])
+    QApplication.instance() or QApplication([])
     manager = TaskManager(max_workers=2)
     provider = FrameProvider(task_manager=manager, cache_mb=cache_mb)
     ready_signals = []

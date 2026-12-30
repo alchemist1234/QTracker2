@@ -276,7 +276,11 @@ class ExportWizard(QDialog):
                 self.tr("当前帧范围（{a}–{b}）").format(a=doc.data.frame_range.start + 1, b=doc.data.frame_range.end)
             )
         self.frame_all_radio.setChecked(True)
-        crop_text = self.tr("使用当前导出裁切（{roi}）").format(roi=doc.data.export_roi) if doc.data.export_roi else self.tr("使用当前导出裁切（无，请在画布用 ROI 工具框选）")
+        crop_text = (
+            self.tr("使用当前导出裁切（{roi}）").format(roi=doc.data.export_roi)
+            if doc.data.export_roi
+            else self.tr("使用当前导出裁切（无，请在画布用 ROI 工具框选）")
+        )
         self.crop_check.setText(crop_text)
         self.crop_check.setEnabled(doc.data.export_roi is not None)
         if doc.data.export_roi is None:
@@ -289,7 +293,11 @@ class ExportWizard(QDialog):
         self.show_scale_bar_check.setChecked(display.show_scale_bar)
         source = Path(doc.data.source_path) if doc.data.source_path else Path("video")
         if not self.video_output_edit.text().strip():
-            fmt = getattr(getattr(c.app_settings, "export_defaults", None), "video_format", "mp4") if getattr(c, "app_settings", None) else "mp4"
+            fmt = (
+                getattr(getattr(c.app_settings, "export_defaults", None), "video_format", "mp4")
+                if getattr(c, "app_settings", None)
+                else "mp4"
+            )
             self.video_output_edit.setText(str(source.with_name(source.stem + "_export." + str(fmt))))
         if not self.data_output_edit.text().strip():
             self.data_output_edit.setText(str(source.with_name(source.stem + "_metrics.csv")))
@@ -413,10 +421,9 @@ class ExportWizard(QDialog):
         elif kind == "json":
             self.json_radio.setChecked(True)
             self._current_type = "json"
-        elif kind == "xlsx":
-            if self.xlsx_radio.isEnabled():
-                self.xlsx_radio.setChecked(True)
-                self._current_type = "xlsx"
+        elif kind == "xlsx" and self.xlsx_radio.isEnabled():
+            self.xlsx_radio.setChecked(True)
+            self._current_type = "xlsx"
         self._goto_options_page()
 
     def _on_type_radio(self, *_args) -> None:
@@ -607,9 +614,7 @@ class ExportWizard(QDialog):
             )
         kwargs = self.data_kwargs()
         ids = kwargs["scope_ids"]
-        return self.tr(
-            "类型：数据 {fmt}\n轨迹范围：{scope}\n包含汇总：{summary}\n输出：{out}"
-        ).format(
+        return self.tr("类型：数据 {fmt}\n轨迹范围：{scope}\n包含汇总：{summary}\n输出：{out}").format(
             fmt=str(self._current_type).upper(),
             scope=self.tr("全部粒子") if ids is None else self.tr("{n} 条轨迹").format(n=len(ids)),
             summary=self.tr("是") if kwargs["include_summary"] else self.tr("否"),

@@ -58,7 +58,9 @@ class TimelineSlider(QSlider):
                     start, end = self._analyzed_range
                     x1 = self._frame_to_x(max(0, start))
                     x2 = self._frame_to_x(min(self._frame_count - 1, max(start, end)))
-                    painter.fillRect(int(x1), int(groove_y - h / 2), max(1, int(x2 - x1)), int(h), QColor(34, 204, 74, 60))
+                    painter.fillRect(
+                        int(x1), int(groove_y - h / 2), max(1, int(x2 - x1)), int(h), QColor(34, 204, 74, 60)
+                    )
                 if self._frame_range is not None:
                     x1 = self._frame_to_x(max(0, self._frame_range.start))
                     x2 = self._frame_to_x(min(self._frame_count - 1, self._frame_range.end - 1))

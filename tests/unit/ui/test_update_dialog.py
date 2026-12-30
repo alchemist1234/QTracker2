@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from PySide6.QtWidgets import QDialog
 
 from qtracker import __version__
@@ -402,7 +400,7 @@ def test_update_dialog_error_and_cancel_download_states(qapp, qtbot, tmp_path, m
 def test_update_dialog_download_progress_and_unknown_size(qapp, qtbot, tmp_path, monkeypatch):
     info = _info()
     monkeypatch.setattr(update_core, "check_for_update", lambda current_version=None, **kwargs: info)
-    asset = info.asset_for(system="win32", machine="AMD64")
+    info.asset_for(system="win32", machine="AMD64")
     release = __import__("threading").Event()
     started = []
 

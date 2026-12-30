@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
-import io
+import contextlib
 import hashlib
+import io
 import json
+import logging
 import os
 import re
-import logging
 import tempfile
 import time
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import numpy as np
 from pydantic import ValidationError
@@ -26,9 +28,9 @@ from qtracker.core.errors import (
     ProjectVersionError,
 )
 from qtracker.core.models import (
+    ROI,
     Calibration,
     FrameRange,
-    ROI,
     TrackSet,
     VideoMeta,
 )
@@ -36,9 +38,9 @@ from qtracker.core.project.model import (
     LoadedProject,
     ProjectData,
     SourceStatus,
-    locate_source as _locate_source,
     source_fingerprint,
 )
+from qtracker.core.project.model import locate_source as _locate_source
 from qtracker.core.project.schema import (
     CURRENT_PROJECT_SCHEMA_VERSION,
     ProjectManifest,
@@ -56,7 +58,7 @@ MIGRATIONS: dict[int, Callable[[dict], dict]] = {}
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def _read_existing_created_at(target: Path) -> str | None:
@@ -125,17 +127,13 @@ def _source_to_schema(data: ProjectData, target_path: Path) -> SourceSchema:
                 fingerprint = source_fingerprint(source_path)
             except OSError:
                 # Keep previously recorded fingerprint when the source temporarily cannot be read.
-                if previous is not None and (
-                    previous.absolute_path == absolute_path or previous.filename == filename
-                ):
+                if previous is not None and (previous.absolute_path == absolute_path or previous.filename == filename):
                     size_bytes = int(previous.size_bytes)
                     fingerprint = previous.fingerprint or EMPTY_FINGERPRINT
                 else:
                     size_bytes = 0
                     fingerprint = EMPTY_FINGERPRINT
-        elif previous is not None and (
-            previous.absolute_path == absolute_path or previous.filename == filename
-        ):
+        elif previous is not None and (previous.absolute_path == absolute_path or previous.filename == filename):
             # Source temporarily missing/moved: preserve locator/fingerprint from previous save.
             filename = previous.filename or filename
             relative_path = previous.relative_path if previous.relative_path is not None else relative_path
@@ -164,16 +162,16 @@ def _build_manifest(
     if not isinstance(data, ProjectData):
         raise CoreValidationError("save_project 需要 ProjectData")
     data.tracks.validate()
-    synced_params = data.params.model_copy(
-        update={"roi": data.analysis_roi, "frame_range": data.frame_range}
-    )
+    synced_params = data.params.model_copy(update={"roi": data.analysis_roi, "frame_range": data.frame_range})
     synced_params.validate_for_meta(data.source_meta)
-    if data.analysis_roi is not None:
-        if data.analysis_roi.x1 > data.source_meta.width or data.analysis_roi.y1 > data.source_meta.height:
-            raise CoreValidationError("analysis_roi 超出视频画面")
-    if data.export_roi is not None:
-        if data.export_roi.x1 > data.source_meta.width or data.export_roi.y1 > data.source_meta.height:
-            raise CoreValidationError("export_roi 超出视频画面")
+    if data.analysis_roi is not None and (
+        data.analysis_roi.x1 > data.source_meta.width or data.analysis_roi.y1 > data.source_meta.height
+    ):
+        raise CoreValidationError("analysis_roi 超出视频画面")
+    if data.export_roi is not None and (
+        data.export_roi.x1 > data.source_meta.width or data.export_roi.y1 > data.source_meta.height
+    ):
+        raise CoreValidationError("export_roi 超出视频画面")
 
     created_at = _read_existing_created_at(target_path) or _now_iso()
     manifest = ProjectManifest(
@@ -223,7 +221,7 @@ def save_project(
     temp_path: Path | None = None
     tmp_file = None
     try:
-        tmp_file = tempfile.NamedTemporaryFile(
+        tmp_file = tempfile.NamedTemporaryFile(  # noqa: SIM115
             dir=str(target.parent), prefix=".qtrk-tmp-", delete=False
         )
         temp_path = Path(tmp_file.name)
@@ -237,9 +235,7 @@ def save_project(
             info.compress_type = zipfile.ZIP_STORED
             archive.writestr(info, npz_bytes)
             if thumbnail_png is not None:
-                archive.writestr(
-                    PROJECT_FILE_THUMBNAIL, bytes(thumbnail_png), compress_type=zipfile.ZIP_DEFLATED
-                )
+                archive.writestr(PROJECT_FILE_THUMBNAIL, bytes(thumbnail_png), compress_type=zipfile.ZIP_DEFLATED)
         tmp_file.flush()
         os.fsync(tmp_file.fileno())
         tmp_file.close()
@@ -248,15 +244,11 @@ def save_project(
         temp_path = None
     finally:
         if tmp_file is not None:
-            try:
+            with contextlib.suppress(Exception):
                 tmp_file.close()
-            except Exception:
-                pass
         if temp_path is not None and temp_path.exists():
-            try:
+            with contextlib.suppress(OSError):
                 temp_path.unlink()
-            except OSError:
-                pass
 
 
 def migrate_json_schema(
@@ -273,9 +265,7 @@ def migrate_json_schema(
     if not isinstance(version, int) or version < 1:
         raise ProjectVersionError(f"无效的 schema_version: {version!r}")
     if version > target_version:
-        raise ProjectVersionError(
-            f"项目由更新版本创建（schema_version={version}，当前支持 {target_version}）"
-        )
+        raise ProjectVersionError(f"项目由更新版本创建（schema_version={version}，当前支持 {target_version}）")
     current = dict(data)
     while version < target_version:
         migration = migrations.get(version)
@@ -348,9 +338,7 @@ def _parse_roi(value, meta: VideoMeta) -> ROI | None:
     except Exception as exc:
         raise ProjectCorruptError(f"项目 ROI 无效: {value!r} ({exc})", cause=exc) from exc
     if roi.x1 > meta.width or roi.y1 > meta.height:
-        raise ProjectCorruptError(
-            f"项目 ROI {roi.to_list()} 超出视频画面 {meta.width}x{meta.height}"
-        )
+        raise ProjectCorruptError(f"项目 ROI {roi.to_list()} 超出视频画面 {meta.width}x{meta.height}")
     return roi
 
 
@@ -432,15 +420,11 @@ def load_project(
         except CoreValidationError as exc:
             raise ProjectCorruptError(f"项目帧范围无效: {exc}", cause=exc) from exc
         if meta.frame_count is not None and frame_range.end > meta.frame_count:
-            raise ProjectCorruptError(
-                f"项目帧范围超出视频总帧数: {frame_range.end} > {meta.frame_count}"
-            )
+            raise ProjectCorruptError(f"项目帧范围超出视频总帧数: {frame_range.end} > {meta.frame_count}")
     analysis_roi = _parse_roi(manifest.analysis_roi, meta)
     export_roi = _parse_roi(manifest.export_roi, meta)
 
-    params = manifest.analysis.model_copy(
-        update={"roi": analysis_roi, "frame_range": frame_range}
-    )
+    params = manifest.analysis.model_copy(update={"roi": analysis_roi, "frame_range": frame_range})
     try:
         params.validate_for_meta(meta)
     except CoreValidationError as exc:
@@ -452,11 +436,7 @@ def load_project(
 
     data = ProjectData(
         source_meta=meta,
-        source_path=(
-            source_path
-            if source_status in (SourceStatus.OK, SourceStatus.RELOCATED)
-            else None
-        ),
+        source_path=(source_path if source_status in (SourceStatus.OK, SourceStatus.RELOCATED) else None),
         frame_range=frame_range,
         analysis_roi=analysis_roi,
         export_roi=export_roi,

@@ -5,24 +5,22 @@ from __future__ import annotations
 import csv
 import json
 import threading
-import time
 import zipfile
 from fractions import Fraction
-from pathlib import Path
 
 import numpy as np
 import pytest
 
 from qtracker.core.detection.blobs import segment
+from qtracker.core.detection.result import DetectionFrame
 from qtracker.core.errors import CoreValidationError, ExportError, ProjectCorruptError
 from qtracker.core.io import DataExportFormat, DataExportOptions, export_metrics_data
-from qtracker.core.models import Calibration, FrameRange, ROI, Track, TrackSet, VideoMeta
+from qtracker.core.models import ROI, Calibration, FrameRange, Track, TrackSet, VideoMeta
 from qtracker.core.params import AnalysisParams, DetectionMode, DetectionParams, DisplaySettings, TrackingParams
 from qtracker.core.project import ProjectData, SourceStatus, load_project, save_project
 from qtracker.core.timebase import TimeBase
 from qtracker.core.tracking.edits import interpolate_gap, relabel_track, split_track
 from qtracker.core.tracking.tracker import Tracker
-from qtracker.core.detection.result import DetectionFrame
 from qtracker.core.video.writer import VideoExportOptions, compute_output_size
 from qtracker.engine.export_runner import export_video
 from qtracker.ui.playback import PlaybackController
@@ -83,9 +81,7 @@ def test_project_export_roi_out_of_bounds_rejected(tmp_path):
 
 def test_uncalibrated_csv_and_xlsx_headers_have_no_duplicates(tmp_path):
     meta = VideoMeta(width=100, height=80, fps=Fraction(10, 1), frame_count=5)
-    ts = TrackSet.from_tracks(
-        [Track(1, [0, 1], [10.0, 12.0], [20.0, 22.0])], next_id=2
-    )
+    ts = TrackSet.from_tracks([Track(1, [0, 1], [10.0, 12.0], [20.0, 22.0])], next_id=2)
     out = tmp_path / "uncal.csv"
     export_metrics_data(
         None,
@@ -166,16 +162,10 @@ def test_gradient_invert_does_not_flood_background():
 
 def test_tracker_resets_tentative_hits_on_missed_frames():
     params = TrackingParams(search_radius_px=10, max_missing_frames=5, min_confirm_frames=3, prediction="none")
-    frames = [
-        DetectionFrame(frame=f, xs=[10.0], ys=[10.0], areas=[10.0], intensities=[100.0])
-        for f in (0, 2, 4)
-    ]
+    frames = [DetectionFrame(frame=f, xs=[10.0], ys=[10.0], areas=[10.0], intensities=[100.0]) for f in (0, 2, 4)]
     result = Tracker(params).run(frames)
     assert result.ids() == []
-    contiguous = [
-        DetectionFrame(frame=f, xs=[10.0], ys=[10.0], areas=[10.0], intensities=[100.0])
-        for f in (0, 1, 2)
-    ]
+    contiguous = [DetectionFrame(frame=f, xs=[10.0], ys=[10.0], areas=[10.0], intensities=[100.0]) for f in (0, 1, 2)]
     result2 = Tracker(params).run(contiguous)
     assert result2.ids() == [1]
     # Same tracker instance reused should not accumulate old stats.
@@ -269,7 +259,7 @@ def test_playback_vfr_loop_wraps_and_loop_intersects_base(qapp):
 
 
 def test_task_manager_replace_existing_and_shutdown(qapp, qtbot):
-    from qtracker.engine.tasks import TaskManager, TaskState, TaskConflictError
+    from qtracker.engine.tasks import TaskManager, TaskState
 
     manager = TaskManager(max_workers=2)
     gate = threading.Event()

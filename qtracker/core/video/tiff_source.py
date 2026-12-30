@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import threading
 import xml.etree.ElementTree as ET
@@ -53,11 +54,7 @@ def _fps_from_metadata(tif: tifffile.TiffFile) -> Fraction:
                 tag = elem.tag.split("}")[-1]
                 if tag == "Pixels":
                     increment = elem.attrib.get("TimeIncrement") or elem.attrib.get("timeIncrement")
-                    unit = (
-                        elem.attrib.get("TimeIncrementUnit")
-                        or elem.attrib.get("timeIncrementUnit")
-                        or "s"
-                    ).strip()
+                    unit = (elem.attrib.get("TimeIncrementUnit") or elem.attrib.get("timeIncrementUnit") or "s").strip()
                     unit_scale = {
                         "s": 1.0,
                         "ms": 1e-3,
@@ -107,35 +104,22 @@ class TiffStackSource(VideoSource):
                 if len(shape) < 2:
                     raise UnsupportedVideoError(f"不支持的 TIFF 维度: {self.path} {shape}")
                 if axes and len(axes) == len(shape):
-                    kept = [
-                        (a, v)
-                        for a, v in zip(axes, shape)
-                        if not (a in "TCZIQ" and v == 1)
-                    ]
+                    kept = [(a, v) for a, v in zip(axes, shape, strict=False) if not (a in "TCZIQ" and v == 1)]
                     if kept:
                         axes = "".join(a for a, _ in kept)
                         shape = tuple(v for _, v in kept)
                 if axes and len(axes) == len(shape):
                     if "C" in axes and shape[axes.index("C")] > 1:
-                        raise UnsupportedVideoError(
-                            f"暂不支持多通道 TIFF（axes={axes!r}）: {self.path}"
-                        )
-                    if (
-                        "S" in axes
-                        and axes.index("S") != len(shape) - 1
-                        and shape[axes.index("S")] > 1
-                    ):
-                        raise UnsupportedVideoError(
-                            f"暂不支持 planar 多通道 TIFF（axes={axes!r}）: {self.path}"
-                        )
+                        raise UnsupportedVideoError(f"暂不支持多通道 TIFF（axes={axes!r}）: {self.path}")
+                    if "S" in axes and axes.index("S") != len(shape) - 1 and shape[axes.index("S")] > 1:
+                        raise UnsupportedVideoError(f"暂不支持 planar 多通道 TIFF（axes={axes!r}）: {self.path}")
                 if len(shape) > 3:
                     raise UnsupportedVideoError(
                         f"仅支持单通道二维/时间序列 TIFF，当前 axes={axes!r} shape={shape}: {self.path}"
                     )
                 if len(shape) == 3:
-                    last_is_channel = (
-                        (axes.endswith("S") and shape[-1] in (1, 3, 4))
-                        or (not axes and str(series.dtype) == "uint8" and shape[-1] in (3, 4))
+                    last_is_channel = (axes.endswith("S") and shape[-1] in (1, 3, 4)) or (
+                        not axes and str(series.dtype) == "uint8" and shape[-1] in (3, 4)
                     )
                     if last_is_channel:
                         if shape[-1] != 1 and str(series.dtype) != "uint8":
@@ -154,17 +138,13 @@ class TiffStackSource(VideoSource):
                 raise UnsupportedVideoError(f"TIFF 栈为空: {self.path}")
             first = self._read_array(0)
             if first.dtype not in (np.uint8, np.uint16, np.float32, np.float64):
-                raise UnsupportedVideoError(
-                    f"不支持的 TIFF 像素类型: {first.dtype}: {self.path}"
-                )
+                raise UnsupportedVideoError(f"不支持的 TIFF 像素类型: {first.dtype}: {self.path}")
             if first.ndim == 2:
                 bit_depth = _bit_depth(first.dtype)
                 pixel_format = str(first.dtype)
             elif first.ndim == 3 and first.shape[2] in (1, 3, 4):
                 if first.shape[2] != 1 and first.dtype != np.uint8:
-                    raise UnsupportedVideoError(
-                        f"暂不支持多通道高位深 TIFF（dtype={first.dtype}）: {self.path}"
-                    )
+                    raise UnsupportedVideoError(f"暂不支持多通道高位深 TIFF（dtype={first.dtype}）: {self.path}")
                 bit_depth = _bit_depth(first.dtype)
                 pixel_format = str(first.dtype)
             else:
@@ -318,7 +298,5 @@ class TiffStackSource(VideoSource):
         self._current_frame = None
         self._current_index = -1
         if tif is not None:
-            try:
+            with contextlib.suppress(Exception):
                 tif.close()
-            except Exception:
-                pass

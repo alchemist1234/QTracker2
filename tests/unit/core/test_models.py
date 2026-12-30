@@ -5,10 +5,10 @@ import pytest
 
 from qtracker.core.errors import CoreValidationError
 from qtracker.core.models import (
+    ROI,
     Calibration,
     FrameRange,
     ObservationSource,
-    ROI,
     Track,
     TrackSet,
     VideoMeta,

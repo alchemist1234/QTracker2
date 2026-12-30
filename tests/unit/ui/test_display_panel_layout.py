@@ -6,7 +6,6 @@ from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QListWidget, QScrollArea
 
 import resources_rc  # noqa: F401
-
 from qtracker.ui.panels.display_panel import DisplayPanel
 from qtracker.ui.widgets.color_list_editor import ColorListEditor
 
@@ -101,9 +100,7 @@ def test_color_list_editor_respects_maximum(qapp, qtbot, monkeypatch):
     qtbot.waitExposed(editor)
     assert len(editor._buttons) == 1
     assert not editor._add_button.isVisible()
-    monkeypatch.setattr(
-        module.QColorDialog, "getColor", staticmethod(lambda *a, **k: QColor("#00FF00"))
-    )
+    monkeypatch.setattr(module.QColorDialog, "getColor", staticmethod(lambda *a, **k: QColor("#00FF00")))
     editor._buttons[0].click()
     assert editor.colors() == ["#00FF00"]
     editor.set_colors(["#111111", "#222222"])
@@ -134,9 +131,7 @@ def test_color_changes_keep_scroll_position_at_top(qapp, qtbot, monkeypatch):
     assert bar.value() == 0
 
     colors = iter([QColor("#112233"), QColor("#445566")])
-    monkeypatch.setattr(
-        module.QColorDialog, "getColor", staticmethod(lambda *a, **k: next(colors))
-    )
+    monkeypatch.setattr(module.QColorDialog, "getColor", staticmethod(lambda *a, **k: next(colors)))
     editor._buttons[1].setFocus()
     qapp.processEvents()
     editor._buttons[1].click()
@@ -191,9 +186,7 @@ def test_add_color_uses_random_distinct_suggestion(qapp, qtbot, monkeypatch):
     editor.show()
     qtbot.waitExposed(editor)
     captured = []
-    monkeypatch.setattr(
-        module, "suggest_distinct_color", lambda *a, **k: QColor("#112233")
-    )
+    monkeypatch.setattr(module, "suggest_distinct_color", lambda *a, **k: QColor("#112233"))
 
     def choose(initial, *args, **kwargs):
         captured.append(initial)
@@ -235,10 +228,7 @@ def test_color_swatch_flat_style_matches_across_colors(qapp, qtbot):
     images = [button.grab().toImage() for button in editor._buttons]
     for image in images[1:]:
         assert [
-            (x, y)
-            for y in range(image.height())
-            for x in range(image.width())
-            if image.pixelColor(x, y).alpha() > 0
+            (x, y) for y in range(image.height()) for x in range(image.width()) if image.pixelColor(x, y).alpha() > 0
         ] == [
             (x, y)
             for y in range(images[0].height())
@@ -289,16 +279,11 @@ def test_color_drag_reorder_animates_swatches(qapp, qtbot):
     animations = editor._reorder_animations
     assert len(animations) >= 2
     assert all(animation.duration() == 200 for animation in animations)
-    assert any(
-        animation.startValue() != animation.endValue() for animation in animations
-    )
+    assert any(animation.startValue() != animation.endValue() for animation in animations)
     from PySide6.QtCore import QAbstractAnimation
 
     qtbot.waitUntil(
-        lambda: all(
-            animation.state() == QAbstractAnimation.State.Stopped
-            for animation in animations
-        ),
+        lambda: all(animation.state() == QAbstractAnimation.State.Stopped for animation in animations),
         timeout=1500,
     )
     assert [button.pos().x() for button in editor._buttons] == [0, 26, 52]

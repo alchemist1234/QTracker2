@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import resources_rc  # noqa: F401
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import QToolButton
 
+import resources_rc  # noqa: F401
 from qtracker.ui.timeline.timeline_bar import TimelineBar
 
 

@@ -16,13 +16,13 @@ from tests.fixtures.synthetic_images import draw_binary_disks, draw_gaussian_blo
 
 
 def _det_params(**kwargs) -> DetectionParams:
-    defaults = dict(
-        mode=DetectionMode.THRESHOLD,
-        threshold=128,
-        min_area=10,
-        max_area=5000,
-        subpixel=True,
-    )
+    defaults = {
+        "mode": DetectionMode.THRESHOLD,
+        "threshold": 128,
+        "min_area": 10,
+        "max_area": 5000,
+        "subpixel": True,
+    }
     defaults.update(kwargs)
     return DetectionParams(**defaults)
 
@@ -31,9 +31,7 @@ def detection_cases() -> list[dict[str, Any]]:
     """Return deterministic detection scenarios with their pipeline inputs."""
     cases: list[dict[str, Any]] = []
 
-    frame = draw_gaussian_blobs(
-        (80, 100), [(25.32, 30.65), (70.25, 50.4)], sigma=2.2, amplitude=220, background=5
-    )
+    frame = draw_gaussian_blobs((80, 100), [(25.32, 30.65), (70.25, 50.4)], sigma=2.2, amplitude=220, background=5)
     cases.append(
         {
             "name": "gaussian_threshold_subpixel",
@@ -45,9 +43,7 @@ def detection_cases() -> list[dict[str, Any]]:
         }
     )
 
-    dark = draw_gaussian_blobs(
-        (60, 80), [(25.0, 30.0), (55.0, 30.0)], sigma=2.5, amplitude=-200, background=240
-    )
+    dark = draw_gaussian_blobs((60, 80), [(25.0, 30.0), (55.0, 30.0)], sigma=2.5, amplitude=-200, background=240)
     cases.append(
         {
             "name": "dark_invert",
@@ -59,9 +55,7 @@ def detection_cases() -> list[dict[str, Any]]:
         }
     )
 
-    mode_frame = draw_gaussian_blobs(
-        (80, 110), [(30.4, 32.2), (78.1, 48.7)], sigma=3.0, amplitude=210, background=8
-    )
+    mode_frame = draw_gaussian_blobs((80, 110), [(30.4, 32.2), (78.1, 48.7)], sigma=3.0, amplitude=210, background=8)
     cases.append(
         {
             "name": "otsu",
@@ -106,9 +100,7 @@ def detection_cases() -> list[dict[str, Any]]:
         }
     )
 
-    roi_frame = draw_gaussian_blobs(
-        (80, 100), [(20.25, 20.5), (70.4, 45.2)], sigma=2.2, amplitude=220, background=5
-    )
+    roi_frame = draw_gaussian_blobs((80, 100), [(20.25, 20.5), (70.4, 45.2)], sigma=2.2, amplitude=220, background=5)
     cases.append(
         {
             "name": "roi_subpixel",
@@ -132,9 +124,7 @@ def detection_cases() -> list[dict[str, Any]]:
             "name": "split_touching",
             "frame": split_frame,
             "frame_index": 0,
-            "params": _det_params(
-                threshold=40, min_area=10, max_area=5000, split_enabled=True, split_radius=8.0
-            ),
+            "params": _det_params(threshold=40, min_area=10, max_area=5000, split_enabled=True, split_radius=8.0),
             "roi": None,
             "preview": True,
         }
@@ -158,9 +148,7 @@ def detection_cases() -> list[dict[str, Any]]:
                 "name": f"binary_connectivity_inv_{int(inv)}",
                 "frame": diag.copy(),
                 "frame_index": 0,
-                "params": _det_params(
-                    threshold=128, invert=inv, min_area=1, max_area=10000, subpixel=False
-                ),
+                "params": _det_params(threshold=128, invert=inv, min_area=1, max_area=10000, subpixel=False),
                 "roi": None,
                 "preview": True,
             }
@@ -186,9 +174,7 @@ def detection_cases() -> list[dict[str, Any]]:
             "name": "dense_fallback",
             "frame": dense,
             "frame_index": 0,
-            "params": _det_params(
-                threshold=128, min_area=4, max_area=400, subpixel=False
-            ),
+            "params": _det_params(threshold=128, min_area=4, max_area=400, subpixel=False),
             "roi": None,
             "preview": True,
         }
@@ -215,9 +201,7 @@ def detection_cases() -> list[dict[str, Any]]:
             "name": "morphology_close",
             "frame": close_frame,
             "frame_index": 0,
-            "params": _det_params(
-                threshold=128, min_area=50, max_area=5000, closing_size=3, subpixel=False
-            ),
+            "params": _det_params(threshold=128, min_area=50, max_area=5000, closing_size=3, subpixel=False),
             "roi": None,
             "preview": True,
         }
@@ -229,9 +213,7 @@ def detection_cases() -> list[dict[str, Any]]:
             "name": "flat_disks_split",
             "frame": np.repeat(disks[:, :, None], 3, axis=2),
             "frame_index": 0,
-            "params": _det_params(
-                min_area=5, max_area=2000, split_enabled=True, split_radius=5.5, subpixel=True
-            ),
+            "params": _det_params(min_area=5, max_area=2000, split_enabled=True, split_radius=5.5, subpixel=True),
             "roi": None,
             "preview": True,
         }
@@ -279,31 +261,21 @@ def _det(frame: int, points: list[tuple[float, float]]) -> DetectionFrame:
 def tracking_cases() -> list[dict[str, Any]]:
     cases: list[dict[str, Any]] = []
 
-    crossing = [
-        _det(frame, [(10.0 + 3.0 * frame, 30.0), (70.0 - 3.0 * frame, 30.0)])
-        for frame in range(21)
-    ]
+    crossing = [_det(frame, [(10.0 + 3.0 * frame, 30.0), (70.0 - 3.0 * frame, 30.0)]) for frame in range(21)]
     cases.append(
         {
             "name": "crossing",
             "frames": crossing,
-            "params": TrackingParams(
-                search_radius_px=20.0, max_missing_frames=5, min_confirm_frames=1
-            ),
+            "params": TrackingParams(search_radius_px=20.0, max_missing_frames=5, min_confirm_frames=1),
         }
     )
 
-    near_miss = [
-        _det(frame, [(10.0 + 4.0 * frame, 20.0), (10.0 + 4.0 * frame, 24.0)])
-        for frame in range(11)
-    ]
+    near_miss = [_det(frame, [(10.0 + 4.0 * frame, 20.0), (10.0 + 4.0 * frame, 24.0)]) for frame in range(11)]
     cases.append(
         {
             "name": "near_miss",
             "frames": near_miss,
-            "params": TrackingParams(
-                search_radius_px=20.0, max_missing_frames=5, min_confirm_frames=1
-            ),
+            "params": TrackingParams(search_radius_px=20.0, max_missing_frames=5, min_confirm_frames=1),
         }
     )
 
@@ -313,9 +285,7 @@ def tracking_cases() -> list[dict[str, Any]]:
         {
             "name": "gap_reconnect",
             "frames": gap,
-            "params": TrackingParams(
-                search_radius_px=10.0, max_missing_frames=6, min_confirm_frames=1
-            ),
+            "params": TrackingParams(search_radius_px=10.0, max_missing_frames=6, min_confirm_frames=1),
         }
     )
 
@@ -341,9 +311,7 @@ def tracking_cases() -> list[dict[str, Any]]:
 
     rng = np.random.default_rng(123)
     n_particles = 40
-    starts = np.column_stack(
-        [rng.uniform(20.0, 300.0, n_particles), rng.uniform(20.0, 220.0, n_particles)]
-    )
+    starts = np.column_stack([rng.uniform(20.0, 300.0, n_particles), rng.uniform(20.0, 220.0, n_particles)])
     velocities = rng.uniform(-1.5, 1.5, (n_particles, 2))
     many = []
     for frame in range(25):
@@ -359,9 +327,7 @@ def tracking_cases() -> list[dict[str, Any]]:
         {
             "name": "many_particles",
             "frames": many,
-            "params": TrackingParams(
-                search_radius_px=20.0, max_missing_frames=5, min_confirm_frames=1
-            ),
+            "params": TrackingParams(search_radius_px=20.0, max_missing_frames=5, min_confirm_frames=1),
         }
     )
     return cases

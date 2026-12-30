@@ -12,28 +12,24 @@ from qtracker.core.errors import (
     ProjectError,
     ProjectVersionError,
 )
-from qtracker.core.models import Calibration, FrameRange, ROI, TrackSet, VideoMeta
+from qtracker.core.models import ROI, Calibration, FrameRange, TrackSet, VideoMeta
 from qtracker.core.params import AnalysisParams, DetectionMode, DetectionParams, DisplaySettings
 from qtracker.core.project import (
     ProjectData,
     SourceStatus,
     autosave_path,
     load_project,
-    locate_source,
     migrate_json_schema,
     save_project,
     source_fingerprint,
     write_autosave,
 )
 from tests.fixtures.synthetic_tracks import random_track_set
-from tests.fixtures.video_factory import make_av_video, make_video
+from tests.fixtures.video_factory import make_video
 
 
 def _make_data(tmp_path: Path, *, with_source: bool = True):
-    if with_source:
-        video = make_video(tmp_path / "clip.avi", width=64, height=48, frame_count=6, fps=10)
-    else:
-        video = None
+    video = make_video(tmp_path / "clip.avi", width=64, height=48, frame_count=6, fps=10) if with_source else None
     meta = VideoMeta(
         width=64,
         height=48,
@@ -126,9 +122,7 @@ def test_save_load_roundtrip(tmp_path):
     assert out.frame_range == data.frame_range
     assert out.analysis_roi == data.analysis_roi
     assert out.export_roi == data.export_roi
-    expected_params = data.params.model_copy(
-        update={"roi": data.analysis_roi, "frame_range": data.frame_range}
-    )
+    expected_params = data.params.model_copy(update={"roi": data.analysis_roi, "frame_range": data.frame_range})
     assert out.params == expected_params
     assert out.calibration == data.calibration
     assert out.display == data.display
@@ -501,7 +495,6 @@ def test_autosave_helpers_and_fingerprint(tmp_path):
 
 
 def test_large_trackset_project_roundtrip(tmp_path):
-    import io
 
     rng = np.random.default_rng(123)
     n_tracks = 150

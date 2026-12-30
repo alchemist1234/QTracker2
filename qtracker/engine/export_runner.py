@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import time
@@ -61,9 +62,7 @@ def export_video(task, options: VideoExportOptions) -> ExportResult:
         raise ExportError("frame_range 必须为 FrameRange")
     if options.fps is None or options.fps <= 0:
         raise ExportError(f"输出帧率必须大于 0: {options.fps}")
-    ext, codec, container_format, pix_fmt = resolve_video_codec(
-        output_path, options.video_codec
-    )
+    ext, codec, container_format, pix_fmt = resolve_video_codec(output_path, options.video_codec)
 
     source = None
     writer: PyAVVideoWriter | None = None
@@ -83,13 +82,9 @@ def export_video(task, options: VideoExportOptions) -> ExportResult:
             total_frames = int(source.ensure_index(cancel=cancel_for_source).frame_count)
         frame_range = options.frame_range
         if frame_range.start < 0 or frame_range.end > total_frames or frame_range.start >= frame_range.end:
-            raise ExportError(
-                f"导出帧范围 [{frame_range.start}, {frame_range.end}) 超出视频总帧数 {total_frames}"
-            )
+            raise ExportError(f"导出帧范围 [{frame_range.start}, {frame_range.end}) 超出视频总帧数 {total_frames}")
 
-        out_w, out_h = compute_output_size(
-            meta.width, meta.height, options.crop, options.scale, pix_fmt
-        )
+        out_w, out_h = compute_output_size(meta.width, meta.height, options.crop, options.scale, pix_fmt)
 
         overlay_enabled = bool(
             options.render_overlay
@@ -122,9 +117,7 @@ def export_video(task, options: VideoExportOptions) -> ExportResult:
         started = time.perf_counter()
         _report(task, 0.0, "导出视频")
 
-        for frame in source.frames(
-            frame_range.start, frame_range.end, cancel=cancel_for_source
-        ):
+        for frame in source.frames(frame_range.start, frame_range.end, cancel=cancel_for_source):
             _check(task)
             if frame.index < frame_range.start or frame.index >= frame_range.end:
                 continue
@@ -135,9 +128,7 @@ def export_video(task, options: VideoExportOptions) -> ExportResult:
                     options.display,
                     options.calibration,
                     options.timebase,
-                    view=ViewState(
-                        filter_ids=options.filter_ids if options.filter_ids else None
-                    ),
+                    view=ViewState(filter_ids=options.filter_ids if options.filter_ids else None),
                 )
                 rgb = render_offscreen(
                     frame.rgb,
@@ -149,13 +140,11 @@ def export_video(task, options: VideoExportOptions) -> ExportResult:
             else:
                 if options.crop is not None:
                     crop = options.crop
-                    background = frame.rgb[crop.y:crop.y1, crop.x:crop.x1]
+                    background = frame.rgb[crop.y : crop.y1, crop.x : crop.x1]
                 else:
                     background = frame.rgb
                 if background.shape[0] != out_h or background.shape[1] != out_w:
-                    interpolation = (
-                        cv2.INTER_AREA if options.scale < 1.0 else cv2.INTER_LINEAR
-                    )
+                    interpolation = cv2.INTER_AREA if options.scale < 1.0 else cv2.INTER_LINEAR
                     rgb = cv2.resize(background, (out_w, out_h), interpolation=interpolation)
                 else:
                     rgb = np.ascontiguousarray(background)
@@ -166,9 +155,7 @@ def export_video(task, options: VideoExportOptions) -> ExportResult:
                 _report(task, min(1.0, written / expected_frames), "导出视频")
 
         if written != expected_frames:
-            logger.warning(
-                "导出实际帧数 (%s) 与期望帧数 (%s) 不一致", written, expected_frames
-            )
+            logger.warning("导出实际帧数 (%s) 与期望帧数 (%s) 不一致", written, expected_frames)
         _check(task)
         writer.close()
         writer = None
@@ -196,15 +183,11 @@ def export_video(task, options: VideoExportOptions) -> ExportResult:
         raise ExportError(f"导出视频失败: {exc}", cause=exc) from exc
     finally:
         if writer is not None:
-            try:
+            with contextlib.suppress(Exception):
                 writer.abort()
-            except Exception:
-                pass
         if source is not None:
-            try:
+            with contextlib.suppress(Exception):
                 source.close()
-            except Exception:
-                pass
         if not succeeded and temp_path.exists():
             try:
                 temp_path.unlink()

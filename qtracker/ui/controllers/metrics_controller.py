@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -76,10 +77,8 @@ class MetricsController(QObject):
         if track_set is None or len(track_set) == 0 or timebase is None or calibration is None:
             self._cancel_timers()
             if self._active_task_id is not None:
-                try:
+                with contextlib.suppress(Exception):
                     self._task_manager.cancel(self._active_task_id)
-                except Exception:
-                    pass
             self._token = object()
             was_computing = self._computing
             self._computing = False
@@ -138,7 +137,9 @@ class MetricsController(QObject):
         if self._active_task_id is not None:
             snapshot = self._task_manager.get(self._active_task_id)
             if snapshot is not None and snapshot.state not in (
-                TaskState.SUCCEEDED, TaskState.FAILED, TaskState.CANCELLED
+                TaskState.SUCCEEDED,
+                TaskState.FAILED,
+                TaskState.CANCELLED,
             ):
                 self._task_manager.cancel(self._active_task_id)
                 self._retry.start()
@@ -162,6 +163,7 @@ class MetricsController(QObject):
             )
         except Exception as exc:
             from qtracker.engine.tasks import TaskConflictError
+
             if isinstance(exc, TaskConflictError):
                 self._retry.start()
                 return
@@ -196,10 +198,8 @@ class MetricsController(QObject):
     def clear(self) -> None:
         self._cancel_timers()
         if self._active_task_id is not None:
-            try:
+            with contextlib.suppress(Exception):
                 self._task_manager.cancel(self._active_task_id)
-            except Exception:
-                pass
         was_computing = self._computing
         had_metrics = self._metrics is not None
         self._track_set = None

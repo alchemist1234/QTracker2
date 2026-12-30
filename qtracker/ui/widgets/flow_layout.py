@@ -58,9 +58,7 @@ class FlowLayout(QLayout):
 
     def _do_layout(self, rect: QRect, *, test_only: bool) -> int:
         margins = self.contentsMargins()
-        effective = rect.adjusted(
-            margins.left(), margins.top(), -margins.right(), -margins.bottom()
-        )
+        effective = rect.adjusted(margins.left(), margins.top(), -margins.right(), -margins.bottom())
         x = effective.x()
         y = effective.y()
         line_height = 0

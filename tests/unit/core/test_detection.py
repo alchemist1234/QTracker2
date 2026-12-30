@@ -10,19 +10,19 @@ from tests.fixtures.synthetic_images import draw_gaussian_blobs
 
 
 def _params(**kwargs) -> DetectionParams:
-    defaults = dict(
-        mode=DetectionMode.THRESHOLD,
-        threshold=128,
-        min_area=10,
-        max_area=5000,
-        subpixel=True,
-    )
+    defaults = {
+        "mode": DetectionMode.THRESHOLD,
+        "threshold": 128,
+        "min_area": 10,
+        "max_area": 5000,
+        "subpixel": True,
+    }
     defaults.update(kwargs)
     return DetectionParams(**defaults)
 
 
 def _nearest_center(xs, ys, target):
-    distances = [np.hypot(x - target[0], y - target[1]) for x, y in zip(xs, ys)]
+    distances = [np.hypot(x - target[0], y - target[1]) for x, y in zip(xs, ys, strict=False)]
     return min(distances)
 
 
@@ -34,8 +34,7 @@ def test_threshold_mode_finds_gaussian_blobs_subpixel():
     assert len(detections) == 2
     for target in centers:
         distances = [
-            float(np.hypot(x - target[0], y - target[1]))
-            for x, y in zip(detections.xs, detections.ys)
+            float(np.hypot(x - target[0], y - target[1])) for x, y in zip(detections.xs, detections.ys, strict=False)
         ]
         assert min(distances) < 0.1
     assert detections.xs.dtype == np.float32
@@ -97,9 +96,7 @@ def test_area_filter_inclusive_bounds_and_morphology():
     frame2[10:20, 10:20] = 255
     frame2[10:20, 21:31] = 255
     assert len(DetectionPipeline(_params(min_area=50, max_area=5000)).detect(frame2, 0)) == 2
-    merged = DetectionPipeline(
-        _params(min_area=50, max_area=5000, closing_size=3)
-    ).detect(frame2, 0)
+    merged = DetectionPipeline(_params(min_area=50, max_area=5000, closing_size=3)).detect(frame2, 0)
     assert len(merged) == 1
     assert merged.areas[0] == pytest.approx(210, abs=15)
 
@@ -149,9 +146,7 @@ def test_background_correction_handles_illumination_gradient():
         seed=3,
     )
     # Fixed threshold without correction lets the bright gradient side dominate
-    uncorrected = DetectionPipeline(
-        _params(threshold=120, min_area=5, max_area=5000)
-    ).detect(frame, 0)
+    uncorrected = DetectionPipeline(_params(threshold=120, min_area=5, max_area=5000)).detect(frame, 0)
     assert len(uncorrected) != 2 or max(uncorrected.areas) > 500
     corrected = DetectionPipeline(
         _params(
@@ -173,15 +168,11 @@ def test_split_touching_particles_and_single_blob_not_split():
     split_radius = 8.0
     separation = 2 * split_radius * 0.8
     centers = [(30.0, 40.0), (30.0 + separation, 40.0)]
-    frame = draw_gaussian_blobs(
-        (80, 100), centers, sigma=4.0, amplitude=255, background=0
-    )
-    base = dict(threshold=40, min_area=10, max_area=5000, subpixel=True)
+    frame = draw_gaussian_blobs((80, 100), centers, sigma=4.0, amplitude=255, background=0)
+    base = {"threshold": 40, "min_area": 10, "max_area": 5000, "subpixel": True}
     without_split = DetectionPipeline(_params(**base)).detect(frame, 0)
     assert len(without_split) == 1
-    with_split = DetectionPipeline(
-        _params(**base, split_enabled=True, split_radius=split_radius)
-    )
+    with_split = DetectionPipeline(_params(**base, split_enabled=True, split_radius=split_radius))
     preview = with_split.preview(frame, 0)
     assert len(preview.detections) == 2
     assert preview.counts["split"] >= 1
@@ -189,9 +180,7 @@ def test_split_touching_particles_and_single_blob_not_split():
         assert _nearest_center(preview.detections.xs, preview.detections.ys, target) < 1.5
 
     single = draw_gaussian_blobs((60, 60), [(30.0, 30.0)], sigma=6.0, amplitude=255, background=0)
-    single_result = DetectionPipeline(
-        _params(**base, split_enabled=True, split_radius=split_radius)
-    ).detect(single, 0)
+    single_result = DetectionPipeline(_params(**base, split_enabled=True, split_radius=split_radius)).detect(single, 0)
     assert len(single_result) == 1
 
 
@@ -256,5 +245,5 @@ def test_gradient_mode_matches_legacy_reference_with_tolerance():
 def test_pipeline_rejects_invalid_params():
     with pytest.raises(CoreValidationError):
         DetectionPipeline("not-params")  # type: ignore[arg-type]
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError):
         _params(gaussian_blur=2)

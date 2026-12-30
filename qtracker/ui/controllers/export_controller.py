@@ -85,7 +85,9 @@ class ExportController(QObject):
             return
         suffix = Path(options.output_path).suffix.lower().lstrip(".")
         video_format = suffix if suffix in ("mp4", "mov", "avi", "webm") else settings.export_defaults.video_format
-        quality = options.quality if options.quality in ("high", "medium", "low") else settings.export_defaults.video_quality
+        quality = (
+            options.quality if options.quality in ("high", "medium", "low") else settings.export_defaults.video_quality
+        )
         settings.export_defaults = ExportDefaults(
             video_format=video_format,
             video_quality=quality,
@@ -118,7 +120,9 @@ class ExportController(QObject):
         if self._video_task_id is not None:
             snapshot = self._task_manager.get(self._video_task_id)
             if snapshot is not None and snapshot.state not in (
-                TaskState.SUCCEEDED, TaskState.FAILED, TaskState.CANCELLED
+                TaskState.SUCCEEDED,
+                TaskState.FAILED,
+                TaskState.CANCELLED,
             ):
                 self.sig_export_failed.emit("video", "已有视频导出任务正在运行")
                 return None
@@ -168,7 +172,7 @@ class ExportController(QObject):
             fmt = args[1] if len(args) > 1 else kwargs.get("fmt")
             include_summary = args[2] if len(args) > 2 else kwargs.get("include_summary", True)
             output_path = args[3] if len(args) > 3 else kwargs.get("output_path", kwargs.get("path"))
-            if isinstance(fmt, DataExportFormat) or isinstance(fmt, str):
+            if isinstance(fmt, (DataExportFormat, str)):
                 fmt_val = fmt
             else:
                 fmt_val = getattr(document_controller.app_settings.export_defaults, "data_format", "csv")
@@ -197,7 +201,9 @@ class ExportController(QObject):
         if self._data_task_id is not None:
             snapshot = self._task_manager.get(self._data_task_id)
             if snapshot is not None and snapshot.state not in (
-                TaskState.SUCCEEDED, TaskState.FAILED, TaskState.CANCELLED
+                TaskState.SUCCEEDED,
+                TaskState.FAILED,
+                TaskState.CANCELLED,
             ):
                 self.sig_export_failed.emit("data", "已有数据导出任务正在运行")
                 return None

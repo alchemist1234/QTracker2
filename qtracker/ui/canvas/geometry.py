@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Sequence
 
 from qtracker.core.models import ROI
 
@@ -29,7 +29,7 @@ class ViewTransform:
         image_size: tuple[float, float] | Sequence[float],
         view_size: tuple[float, float] | Sequence[float],
         margin: float = 0.98,
-    ) -> "ViewTransform":
+    ) -> ViewTransform:
         iw, ih = float(image_size[0]), float(image_size[1])
         vw, vh = float(view_size[0]), float(view_size[1])
         if iw <= 0 or ih <= 0 or vw <= 0 or vh <= 0:
@@ -64,13 +64,11 @@ def hit_test_particles(
     for track_id, x, y in points:
         vx, vy = transform.to_view(float(x), float(y))
         d2 = (vx - px) ** 2 + (vy - py) ** 2
-        if d2 <= threshold_sq:
-            if (
-                d2 < best_dist_sq - 1e-12
-                or (abs(d2 - best_dist_sq) <= 1e-12 and (best_id is None or track_id < best_id))
-            ):
-                best_dist_sq = d2
-                best_id = int(track_id)
+        if d2 <= threshold_sq and (
+            d2 < best_dist_sq - 1e-12 or (abs(d2 - best_dist_sq) <= 1e-12 and (best_id is None or track_id < best_id))
+        ):
+            best_dist_sq = d2
+            best_id = int(track_id)
     return best_id
 
 
@@ -125,16 +123,10 @@ def clamp_move_delta(
 
     lo_x, hi_x = -min_x_val, max_x - max_x_val
     lo_y, hi_y = -min_y_val, max_y - max_y_val
-    if lo_x <= hi_x:
-        dx = min(max(dx, lo_x), hi_x)
-    else:
-        # Points already span wider than the image; keep relative motion at 0
-        # as close to valid as possible.
-        dx = 0.0
-    if lo_y <= hi_y:
-        dy = min(max(dy, lo_y), hi_y)
-    else:
-        dy = 0.0
+    # Points already span wider than the image; keep relative motion at 0
+    # as close to valid as possible.
+    dx = min(max(dx, lo_x), hi_x) if lo_x <= hi_x else 0.0
+    dy = min(max(dy, lo_y), hi_y) if lo_y <= hi_y else 0.0
     return dx, dy
 
 

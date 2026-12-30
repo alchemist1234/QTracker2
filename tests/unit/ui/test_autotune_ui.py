@@ -24,9 +24,7 @@ from tests.fixtures.video_factory import make_video
 
 
 def _make_window(tmp_path, qtbot, **settings_kwargs):
-    settings = AppSettings(
-        **{"auto_analyze_on_open": False, "auto_preview": False, **settings_kwargs}
-    )
+    settings = AppSettings(**{"auto_analyze_on_open": False, "auto_preview": False, **settings_kwargs})
     ctrl = DocumentController(
         app_settings=settings,
         app_settings_path=tmp_path / "settings.json",
@@ -180,7 +178,8 @@ def test_canvas_sample_pick_click_and_drag(qapp, qtbot):
 
 
 def test_sample_pick_mode_can_be_cancelled(qapp, qtbot, tmp_path):
-    from PySide6.QtCore import QPoint, Qt as QtCore
+    from PySide6.QtCore import QPoint
+    from PySide6.QtCore import Qt as QtCore
     from PySide6.QtTest import QTest
 
     window, ctrl = _make_window(tmp_path, qtbot)
@@ -322,7 +321,7 @@ def test_preview_diagnostic_fix_applied_in_window(qapp, qtbot, tmp_path):
         video = make_video(tmp_path / "v.avi", width=160, height=120, frame_count=5, fps=10, pattern="blobs")
         _open_video_ui(qtbot, window, ctrl, video)
         # Set parameters that detect candidates but reject all due to huge min_area
-        bad = AnalysisParams(
+        AnalysisParams(
             detection=DetectionParams(
                 mode=DetectionMode.OTSU,
                 invert=False,

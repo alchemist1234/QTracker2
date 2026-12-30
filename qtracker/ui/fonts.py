@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+
 from PySide6.QtGui import QFont
 
 from qtracker.render import DEFAULT_FONT_FALLBACKS, resolve_ui_font
@@ -23,8 +25,6 @@ def apply_default_font(app, family: str = "") -> str:
     if app is not None:
         font = QFont(chosen)
         font.setPointSize(10)
-        try:
+        with contextlib.suppress(Exception):
             app.setFont(font)
-        except Exception:
-            pass
     return chosen

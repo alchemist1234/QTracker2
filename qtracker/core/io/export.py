@@ -8,8 +8,8 @@ import logging
 import os
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from enum import Enum
+from datetime import UTC, datetime
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -24,7 +24,7 @@ from qtracker.core.timebase import TimeBase
 logger = logging.getLogger(__name__)
 
 
-class DataExportFormat(str, Enum):
+class DataExportFormat(StrEnum):
     CSV = "csv"
     JSON = "json"
     XLSX = "xlsx"
@@ -83,6 +83,7 @@ class ExportDataResult:
 def xlsx_available() -> bool:
     try:
         import openpyxl  # noqa: F401
+
         return True
     except Exception:
         return False
@@ -230,7 +231,7 @@ def _write_csv(path: Path, metrics: MetricsResult, options: DataExportOptions, t
         writer = csv.writer(handle)
         writer.writerow(_headers(metrics, options.write_units))
         total = len(slices)
-        for idx, (tid, start, end) in enumerate(slices):
+        for idx, (_tid, start, end) in enumerate(slices):
             _check(task)
             for i in range(start, end):
                 row = _observation_row(metrics, i)
@@ -257,7 +258,7 @@ def _json_observation(metrics: MetricsResult, index: int) -> dict[str, Any]:
         "speed",
         "angle_deg",
     ]
-    return dict(zip(keys, row))
+    return dict(zip(keys, row, strict=False))
 
 
 def _json_summary(summary) -> dict[str, Any]:
@@ -274,14 +275,14 @@ def _json_summary(summary) -> dict[str, Any]:
         "max_speed",
     ]
     row = _summary_row(summary)
-    return dict(zip(keys, row))
+    return dict(zip(keys, row, strict=False))
 
 
 def _write_json(path: Path, metrics: MetricsResult, options: DataExportOptions, task, slices, tracks_count: int) -> int:
     rows_written = 0
     payload: dict[str, Any] = {
         "schema_version": 1,
-        "exported_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+        "exported_at": datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
         "units": {
             "space": metrics.units.space,
             "speed": metrics.units.speed,
@@ -325,7 +326,7 @@ def _write_xlsx(path: Path, metrics: MetricsResult, options: DataExportOptions, 
     ws_obs.append(headers)
     rows_written = 0
     total = len(slices)
-    for idx, (tid, start, end) in enumerate(slices):
+    for idx, (_tid, start, end) in enumerate(slices):
         _check(task)
         for i in range(start, end):
             row = _observation_row(metrics, i)
@@ -335,7 +336,7 @@ def _write_xlsx(path: Path, metrics: MetricsResult, options: DataExportOptions, 
     if options.include_summary:
         ws_tracks = workbook.create_sheet("Tracks")
         ws_tracks.append(_summary_headers(metrics, options.write_units))
-        for idx, (tid, _start, _end) in enumerate(slices):
+        for _idx, (tid, _start, _end) in enumerate(slices):
             _check(task)
             summary = metrics.summaries.get(tid)
             if summary is not None:

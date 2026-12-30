@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import math
 import re
 import threading
+from collections.abc import Iterator
 from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any
 
 import av
 import numpy as np
@@ -58,7 +60,7 @@ def _rotation_from_value(value: Any) -> int | None:
     if value is None:
         return None
     if hasattr(value, "rotation"):
-        rotation = getattr(value, "rotation")
+        rotation = value.rotation
         if rotation is not None:
             return normalize_rotation(rotation)
     if isinstance(value, dict):
@@ -189,9 +191,7 @@ class PyAVSource(VideoSource):
         if raw_width <= 0 or raw_height <= 0:
             raise UnsupportedVideoError(f"无法读取视频尺寸: {self.path}")
 
-        rotation = detect_rotation(
-            getattr(stream, "metadata", None), getattr(stream, "side_data", None)
-        )
+        rotation = detect_rotation(getattr(stream, "metadata", None), getattr(stream, "side_data", None))
         if rotation in (90, 270):
             width, height = raw_height, raw_width
         else:
@@ -251,9 +251,7 @@ class PyAVSource(VideoSource):
     def frame_pts(self) -> np.ndarray | None:
         return self._frame_pts
 
-    def set_precomputed_index(
-        self, index: VideoIndex, frame_pts: np.ndarray | None = None
-    ) -> None:
+    def set_precomputed_index(self, index: VideoIndex, frame_pts: np.ndarray | None = None) -> None:
         """Install an already-built index (and optional packet PTS map).
 
         Lets workers seek into their chunk without re-demuxing the whole file.
@@ -374,11 +372,7 @@ class PyAVSource(VideoSource):
                 merged[pts] = merged.get(pts, False) or is_key
             packets = sorted(merged.items(), key=lambda item: item[0])
             pts_array = np.asarray([pts for pts, _ in packets], dtype=np.int64)
-            keyframes = [
-                index
-                for index, (_, is_key) in enumerate(packets)
-                if is_key
-            ]
+            keyframes = [index for index, (_, is_key) in enumerate(packets) if is_key]
             keyframes = sorted(set(keyframes) | {0}) if len(pts_array) > 0 else []
             keyframes_array = np.asarray(keyframes, dtype=np.int32)
 
@@ -415,10 +409,8 @@ class PyAVSource(VideoSource):
             raise DecodeError(f"构建视频索引失败: {self.path} ({exc})", cause=exc) from exc
         finally:
             if container is not None:
-                try:
+                with contextlib.suppress(Exception):
                     container.close()
-                except Exception:
-                    pass
 
     # ----- frame decoding ------------------------------------------------
     def _convert_frame(self, raw_frame, frame_index: int) -> Frame:
@@ -489,7 +481,12 @@ class PyAVSource(VideoSource):
                         raise UnsupportedVideoError(f"文件不包含视频流: {self.path}")
                     stream = streams[0]
                     local_index = 0
-                    if start > 0 and self._index is not None and self._frame_pts is not None and self._index.time_base is not None:
+                    if (
+                        start > 0
+                        and self._index is not None
+                        and self._frame_pts is not None
+                        and self._index.time_base is not None
+                    ):
                         keyframes = self._index.keyframes
                         position = int(np.searchsorted(keyframes, start, side="right")) - 1
                         position = max(0, position)
@@ -525,15 +522,11 @@ class PyAVSource(VideoSource):
                 except (OperationCancelled, QTrackerError):
                     raise
                 except Exception as exc:
-                    raise DecodeError(
-                        f"解码视频帧失败: {self.path} ({exc})", cause=exc
-                    ) from exc
+                    raise DecodeError(f"解码视频帧失败: {self.path} ({exc})", cause=exc) from exc
             finally:
                 if local_container is not None:
-                    try:
+                    with contextlib.suppress(Exception):
                         local_container.close()
-                    except Exception:
-                        pass
 
         return generator()
 
@@ -541,16 +534,12 @@ class PyAVSource(VideoSource):
         if self._decode_iter is not None:
             close = getattr(self._decode_iter, "close", None)
             if close is not None:
-                try:
+                with contextlib.suppress(Exception):
                     close()
-                except Exception:
-                    pass
             self._decode_iter = None
         if self._container is not None:
-            try:
+            with contextlib.suppress(Exception):
                 self._container.close()
-            except Exception:
-                pass
         self._container = None
         self._stream = None
 
@@ -583,10 +572,8 @@ class PyAVSource(VideoSource):
             self._decoder_index = start_index
         except Exception as exc:
             if container is not None:
-                try:
+                with contextlib.suppress(Exception):
                     container.close()
-                except Exception:
-                    pass
             self._container = None
             self._stream = None
             if isinstance(exc, QTrackerError):
@@ -604,9 +591,7 @@ class PyAVSource(VideoSource):
             except Exception as exc:
                 self._current_frame = None
                 self._current_index = -1
-                raise DecodeError(
-                    f"解码视频帧 {index} 失败: {self.path} ({exc})", cause=exc
-                ) from exc
+                raise DecodeError(f"解码视频帧 {index} 失败: {self.path} ({exc})", cause=exc) from exc
             frame_index = None
             if (self._pts_to_index is not None or self._frame_pts is not None) and raw_frame.pts is not None:
                 frame_index = self._frame_index_from_pts(int(raw_frame.pts))
@@ -634,15 +619,9 @@ class PyAVSource(VideoSource):
         if self._index is None and (index > 0 or self.meta.frame_count is None):
             self.ensure_index()
         if self.meta.frame_count is not None and index >= self.meta.frame_count:
-            raise FrameOutOfRangeError(
-                f"帧号超出视频范围: {index} >= {self.meta.frame_count}"
-            )
+            raise FrameOutOfRangeError(f"帧号超出视频范围: {index} >= {self.meta.frame_count}")
 
-        if (
-            self._current_frame is not None
-            and self._decode_iter is not None
-            and 0 < index - self._current_index <= 32
-        ):
+        if self._current_frame is not None and self._decode_iter is not None and 0 < index - self._current_index <= 32:
             return self._advance_to(index)
 
         self._restart(index)
@@ -654,7 +633,5 @@ class PyAVSource(VideoSource):
         self._current_index = -1
 
     def __del__(self):  # pragma: no cover - best effort cleanup
-        try:
+        with contextlib.suppress(Exception):
             self.close()
-        except Exception:
-            pass

@@ -4,7 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from qtracker.core.errors import CoreValidationError
-from qtracker.core.models import FrameRange, ROI, VideoMeta
+from qtracker.core.models import ROI, FrameRange, VideoMeta
 from qtracker.core.params import (
     AnalysisParams,
     BilateralParams,
@@ -25,7 +25,9 @@ def test_default_params_and_json_roundtrip():
     assert params.roi is None and params.frame_range is None
 
     params = AnalysisParams(
-        detection=DetectionParams(mode=DetectionMode.OTSU, gaussian_blur=3, bilateral=BilateralParams(diameter=5, enabled=True)),
+        detection=DetectionParams(
+            mode=DetectionMode.OTSU, gaussian_blur=3, bilateral=BilateralParams(diameter=5, enabled=True)
+        ),
         tracking=TrackingParams(search_radius_px=25.5, max_missing_frames=10),
         roi=ROI(1, 2, 10, 20),
         frame_range=FrameRange(3, 30),

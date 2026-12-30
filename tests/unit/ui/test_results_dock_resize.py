@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-
 from qtracker.core.config import AppSettings
 from qtracker.ui.controllers import DocumentController
 from qtracker.ui.main_window import MainWindow

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import math
 from dataclasses import dataclass
@@ -13,7 +14,7 @@ import av
 import numpy as np
 
 from qtracker.core.errors import ExportError
-from qtracker.core.models import Calibration, FrameRange, ROI, TrackSet
+from qtracker.core.models import ROI, Calibration, FrameRange, TrackSet
 from qtracker.core.params import DisplaySettings
 from qtracker.core.timebase import TimeBase
 
@@ -61,9 +62,7 @@ def encoder_available(codec: str) -> bool:
         return False
 
 
-def resolve_video_codec(
-    output_path: str | Path, requested_codec: str = "auto"
-) -> tuple[str, str, str, str]:
+def resolve_video_codec(output_path: str | Path, requested_codec: str = "auto") -> tuple[str, str, str, str]:
     """Return ``(extension, codec_name, container_format, pix_fmt)``."""
     output_path = Path(output_path)
     ext = output_path.suffix.lower()
@@ -232,9 +231,7 @@ class PyAVVideoWriter:
         if rgb.dtype != np.uint8 or rgb.ndim != 3 or rgb.shape[2] != 3:
             raise ExportError("待编码帧必须为 H×W×3 uint8 RGB")
         if rgb.shape[0] != self.height or rgb.shape[1] != self.width:
-            raise ExportError(
-                f"帧尺寸不匹配: 需要 {self.width}x{self.height}，实际 {rgb.shape[1]}x{rgb.shape[0]}"
-            )
+            raise ExportError(f"帧尺寸不匹配: 需要 {self.width}x{self.height}，实际 {rgb.shape[1]}x{rgb.shape[0]}")
         try:
             frame = av.VideoFrame.from_ndarray(np.ascontiguousarray(rgb), format="rgb24")
             if self.pix_fmt != "rgb24":
@@ -269,10 +266,8 @@ class PyAVVideoWriter:
             return
         self.closed = True
         if self._container is not None:
-            try:
+            with contextlib.suppress(Exception):
                 self._container.close()
-            except Exception:
-                pass
             self._container = None
 
 

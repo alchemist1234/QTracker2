@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import hashlib
-import os
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 
-from qtracker.core.models import Calibration, FrameRange, ROI, TrackSet, VideoMeta
+from qtracker.core.models import ROI, Calibration, FrameRange, TrackSet, VideoMeta
 from qtracker.core.params import AnalysisParams, DisplaySettings
 
 
@@ -160,8 +159,6 @@ def locate_source(
                         mismatch_path = child
 
     if mismatch_path is not None:
-        return mismatch_path, SourceStatus.MISMATCH, (
-            f"找到同名/原路径文件但内容与项目记录不匹配: {mismatch_path}"
-        )
+        return mismatch_path, SourceStatus.MISMATCH, (f"找到同名/原路径文件但内容与项目记录不匹配: {mismatch_path}")
     original = "; ".join(str(p) for p in _candidate_paths(manifest, project_path)) or "(无路径)"
     return None, SourceStatus.MISSING, f"找不到源视频文件: {original}"

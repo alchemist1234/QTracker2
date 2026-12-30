@@ -7,7 +7,7 @@ import pytest
 import tifffile
 
 from qtracker.core.detection import DetectionPipeline
-from qtracker.core.errors import DecodeError, FrameOutOfRangeError, OperationCancelled, UnsupportedVideoError
+from qtracker.core.errors import FrameOutOfRangeError, OperationCancelled, UnsupportedVideoError
 from qtracker.core.params import DetectionParams
 from qtracker.core.video import TiffStackSource, create_source
 

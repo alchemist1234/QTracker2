@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 from pathlib import Path
 
@@ -37,10 +38,7 @@ def translation_search_dirs() -> list[Path]:
 
 def translation_path(language: str, *, base: str = "qtracker") -> Path | None:
     language = resolve_language(language)
-    if language == "zh_CN":
-        names = [f"{base}_zh_CN.qm"]
-    else:
-        names = [f"{base}_en.qm"]
+    names = [f"{base}_zh_CN.qm"] if language == "zh_CN" else [f"{base}_en.qm"]
     for directory in translation_search_dirs():
         for name in names:
             candidate = directory / name
@@ -69,10 +67,8 @@ def install_translators(app: QCoreApplication | None, language: str | None = "sy
         return None, None
     old = getattr(app, "_qtracker_translators", [])
     for translator in old:
-        try:
+        with contextlib.suppress(Exception):
             app.removeTranslator(translator)
-        except Exception:
-            pass
     concrete = resolve_language(language)
     installed: list[QTranslator] = []
     app_translator: QTranslator | None = None
@@ -92,8 +88,8 @@ def install_translators(app: QCoreApplication | None, language: str | None = "sy
                 logger.warning("加载英文翻译失败: %s", path)
         else:
             logger.warning("找不到英文翻译文件 qtracker_en.qm")
-    setattr(app, "_qtracker_translators", installed)
-    setattr(app, "_qtracker_language", concrete)
+    app._qtracker_translators = installed
+    app._qtracker_language = concrete
     return app_translator, qt_translator
 
 

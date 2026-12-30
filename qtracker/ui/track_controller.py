@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from fractions import Fraction
-from typing import Iterable
 
 from PySide6.QtCore import QObject, Signal
 
 from qtracker.core.errors import CoreValidationError
-from qtracker.core.models import Calibration, ROI, TrackSet, VideoMeta
+from qtracker.core.models import ROI, Calibration, TrackSet, VideoMeta
 from qtracker.core.params import DisplaySettings
 from qtracker.core.render import DisplayList, ViewState, build_display_list
 from qtracker.core.timebase import TimeBase
@@ -66,9 +66,7 @@ class TrackController(QObject):
         if self.timebase is not None and self.timebase.fps > 0:
             return self.timebase
         if self.calibration.fps_override:
-            return TimeBase(
-                VideoMeta(width=1, height=1, fps=Fraction(self.calibration.fps_override), frame_count=None)
-            )
+            return TimeBase(VideoMeta(width=1, height=1, fps=Fraction(self.calibration.fps_override), frame_count=None))
         return TimeBase(VideoMeta(width=1, height=1, fps=Fraction(25, 1), frame_count=1))
 
     def next_particle_id(self) -> int:
@@ -86,10 +84,7 @@ class TrackController(QObject):
         else:
             self.timebase = None
         size_changed = (
-            old_meta is None
-            or meta is None
-            or old_meta.width != meta.width
-            or old_meta.height != meta.height
+            old_meta is None or meta is None or old_meta.width != meta.width or old_meta.height != meta.height
         )
         if meta is not None and meta.frame_count is not None and meta.frame_count > 0:
             if self.current_frame >= meta.frame_count:
@@ -115,9 +110,13 @@ class TrackController(QObject):
             self.selection = new_selection
             self._selection_revision += 1
             self.sig_selection_changed.emit(self.selection)
-        if self.meta is not None and self.meta.frame_count is not None and self.meta.frame_count > 0:
-            if self.current_frame >= self.meta.frame_count:
-                self.current_frame = self.meta.frame_count - 1
+        if (
+            self.meta is not None
+            and self.meta.frame_count is not None
+            and self.meta.frame_count > 0
+            and self.current_frame >= self.meta.frame_count
+        ):
+            self.current_frame = self.meta.frame_count - 1
         self._invalidate_display_cache()
         self.sig_tracks_changed.emit()
 
@@ -128,10 +127,14 @@ class TrackController(QObject):
         if frame < 0:
             self.sig_error.emit(f"帧号不能为负: {frame}")
             return
-        if self.meta is not None and self.meta.frame_count is not None and self.meta.frame_count > 0:
-            if frame >= self.meta.frame_count:
-                self.sig_error.emit(f"帧号超出视频范围: {frame} >= {self.meta.frame_count}")
-                return
+        if (
+            self.meta is not None
+            and self.meta.frame_count is not None
+            and self.meta.frame_count > 0
+            and frame >= self.meta.frame_count
+        ):
+            self.sig_error.emit(f"帧号超出视频范围: {frame} >= {self.meta.frame_count}")
+            return
         if frame == self.current_frame:
             return
         self.current_frame = int(frame)
@@ -194,9 +197,7 @@ class TrackController(QObject):
         if self.meta is not None and (calibration.fps_override is not None or self.meta.fps > 0):
             index = self.timebase.index if self.timebase is not None else None
             try:
-                self.timebase = TimeBase(
-                    self.meta, index=index, fps_override=calibration.fps_override
-                )
+                self.timebase = TimeBase(self.meta, index=index, fps_override=calibration.fps_override)
             except ValueError as exc:
                 self._emit_error(exc)
         self._invalidate_display_cache()
@@ -216,9 +217,7 @@ class TrackController(QObject):
             if self.meta is not None and (
                 roi.x < 0 or roi.y < 0 or roi.x1 > self.meta.width or roi.y1 > self.meta.height
             ):
-                self.sig_error.emit(
-                    f"ROI {roi.to_list()} 超出视频画面 {self.meta.width}x{self.meta.height}"
-                )
+                self.sig_error.emit(f"ROI {roi.to_list()} 超出视频画面 {self.meta.width}x{self.meta.height}")
                 return
         if kind == "analysis":
             if self.analysis_roi == roi:
@@ -231,9 +230,7 @@ class TrackController(QObject):
         self.sig_roi_changed.emit()
 
     # ----- editing operations -------------------------------------------
-    def add_observation_at(
-        self, frame: int, x: float, y: float, track_id: int | None = None
-    ) -> int | None:
+    def add_observation_at(self, frame: int, x: float, y: float, track_id: int | None = None) -> int | None:
         target_id = self.next_particle_id() if track_id is None else int(track_id)
         try:
             edit_ops.set_observation(self.track_set, target_id, frame, x, y)
@@ -267,9 +264,7 @@ class TrackController(QObject):
                 return
         try:
             for raw_id, delta in delta_by_id.items():
-                edit_ops.move_observation(
-                    self.track_set, int(raw_id), int(frame), float(delta[0]), float(delta[1])
-                )
+                edit_ops.move_observation(self.track_set, int(raw_id), int(frame), float(delta[0]), float(delta[1]))
         except (CoreValidationError, ValueError) as exc:
             self._emit_error(exc)
             return
@@ -360,16 +355,12 @@ class TrackController(QObject):
             return
         changed_selection = False
         if int(old_id) in self.selection:
-            new_selection = frozenset(
-                int(new_id) if tid == int(old_id) else tid for tid in self.selection
-            )
+            new_selection = frozenset(int(new_id) if tid == int(old_id) else tid for tid in self.selection)
             self.selection = new_selection
             self._selection_revision += 1
             changed_selection = True
         if self.filter_ids is not None and int(old_id) in self.filter_ids:
-            self.filter_ids = frozenset(
-                int(new_id) if tid == int(old_id) else tid for tid in self.filter_ids
-            )
+            self.filter_ids = frozenset(int(new_id) if tid == int(old_id) else tid for tid in self.filter_ids)
             self._filter_revision += 1
         self._invalidate_display_cache()
         if changed_selection:
@@ -395,9 +386,7 @@ class TrackController(QObject):
             timebase.meta.height,
         )
         meta_key = (
-            None
-            if self.meta is None
-            else (self.meta.width, self.meta.height, self.meta.frame_count, self.meta.fps)
+            None if self.meta is None else (self.meta.width, self.meta.height, self.meta.frame_count, self.meta.fps)
         )
         key = (
             id(self.track_set),

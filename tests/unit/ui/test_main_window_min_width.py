@@ -42,7 +42,8 @@ def test_main_window_minimum_width_fits_compact_screen(qapp, qtbot, tmp_path):
         assert window.canvas.width() >= 120
 
         # Drag-expanding the sidebar is capped at its maximum width.
-        from PySide6.QtCore import QPoint, Qt as QtCore
+        from PySide6.QtCore import QPoint
+        from PySide6.QtCore import Qt as QtCore
         from PySide6.QtTest import QTest
 
         assert panel.maximumWidth() == 360
@@ -52,7 +53,9 @@ def test_main_window_minimum_width_fits_compact_screen(qapp, qtbot, tmp_path):
         center = handle.rect().center()
         QTest.mousePress(handle, QtCore.MouseButton.LeftButton, QtCore.KeyboardModifier.NoModifier, center)
         QTest.mouseMove(handle, QPoint(-500, center.y()))
-        QTest.mouseRelease(handle, QtCore.MouseButton.LeftButton, QtCore.KeyboardModifier.NoModifier, QPoint(-500, center.y()))
+        QTest.mouseRelease(
+            handle, QtCore.MouseButton.LeftButton, QtCore.KeyboardModifier.NoModifier, QPoint(-500, center.y())
+        )
         qapp.processEvents()
         assert panel.width() <= 360
         assert panel.width() >= 240

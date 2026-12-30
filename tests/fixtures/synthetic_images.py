@@ -24,9 +24,8 @@ def draw_gaussian_blobs(
         height, width = int(shape[0]), int(shape[1])
     rows, cols = np.mgrid[0:height, 0:width].astype(np.float64)
     image = np.full((height, width), float(background), dtype=np.float64)
-    if gradient:
-        if width > 1:
-            image += gradient * (cols / (width - 1))
+    if gradient and width > 1:
+        image += gradient * (cols / (width - 1))
     for cx, cy in centers:
         dist2 = (cols - float(cx)) ** 2 + (rows - float(cy)) ** 2
         image += float(amplitude) * np.exp(-dist2 / (2.0 * float(sigma) ** 2))

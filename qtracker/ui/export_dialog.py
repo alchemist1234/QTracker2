@@ -5,7 +5,6 @@ from __future__ import annotations
 from fractions import Fraction
 from pathlib import Path
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -28,9 +27,7 @@ from qtracker.core.errors import ExportError
 from qtracker.core.models import FrameRange
 from qtracker.core.video.writer import resolve_video_codec
 
-EXPORT_FILTER = (
-    "MP4 Video (*.mp4);;MOV Video (*.mov);;AVI Video (*.avi);;WebM Video (*.webm)"
-)
+EXPORT_FILTER = "MP4 Video (*.mp4);;MOV Video (*.mov);;AVI Video (*.avi);;WebM Video (*.webm)"
 
 
 class ExportVideoDialog(QDialog):
@@ -117,8 +114,7 @@ class ExportVideoDialog(QDialog):
 
         if source_fps is not None:
             lbl = QLabel(
-                f"源帧率: {float(source_fps):.4g} fps"
-                + (f"，共 {self._total_frames} 帧" if self._total_frames else "")
+                f"源帧率: {float(source_fps):.4g} fps" + (f"，共 {self._total_frames} 帧" if self._total_frames else "")
             )
             layout.addWidget(lbl)
 
@@ -148,9 +144,7 @@ class ExportVideoDialog(QDialog):
         start_dir = self.output_edit.text().strip()
         if not start_dir and self._source_path:
             start_dir = str(Path(self._source_path).with_name(Path(self._source_path).stem + "_export.mp4"))
-        path, _ = QFileDialog.getSaveFileName(
-            self, "导出视频", start_dir, EXPORT_FILTER
-        )
+        path, _ = QFileDialog.getSaveFileName(self, "导出视频", start_dir, EXPORT_FILTER)
         if path:
             self.output_edit.setText(path)
 
@@ -193,9 +187,7 @@ class ExportVideoDialog(QDialog):
             start = int(self.start_spin.value())
             end = int(self.end_spin.value())
             if start < 1 or end < start or end > self._total_frames:
-                self.error_label.setText(
-                    f"帧范围无效：请输入 1–{self._total_frames} 且起始 ≤ 结束"
-                )
+                self.error_label.setText(f"帧范围无效：请输入 1–{self._total_frames} 且起始 ≤ 结束")
                 return False
         elif self._total_frames <= 0:
             self.error_label.setText("尚未加载可导出的视频帧")

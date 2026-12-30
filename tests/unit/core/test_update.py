@@ -16,8 +16,6 @@ from qtracker.core.update import (
     DEFAULT_CACHE_TTL_SECONDS,
     GITHUB_ATOM_FEED,
     GITHUB_LATEST_API,
-    ReleaseAsset,
-    UpdateInfo,
     check_for_update,
     download_update,
     is_newer_version,
@@ -197,7 +195,7 @@ def test_download_update_verifies_checksum_and_progress(tmp_path):
     asset = info.asset_for(system="win32", machine="AMD64")
     data = b"installer bytes" * 1000
     digest = hashlib.sha256(data).hexdigest()
-    checksum_text = f"{digest}  {asset.name}\n".encode("utf-8")
+    checksum_text = f"{digest}  {asset.name}\n".encode()
     opener = FakeOpener(
         {
             asset.url: (data, {"Content-Length": str(len(data))}),
@@ -223,7 +221,7 @@ def test_download_update_verifies_checksum_and_progress(tmp_path):
     bad_opener = FakeOpener(
         {
             asset.url: (data, {"Content-Length": str(len(data))}),
-            "https://example.test/SHA256SUMS.txt": f"{'f' * 64}  {asset.name}\n".encode("utf-8"),
+            "https://example.test/SHA256SUMS.txt": f"{'f' * 64}  {asset.name}\n".encode(),
         }
     )
     with pytest.raises(UpdateError) as excinfo:
@@ -282,7 +280,7 @@ def test_download_update_cancellation_and_http_error(tmp_path):
 
 def test_download_update_cleans_part_on_incomplete_read_and_unexpected_error(tmp_path):
     info = parse_latest_release(_release_payload("v3.6.0"), "3.5.0")
-    asset = info.asset_for(system="win32", machine="AMD64")
+    info.asset_for(system="win32", machine="AMD64")
 
     class FailingResponse(FakeResponse):
         def __init__(self, exc: BaseException):
@@ -293,6 +291,7 @@ def test_download_update_cleans_part_on_incomplete_read_and_unexpected_error(tmp
             raise self._exc
 
     for exc in (http.client.IncompleteRead(b"partial"), RuntimeError("unexpected")):
+
         def opener(request, timeout=None, _exc=exc):
             return FailingResponse(_exc)
 
@@ -322,7 +321,7 @@ def _atom_feed(version: str = "v3.6.0", title: str = "QTracker 3.6.0") -> bytes:
     <content type="html">&lt;h2&gt;Changes&lt;/h2&gt;&lt;p&gt;Details for {version}&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Added Atom fallback&lt;/li&gt;&lt;li&gt;Cached updates&lt;/li&gt;&lt;/ul&gt;</content>
   </entry>
 </feed>
-""".encode("utf-8")
+""".encode()
 
 
 def test_parse_atom_feed_and_assets():
@@ -382,7 +381,9 @@ def test_check_for_update_falls_back_to_atom_on_api_failure():
     assert check_for_update("3.5.0", opener=bad_json_opener).latest_version == "3.6.0"
 
     # 404 means no release exists yet; no Atom request should be needed.
-    not_found_opener = FakeOpener({GITHUB_LATEST_API: urllib.error.HTTPError(GITHUB_LATEST_API, 404, "missing", {}, None)})
+    not_found_opener = FakeOpener(
+        {GITHUB_LATEST_API: urllib.error.HTTPError(GITHUB_LATEST_API, 404, "missing", {}, None)}
+    )
     with pytest.raises(UpdateError) as excinfo:
         check_for_update("3.5.0", opener=not_found_opener)
     assert excinfo.value.code == "update_no_release"

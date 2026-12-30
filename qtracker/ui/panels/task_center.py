@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import time
+import contextlib
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
-    QLabel,
     QListWidget,
     QListWidgetItem,
     QPushButton,
@@ -53,10 +52,8 @@ class TaskCenter(QWidget):
                 self._task_manager.sig_task_updated,
                 self._task_manager.sig_task_finished,
             ):
-                try:
+                with contextlib.suppress(Exception):
                     sig.disconnect(self._on_task_signal)
-                except Exception:
-                    pass
         self._task_manager = task_manager
         task_manager.sig_task_added.connect(self._on_task_signal)
         task_manager.sig_task_updated.connect(self._on_task_signal)
@@ -99,6 +96,7 @@ class TaskCenter(QWidget):
             if snapshot.error:
                 try:
                     from qtracker import app_paths
+
                     log_dir_label = self.tr("日志目录")
                     item.setToolTip(f"{snapshot.error}\n{log_dir_label}：{app_paths.logs_dir()}")
                 except Exception:

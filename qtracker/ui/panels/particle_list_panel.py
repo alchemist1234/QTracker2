@@ -159,9 +159,7 @@ class ParticleListPanel(QWidget):
             header_width = header.sectionSizeHint(index)
             cell_width = cell_metrics.horizontalAdvance(sample) + 8
             columns_total += max(28, header_width, cell_width)
-        scrollbar = self.style().pixelMetric(
-            QStyle.PixelMetric.PM_ScrollBarExtent, None, view.verticalScrollBar()
-        )
+        scrollbar = self.style().pixelMetric(QStyle.PixelMetric.PM_ScrollBarExtent, None, view.verticalScrollBar())
         margins = self.layout().contentsMargins()
         frame = view.frameWidth() * 2
         # Extra 4px keeps the last column clear of the scrollbar edge at high DPI.
@@ -172,6 +170,7 @@ class ParticleListPanel(QWidget):
         if selection_model is None:
             return
         from PySide6.QtCore import QItemSelectionModel
+
         selection_model.clearSelection()
         for tid in selection:
             row = self.model.row_for_track_id(tid)
@@ -184,9 +183,7 @@ class ParticleListPanel(QWidget):
 
     def set_track_set(self, track_set, metrics=None) -> None:
         self._apply_model_change(
-            lambda: self.model.set_track_set(
-                track_set, filter_ids=self._current_filter(), metrics=metrics
-            ),
+            lambda: self.model.set_track_set(track_set, filter_ids=self._current_filter(), metrics=metrics),
             fit_columns=True,
         )
         self._update_stats()
@@ -285,11 +282,13 @@ class ParticleListPanel(QWidget):
             ids = frozenset({tid})
         payload = {"selection": ids, "track_id": tid, "source": "particle_list"}
         menu = QMenu(self)
+
         def add(label, name, enabled=True):
             action = menu.addAction(label)
             action.setEnabled(enabled)
             action.triggered.connect(lambda _=False, n=name: self.sig_context_action.emit(n, payload))
             return action
+
         add(self.tr("删除轨迹"), "delete_tracks", bool(ids))
         add(self.tr("合并所选粒子"), "merge_selected", len(ids) >= 2)
         add(self.tr("重命名/改编号"), "relabel_track", bool(ids))

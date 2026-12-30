@@ -31,7 +31,7 @@ def _grid_centers(width: int = 512, height: int = 512, count: int = 40) -> list[
 
 
 def _metrics(xs, ys, truth, tol: float = 2.0) -> tuple[float, float, float | None]:
-    dets = [(float(x), float(y)) for x, y in zip(xs, ys)]
+    dets = [(float(x), float(y)) for x, y in zip(xs, ys, strict=False)]
     pairs = []
     for di, (dx, dy) in enumerate(dets):
         for ti, (tx, ty) in enumerate(truth):
@@ -107,8 +107,13 @@ def test_empty_and_saturated_inputs_return_without_crashing():
 def test_low_snr_scenarios_meet_quality_gates(name, sigma, amplitude, noise_std, seed, min_recall, min_precision):
     centers = _grid_centers()
     frame = draw_gaussian_blobs(
-        (512, 512), centers, sigma=sigma, amplitude=amplitude, background=18,
-        noise_std=noise_std, seed=seed,
+        (512, 512),
+        centers,
+        sigma=sigma,
+        amplitude=amplitude,
+        background=18,
+        noise_std=noise_std,
+        seed=seed,
     )
     result = autotune_parameters([frame])
     det = DetectionPipeline(result.params.detection).detect(frame, 0)
@@ -125,8 +130,13 @@ def test_touching_pairs_split_and_meet_quality_gate():
             cy = 60.0 + 90.0 * row
             centers.extend([(cx - 2.5, cy), (cx + 2.5, cy)])
     frame = draw_gaussian_blobs(
-        (512, 512), centers, sigma=3.0, amplitude=210.0, background=15,
-        noise_std=1.0, seed=701,
+        (512, 512),
+        centers,
+        sigma=3.0,
+        amplitude=210.0,
+        background=15,
+        noise_std=1.0,
+        seed=701,
     )
     result = autotune_parameters([frame])
     assert result.profile.touching_fraction >= 0.25

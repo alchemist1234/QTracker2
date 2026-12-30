@@ -38,7 +38,7 @@ class VideoMetaSchema(_Strict):
         return value
 
     @classmethod
-    def from_meta(cls, meta: VideoMeta) -> "VideoMetaSchema":
+    def from_meta(cls, meta: VideoMeta) -> VideoMetaSchema:
         return cls(
             width=meta.width,
             height=meta.height,

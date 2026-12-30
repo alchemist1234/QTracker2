@@ -40,10 +40,7 @@ class WheelGuardFilter(QObject):
             return False
         angle = event.angleDelta()
         pixel = event.pixelDelta()
-        if angle.x() != 0 and angle.y() == 0:
-            bar = parent.horizontalScrollBar()
-        else:
-            bar = parent.verticalScrollBar()
+        bar = parent.horizontalScrollBar() if angle.x() != 0 and angle.y() == 0 else parent.verticalScrollBar()
         if pixel.x() or pixel.y():
             delta_px = pixel.y() if pixel.y() else pixel.x()
             if delta_px:

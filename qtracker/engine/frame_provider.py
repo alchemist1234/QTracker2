@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import threading
 import time
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import replace
 from pathlib import Path
-from typing import Callable, Iterable, Sequence
 
 import numpy as np
 from PySide6.QtCore import QObject, Signal
@@ -59,9 +60,7 @@ class FrameProvider(QObject):
         self._stop = False
         self._worker_source: VideoSource | None = None
         self._worker_source_generation = -1
-        self._worker_thread = threading.Thread(
-            target=self._worker_loop, name="qtracker-frame-decoder", daemon=True
-        )
+        self._worker_thread = threading.Thread(target=self._worker_loop, name="qtracker-frame-decoder", daemon=True)
         self._worker_thread.start()
 
     # ----- properties ----------------------------------------------------
@@ -122,10 +121,8 @@ class FrameProvider(QObject):
             while self._worker_source is not None and time.monotonic() < deadline:
                 self._condition.wait(0.02)
         if old_index_task is not None and self._task_manager is not None:
-            try:
+            with contextlib.suppress(Exception):
                 self._task_manager.cancel(old_index_task)
-            except Exception:
-                pass
         self._cancel_fallback_index()
         self.sig_source_changed.emit(generation)
 
@@ -154,10 +151,8 @@ class FrameProvider(QObject):
             self._condition.notify_all()
 
         if old_index_task is not None and self._task_manager is not None:
-            try:
+            with contextlib.suppress(Exception):
                 self._task_manager.cancel(old_index_task)
-            except Exception:
-                pass
         self._cancel_fallback_index()
         self.sig_source_changed.emit(generation)
         self._submit_index_task(path, generation)
@@ -186,6 +181,7 @@ class FrameProvider(QObject):
     def _run_index_task(self, ctx, path: Path):
         source = self._source_factory(path)
         try:
+
             def progress(done: int, total: int) -> None:
                 if total and total > 0:
                     ctx.report(done / total, "读取视频索引")
@@ -265,9 +261,7 @@ class FrameProvider(QObject):
             path = self._path
         error = self._validate_index(index, meta)
         if error is not None:
-            self.sig_frame_failed.emit(
-                index if isinstance(index, int) else -1, generation, error
-            )
+            self.sig_frame_failed.emit(index if isinstance(index, int) else -1, generation, error)
             return
         index = int(index)
         if path is None or meta is None:
@@ -336,10 +330,8 @@ class FrameProvider(QObject):
     # ----- decode worker -------------------------------------------------
     def _close_worker_source(self) -> None:
         if self._worker_source is not None:
-            try:
+            with contextlib.suppress(Exception):
                 self._worker_source.close()
-            except Exception:
-                pass
         self._worker_source = None
         self._worker_source_generation = -1
 
@@ -361,12 +353,7 @@ class FrameProvider(QObject):
             while True:
                 action = None
                 with self._condition:
-                    while (
-                        not self._stop
-                        and not self._discard_source
-                        and self._urgent is None
-                        and not self._prefetch
-                    ):
+                    while not self._stop and not self._discard_source and self._urgent is None and not self._prefetch:
                         self._condition.wait()
                     if self._stop:
                         break
@@ -423,10 +410,8 @@ class FrameProvider(QObject):
             self._index_task_id = None
             self._condition.notify_all()
         if index_task is not None and self._task_manager is not None:
-            try:
+            with contextlib.suppress(Exception):
                 self._task_manager.cancel(index_task)
-            except Exception:
-                pass
         self._cancel_fallback_index()
         self._worker_thread.join(timeout=2.0)
         if self._worker_thread.is_alive():

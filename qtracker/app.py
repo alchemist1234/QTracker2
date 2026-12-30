@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import logging
 import multiprocessing
@@ -13,7 +14,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from qtracker import __version__, app_paths
-from qtracker.build_info import get_build_info, version_line
+from qtracker.build_info import version_line
 from qtracker.compat.legacy_config import first_run_migration
 from qtracker.core.config import load_app_settings, save_app_settings
 from qtracker.i18n import install_translators
@@ -63,6 +64,7 @@ def _load_settings(settings_path, *, log_level=None):
     if settings_existed:
         try:
             from qtracker.core.config import AppSettings as _AppSettings
+
             _AppSettings.model_validate(json.loads(settings_path.read_text(encoding="utf-8")))
         except Exception:
             corrupt_settings = True
@@ -212,10 +214,8 @@ def _show_migration_notice(window, controller, settings, warnings) -> None:
         "检测到旧版 QTracker 配置，已迁移为预设 legacy-v2 并调整以下行为：\n\n" + summary,
     )
     settings.pending_migration_notice = ""
-    try:
+    with contextlib.suppress(Exception):
         save_app_settings(controller.app_settings_path, settings)
-    except Exception:
-        pass
 
 
 if __name__ == "__main__":

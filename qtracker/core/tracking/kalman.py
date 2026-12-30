@@ -22,7 +22,7 @@ class Kalman2D:
             raise ValueError("process_noise 不能为负")
         if self.measurement_noise <= 0:
             raise ValueError("measurement_noise 必须大于 0")
-        self._r = self.measurement_noise ** 2
+        self._r = self.measurement_noise**2
         self._x = 0.0
         self._y = 0.0
         self._vx = 0.0

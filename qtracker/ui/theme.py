@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+
 from PySide6.QtCore import QObject, QSize, Qt, Signal
 from PySide6.QtGui import (
     QColor,
@@ -65,7 +67,6 @@ def _is_dark_system(app: QApplication) -> bool:
         return False
 
 
-
 def _set_disabled_text(palette: QPalette, color: QColor) -> None:
     for role in (
         QPalette.ColorRole.WindowText,
@@ -74,6 +75,7 @@ def _set_disabled_text(palette: QPalette, color: QColor) -> None:
         QPalette.ColorRole.ToolTipText,
     ):
         palette.setColor(QPalette.ColorGroup.Disabled, role, color)
+
 
 def _light_palette() -> QPalette:
     palette = QPalette()
@@ -130,10 +132,8 @@ def _refresh_widget_styles(app: QApplication) -> None:
             widget.update()
         except TypeError:
             # QAbstractItemView.update takes a QModelIndex argument.
-            try:
+            with contextlib.suppress(Exception):
                 widget.viewport().update()
-            except Exception:
-                pass
         except Exception:
             pass
 
@@ -182,9 +182,7 @@ def _icon_source(name: str) -> tuple[QImage, bool]:
                 color = image.pixelColor(x, y)
                 if color.alpha() < 16:
                     continue
-                if max(color.red(), color.green(), color.blue()) - min(
-                    color.red(), color.green(), color.blue()
-                ) > 24:
+                if max(color.red(), color.green(), color.blue()) - min(color.red(), color.green(), color.blue()) > 24:
                     monochrome = False
                     break
             if not monochrome:
@@ -297,10 +295,8 @@ def install_system_theme_watcher(app: QApplication, mode: str) -> SystemThemeWat
             old.set_mode(mode)
             return old
         except Exception:
-            try:
+            with contextlib.suppress(Exception):
                 old.deleteLater()
-            except Exception:
-                pass
     watcher = SystemThemeWatcher(app, mode)
-    setattr(app, "_theme_watcher", watcher)
+    app._theme_watcher = watcher
     return watcher

@@ -46,7 +46,10 @@ def test_view_menu_result_and_messages_icons_match_size(qapp, qtbot, tmp_path):
     try:
         assert not window.action_messages.icon().isNull()
         assert not window.action_results.icon().isNull()
-        assert window.action_messages.icon().pixmap(24, 24).toImage() != window.action_results.icon().pixmap(24, 24).toImage()
+        assert (
+            window.action_messages.icon().pixmap(24, 24).toImage()
+            != window.action_results.icon().pixmap(24, 24).toImage()
+        )
         # The result glyph should fill a similar proportion of its canvas as
         # other menu icons (previously its artwork was too small).
         from PySide6.QtGui import QImage
@@ -82,10 +85,7 @@ def test_about_dialog_has_fixed_size_compact_buttons_and_no_paths(qapp, qtbot):
     assert not dialog.findChildren(QDialogButtonBox)
     label_texts = [label.text() for label in dialog.findChildren(QLabel)]
     assert not any("日志目录" in text for text in label_texts)
-    assert not any(
-        ("第三方许可与声明" in text and ("\\" in text or ":/" in text))
-        for text in label_texts
-    )
+    assert not any(("第三方许可与声明" in text and ("\\" in text or ":/" in text)) for text in label_texts)
     buttons = [
         dialog.open_log_button,
         dialog.user_guide_button,
@@ -149,6 +149,8 @@ def test_disabled_menu_text_uses_gray_palette(qapp):
             disabled = palette.color(palette.ColorGroup.Disabled, role)
             assert disabled != active
             # Disabled text is neutral gray, not the high-contrast active color.
-            assert max(disabled.red(), disabled.green(), disabled.blue()) - min(
-                disabled.red(), disabled.green(), disabled.blue()
-            ) <= 20
+            assert (
+                max(disabled.red(), disabled.green(), disabled.blue())
+                - min(disabled.red(), disabled.green(), disabled.blue())
+                <= 20
+            )

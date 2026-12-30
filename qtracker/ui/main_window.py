@@ -2,29 +2,26 @@
 
 from __future__ import annotations
 
-import base64
+import contextlib
 import logging
 import math
 import queue
 import threading
-from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
-from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, QUrl, Qt, QTimer
-from PySide6.QtGui import QAction, QColor, QDesktopServices, QIcon, QImage, QKeySequence, QPixmap
+from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QPointF, Qt, QTimer, QUrl
+from PySide6.QtGui import QAction, QDesktopServices, QIcon, QImage, QKeySequence
 from PySide6.QtWidgets import (
-    QApplication,
     QAbstractSpinBox,
+    QApplication,
     QComboBox,
-    QDoubleSpinBox,
     QFileDialog,
     QHBoxLayout,
     QInputDialog,
     QLabel,
     QLineEdit,
     QMainWindow,
-    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
@@ -39,15 +36,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from qtracker import __version__
-from qtracker import app_paths
+from qtracker import __version__, app_paths
 from qtracker.core import update as update_core
-from qtracker.core.models import Calibration, FrameRange, ROI
-from qtracker.core.params import AnalysisParams, DisplaySettings
-from qtracker.core.video.writer import resolve_video_codec
-from qtracker.engine.tasks import TaskSnapshot, TaskState
+from qtracker.core.models import Calibration, FrameRange
+from qtracker.core.params import AnalysisParams
 from qtracker.ui.canvas import CanvasTool, CanvasWidget
-from qtracker.ui.controllers import DocumentController, DocumentMode
+from qtracker.ui.controllers import DocumentController
 from qtracker.ui.dialogs import AboutDialog, ExportWizard, PreferencesDialog, SourceLocateDialog, UpdateDialog
 from qtracker.ui.panels import ParticleListPanel, ResultsDock, TaskCenter
 from qtracker.ui.panels.message_panel import MessagePanel
@@ -143,10 +137,8 @@ class MainWindow(QMainWindow):
     ):
         super().__init__(parent)
         self.setWindowTitle("QTracker")
-        try:
+        with contextlib.suppress(Exception):
             self.setWindowIcon(QIcon(":/icon/favicon"))
-        except Exception:
-            pass
         self.setAcceptDrops(True)
         self._syncing = False
         self._results_user_closed = False
@@ -275,18 +267,10 @@ class MainWindow(QMainWindow):
         self.main_v_splitter.setStretchFactor(1, 0)
         self.main_v_splitter.setSizes([600, self.bottom_tool_window.header_height()])
 
-        self.left_window.sig_collapse_requested.connect(
-            lambda: self._set_side_tool_visible("left", False)
-        )
-        self.right_window.sig_collapse_requested.connect(
-            lambda: self._set_side_tool_visible("right", False)
-        )
-        self.left_strip.toggled.connect(
-            lambda checked: self._set_side_tool_visible("left", bool(checked))
-        )
-        self.right_strip.toggled.connect(
-            lambda checked: self._set_side_tool_visible("right", bool(checked))
-        )
+        self.left_window.sig_collapse_requested.connect(lambda: self._set_side_tool_visible("left", False))
+        self.right_window.sig_collapse_requested.connect(lambda: self._set_side_tool_visible("right", False))
+        self.left_strip.toggled.connect(lambda checked: self._set_side_tool_visible("left", bool(checked)))
+        self.right_strip.toggled.connect(lambda checked: self._set_side_tool_visible("right", bool(checked)))
         self.bottom_tool_window.sig_hide_requested.connect(self._hide_bottom_tool_window)
         self.bottom_tool_window.sig_collapsed_changed.connect(self._on_bottom_collapsed_changed)
         self.bottom_tool_window.sig_tab_changed.connect(self._on_bottom_tab_changed)
@@ -369,7 +353,9 @@ class MainWindow(QMainWindow):
         self.roi_clear_button.clicked.connect(self._clear_current_roi)
         return bar
 
-    def _action(self, text: str, slot=None, shortcut=None, *, icon=None, checkable=False, tooltip="", shortcut_context=None):
+    def _action(
+        self, text: str, slot=None, shortcut=None, *, icon=None, checkable=False, tooltip="", shortcut_context=None
+    ):
         action = QAction(text, self)
         if shortcut is not None:
             action.setShortcut(shortcut if isinstance(shortcut, QKeySequence) else QKeySequence(shortcut))
@@ -389,43 +375,127 @@ class MainWindow(QMainWindow):
 
     def _build_actions(self) -> None:
         widget_ctx = Qt.ShortcutContext.WidgetShortcut
-        self.action_open_video = self._action(self.tr("打开视频…"), self.open_video_dialog, QKeySequence("Ctrl+O"), icon=":/icon/video")
-        self.action_open_project = self._action(self.tr("打开项目…"), self.open_project_dialog, QKeySequence("Ctrl+Shift+O"), icon=":/icon/open_file")
+        self.action_open_video = self._action(
+            self.tr("打开视频…"), self.open_video_dialog, QKeySequence("Ctrl+O"), icon=":/icon/video"
+        )
+        self.action_open_project = self._action(
+            self.tr("打开项目…"), self.open_project_dialog, QKeySequence("Ctrl+Shift+O"), icon=":/icon/open_file"
+        )
         self.action_close_project = self._action(self.tr("关闭项目"), self.close_project, icon=":/icon/close")
-        self.action_save = self._action(self.tr("保存"), self.save_document, QKeySequence.StandardKey.Save, icon=":/icon/save")
+        self.action_save = self._action(
+            self.tr("保存"), self.save_document, QKeySequence.StandardKey.Save, icon=":/icon/save"
+        )
         self.action_save_as = self._action(self.tr("另存为…"), self.save_document_as, QKeySequence.StandardKey.SaveAs)
-        self.action_export = self._action(self.tr("导出…"), lambda: self.open_export_wizard(), QKeySequence("Ctrl+E"), icon=":/icon/export")
+        self.action_export = self._action(
+            self.tr("导出…"), lambda: self.open_export_wizard(), QKeySequence("Ctrl+E"), icon=":/icon/export"
+        )
         self.action_exit = self._action(self.tr("退出"), self.close, QKeySequence.StandardKey.Quit)
         self.action_exit.setMenuRole(QAction.MenuRole.QuitRole)
-        self.action_undo = self._action(self.tr("撤销"), self.controller.undo, QKeySequence.StandardKey.Undo, icon=":/icon/undo")
-        self.action_redo = self._action(self.tr("重做"), self.controller.redo, QKeySequence.StandardKey.Redo, icon=":/icon/redo")
-        self.action_delete = self._action(self.tr("删除所选观测"), self._delete_selected_observations, "Delete", tooltip=self.tr("删除当前帧所选观测 (Delete)"))
+        self.action_undo = self._action(
+            self.tr("撤销"), self.controller.undo, QKeySequence.StandardKey.Undo, icon=":/icon/undo"
+        )
+        self.action_redo = self._action(
+            self.tr("重做"), self.controller.redo, QKeySequence.StandardKey.Redo, icon=":/icon/redo"
+        )
+        self.action_delete = self._action(
+            self.tr("删除所选观测"),
+            self._delete_selected_observations,
+            "Delete",
+            tooltip=self.tr("删除当前帧所选观测 (Delete)"),
+        )
         self.action_delete.setShortcutContext(widget_ctx)
         self.action_delete_tracks = self._action(self.tr("删除所选轨迹"), self._delete_selected_tracks, "Ctrl+Delete")
         self.action_delete_tracks.setShortcutContext(widget_ctx)
         self.action_select_all = self._action(self.tr("全选可见粒子"), self.select_all_visible, QKeySequence("Ctrl+A"))
         self.action_deselect = self._action(self.tr("取消选择"), self.clear_selection, QKeySequence("Ctrl+Shift+A"))
-        self.action_tool_select = self._action(self.tr("选择/移动"), lambda: self._set_tool(CanvasTool.SELECT), "V", icon=":/icon/cursor", checkable=True, tooltip=self.tr("选择/移动 (V)"))
-        self.action_tool_pan = self._action(self.tr("手型移动"), lambda: self._set_tool(CanvasTool.PAN), "H", icon=":/icon/hand", checkable=True, tooltip=self.tr("手型移动 (H)"))
-        self.action_tool_add = self._action(self.tr("添加粒子"), lambda: self._set_tool(CanvasTool.ADD), "A", icon=":/icon/add", checkable=True, tooltip=self.tr("添加粒子 (A)"))
-        self.action_tool_roi = self._action(self.tr("ROI 区域"), lambda: self._set_tool(CanvasTool.ROI), "R", icon=":/icon/crop", checkable=True, tooltip=self.tr("ROI 区域 (R)"))
-        self.action_tool_measure = self._action(self.tr("测距校准"), lambda: self._set_tool(CanvasTool.MEASURE), "M", icon=":/icon/ray", checkable=True, tooltip=self.tr("测距校准 (M)"))
-        self.action_tool_sample = self._action(self.tr("拾取粒子"), lambda: self._set_tool(CanvasTool.SAMPLE_PICK), "P", icon=":/icon/sample_pick", checkable=True, tooltip=self.tr("拾取粒子样本自动调参 (P)"))
-        for act in (self.action_tool_select, self.action_tool_pan, self.action_tool_add, self.action_tool_roi, self.action_tool_measure, self.action_tool_sample):
+        self.action_tool_select = self._action(
+            self.tr("选择/移动"),
+            lambda: self._set_tool(CanvasTool.SELECT),
+            "V",
+            icon=":/icon/cursor",
+            checkable=True,
+            tooltip=self.tr("选择/移动 (V)"),
+        )
+        self.action_tool_pan = self._action(
+            self.tr("手型移动"),
+            lambda: self._set_tool(CanvasTool.PAN),
+            "H",
+            icon=":/icon/hand",
+            checkable=True,
+            tooltip=self.tr("手型移动 (H)"),
+        )
+        self.action_tool_add = self._action(
+            self.tr("添加粒子"),
+            lambda: self._set_tool(CanvasTool.ADD),
+            "A",
+            icon=":/icon/add",
+            checkable=True,
+            tooltip=self.tr("添加粒子 (A)"),
+        )
+        self.action_tool_roi = self._action(
+            self.tr("ROI 区域"),
+            lambda: self._set_tool(CanvasTool.ROI),
+            "R",
+            icon=":/icon/crop",
+            checkable=True,
+            tooltip=self.tr("ROI 区域 (R)"),
+        )
+        self.action_tool_measure = self._action(
+            self.tr("测距校准"),
+            lambda: self._set_tool(CanvasTool.MEASURE),
+            "M",
+            icon=":/icon/ray",
+            checkable=True,
+            tooltip=self.tr("测距校准 (M)"),
+        )
+        self.action_tool_sample = self._action(
+            self.tr("拾取粒子"),
+            lambda: self._set_tool(CanvasTool.SAMPLE_PICK),
+            "P",
+            icon=":/icon/sample_pick",
+            checkable=True,
+            tooltip=self.tr("拾取粒子样本自动调参 (P)"),
+        )
+        for act in (
+            self.action_tool_select,
+            self.action_tool_pan,
+            self.action_tool_add,
+            self.action_tool_roi,
+            self.action_tool_measure,
+            self.action_tool_sample,
+        ):
             act.setShortcutContext(widget_ctx)
             act.setAutoRepeat(False)
         self.action_tool_select.setChecked(True)
         self.action_zoom_fit = self._action(self.tr("适配窗口"), self.canvas.fit_to_window, "F")
         self.action_zoom_fit.setShortcutContext(widget_ctx)
         self.action_zoom_100 = self._action(self.tr("100%"), self._zoom_100, "Ctrl+1")
-        self.action_zoom_in = self._action(self.tr("放大"), lambda: self.canvas.zoom_by(1.25, QPointF(self.canvas.width() / 2, self.canvas.height() / 2)), "Ctrl+=")
-        self.action_zoom_out = self._action(self.tr("缩小"), lambda: self.canvas.zoom_by(0.8, QPointF(self.canvas.width() / 2, self.canvas.height() / 2)), "Ctrl+-")
-        self.action_analyze = self._action(self.tr("开始分析"), self._on_analyze_action, "F5", icon=":/icon/analyze", tooltip=self.tr("开始分析 (F5)"))
+        self.action_zoom_in = self._action(
+            self.tr("放大"),
+            lambda: self.canvas.zoom_by(1.25, QPointF(self.canvas.width() / 2, self.canvas.height() / 2)),
+            "Ctrl+=",
+        )
+        self.action_zoom_out = self._action(
+            self.tr("缩小"),
+            lambda: self.canvas.zoom_by(0.8, QPointF(self.canvas.width() / 2, self.canvas.height() / 2)),
+            "Ctrl+-",
+        )
+        self.action_analyze = self._action(
+            self.tr("开始分析"), self._on_analyze_action, "F5", icon=":/icon/analyze", tooltip=self.tr("开始分析 (F5)")
+        )
         self.action_cancel_analysis = self._action(self.tr("取消分析"), self.controller.cancel_analysis)
-        self.action_results = self._action(self.tr("结果"), self.toggle_results_dock, "Ctrl+R", icon=":/icon/result", checkable=True)
-        self.action_tasks = self._action(self.tr("任务中心"), self.toggle_task_center, "Ctrl+Shift+T", icon=":/icon/tasks", checkable=True)
-        self.action_messages = self._action(self.tr("消息"), lambda: self._open_bottom_tab("messages"), icon=":/icon/messages")
-        self.action_preferences = self._action(self.tr("偏好设置…"), self.open_preferences, QKeySequence.StandardKey.Preferences)
+        self.action_results = self._action(
+            self.tr("结果"), self.toggle_results_dock, "Ctrl+R", icon=":/icon/result", checkable=True
+        )
+        self.action_tasks = self._action(
+            self.tr("任务中心"), self.toggle_task_center, "Ctrl+Shift+T", icon=":/icon/tasks", checkable=True
+        )
+        self.action_messages = self._action(
+            self.tr("消息"), lambda: self._open_bottom_tab("messages"), icon=":/icon/messages"
+        )
+        self.action_preferences = self._action(
+            self.tr("偏好设置…"), self.open_preferences, QKeySequence.StandardKey.Preferences
+        )
         self.action_preferences.setMenuRole(QAction.MenuRole.PreferencesRole)
         self.action_check_updates = self._action(self.tr("检查更新…"), self.open_check_updates)
         self.action_about = self._action(self.tr("关于 QTracker"), self.open_about)
@@ -438,39 +508,96 @@ class MainWindow(QMainWindow):
         self.action_play.setVisible(False)
         self.actions = {
             name: getattr(self, f"action_{name}")
-            for name in (
-                "open_video open_project close_project save save_as export exit undo redo delete delete_tracks "
-                "select_all deselect tool_select tool_pan tool_add tool_roi tool_measure tool_sample zoom_fit zoom_100 "
-                "zoom_in zoom_out analyze cancel_analysis results tasks messages preferences check_updates about play"
-            ).split()
+            for name in [
+                "open_video",
+                "open_project",
+                "close_project",
+                "save",
+                "save_as",
+                "export",
+                "exit",
+                "undo",
+                "redo",
+                "delete",
+                "delete_tracks",
+                "select_all",
+                "deselect",
+                "tool_select",
+                "tool_pan",
+                "tool_add",
+                "tool_roi",
+                "tool_measure",
+                "tool_sample",
+                "zoom_fit",
+                "zoom_100",
+                "zoom_in",
+                "zoom_out",
+                "analyze",
+                "cancel_analysis",
+                "results",
+                "tasks",
+                "messages",
+                "preferences",
+                "check_updates",
+                "about",
+                "play",
+            ]
         }
 
     def _build_menus(self) -> None:
         bar = self.menuBar()
         self.menu_file = bar.addMenu(self.tr("文件"))
         for act in (
-            self.action_open_video, self.action_open_project, self.action_close_project, None,
-            self.action_save, self.action_save_as, None,
-            self.action_export, None, self.action_preferences, None, self.action_exit,
+            self.action_open_video,
+            self.action_open_project,
+            self.action_close_project,
+            None,
+            self.action_save,
+            self.action_save_as,
+            None,
+            self.action_export,
+            None,
+            self.action_preferences,
+            None,
+            self.action_exit,
         ):
             self.menu_file.addAction(act) if act is not None else self.menu_file.addSeparator()
         self.menu_edit = bar.addMenu(self.tr("编辑"))
         for act in (
-            self.action_undo, self.action_redo, None,
-            self.action_delete, self.action_delete_tracks, None,
-            self.action_select_all, self.action_deselect,
+            self.action_undo,
+            self.action_redo,
+            None,
+            self.action_delete,
+            self.action_delete_tracks,
+            None,
+            self.action_select_all,
+            self.action_deselect,
         ):
             self.menu_edit.addAction(act) if act is not None else self.menu_edit.addSeparator()
         self.menu_view = bar.addMenu(self.tr("视图"))
         for act in (
-            self.action_tool_select, self.action_tool_pan, self.action_tool_add, self.action_tool_roi, self.action_tool_measure, self.action_tool_sample, None,
-            self.action_zoom_fit, self.action_zoom_100, self.action_zoom_in, self.action_zoom_out, None,
-            self.action_results, self.action_tasks, self.action_messages,
+            self.action_tool_select,
+            self.action_tool_pan,
+            self.action_tool_add,
+            self.action_tool_roi,
+            self.action_tool_measure,
+            self.action_tool_sample,
+            None,
+            self.action_zoom_fit,
+            self.action_zoom_100,
+            self.action_zoom_in,
+            self.action_zoom_out,
+            None,
+            self.action_results,
+            self.action_tasks,
+            self.action_messages,
         ):
             self.menu_view.addAction(act) if act is not None else self.menu_view.addSeparator()
         self.menu_operations = bar.addMenu(self.tr("操作"))
         for act in (
-            self.action_analyze, self.action_cancel_analysis, self.action_export,
+            self.action_analyze,
+            self.action_cancel_analysis,
+            self.action_export,
         ):
             self.menu_operations.addAction(act)
         self.menu_help = bar.addMenu(self.tr("帮助"))
@@ -496,7 +623,14 @@ class MainWindow(QMainWindow):
         self.toolbar.addAction(self.action_undo)
         self.toolbar.addAction(self.action_redo)
         self.toolbar.addSeparator()
-        for act in (self.action_tool_select, self.action_tool_pan, self.action_tool_add, self.action_tool_roi, self.action_tool_measure, self.action_tool_sample):
+        for act in (
+            self.action_tool_select,
+            self.action_tool_pan,
+            self.action_tool_add,
+            self.action_tool_roi,
+            self.action_tool_measure,
+            self.action_tool_sample,
+        ):
             self.toolbar.addAction(act)
         self.toolbar.addSeparator()
         self.toolbar.addAction(self.action_analyze)
@@ -562,15 +696,11 @@ class MainWindow(QMainWindow):
         self.parameter_panel.set_auto_preview(bool(getattr(settings, "auto_preview", True)))
         self.parameter_panel.set_panel_mode(getattr(settings, "parameter_panel_mode", "simple"))
         if getattr(settings, "window_geometry", None):
-            try:
+            with contextlib.suppress(Exception):
                 self.restoreGeometry(QByteArray.fromBase64(settings.window_geometry.encode("ascii")))
-            except Exception:
-                pass
         if getattr(settings, "window_state", None):
-            try:
+            with contextlib.suppress(Exception):
                 self.restoreState(QByteArray.fromBase64(settings.window_state.encode("ascii")))
-            except Exception:
-                pass
         self._apply_workspace_layout(getattr(settings, "workspace_layout", None) or {})
 
     # ----- signal wiring -------------------------------------------------
@@ -659,9 +789,7 @@ class MainWindow(QMainWindow):
         # results
         self.results_dock.sig_export_requested.connect(self._on_results_export_requested)
         self.results_dock.sig_track_activated.connect(self._on_results_track_activated)
-        self.results_dock.calibration_button.clicked.connect(
-            lambda: self.parameter_panel.tabs.setCurrentIndex(2)
-        )
+        self.results_dock.calibration_button.clicked.connect(lambda: self.parameter_panel.tabs.setCurrentIndex(2))
         # welcome
         self.welcome_page.sig_open_video.connect(self.open_video_dialog)
         self.welcome_page.sig_open_project.connect(self.open_project_dialog)
@@ -680,7 +808,9 @@ class MainWindow(QMainWindow):
         if image is None or image.isNull():
             return None
         try:
-            scaled = image.scaled(320, 180, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            scaled = image.scaled(
+                320, 180, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation
+            )
             byte_array = QByteArray()
             buffer = QBuffer(byte_array)
             buffer.open(QIODevice.OpenModeFlag.WriteOnly)
@@ -833,7 +963,14 @@ class MainWindow(QMainWindow):
         self.action_delete_tracks.setEnabled(editable and not_analyzing and selection_count > 0)
         self.action_select_all.setEnabled(editable)
         self.action_deselect.setEnabled(editable and selection_count > 0)
-        for act in (self.action_tool_select, self.action_tool_pan, self.action_tool_add, self.action_tool_roi, self.action_tool_measure, self.action_tool_sample):
+        for act in (
+            self.action_tool_select,
+            self.action_tool_pan,
+            self.action_tool_add,
+            self.action_tool_roi,
+            self.action_tool_measure,
+            self.action_tool_sample,
+        ):
             act.setEnabled(editable and not c.is_analyzing)
         self.action_tool_pan.setEnabled(has_doc)
         self.action_tool_sample.setEnabled(editable and not c.is_analyzing and not c.is_autotuning)
@@ -847,7 +984,9 @@ class MainWindow(QMainWindow):
         self.action_results.setEnabled(has_doc)
         self.action_tasks.setEnabled(has_doc)
         self.action_messages.setEnabled(has_doc)
-        self.parameter_panel.set_smart_available(editable and c.meta_ready and not c.is_analyzing and not c.is_autotuning)
+        self.parameter_panel.set_smart_available(
+            editable and c.meta_ready and not c.is_analyzing and not c.is_autotuning
+        )
         self.parameter_panel.set_autotune_undo_available(has_doc and c.can_undo_autotune)
         self.selection_count_label.setText(self.tr("已选 {n} 个").format(n=selection_count))
         self.unit_label.setText(
@@ -908,9 +1047,7 @@ class MainWindow(QMainWindow):
         self.canvas.set_frame_size(meta.width, meta.height)
         self.canvas.set_image(None)
         self.canvas.set_display_list(self.controller.display_list())
-        self.canvas.set_overlay_state(
-            rois={"analysis": doc.data.analysis_roi, "export": doc.data.export_roi}
-        )
+        self.canvas.set_overlay_state(rois={"analysis": doc.data.analysis_roi, "export": doc.data.export_roi})
         self.canvas.clear_measure()
         self.canvas.set_selection(self.controller.selection)
         if not self.controller.is_read_only:
@@ -945,7 +1082,9 @@ class MainWindow(QMainWindow):
         self._update_title()
         self._update_actions()
         self._update_analysis_range()
-        self._set_status(self.tr("已打开：{p}").format(p=doc.data.source_path or doc.path or doc.data.source_meta.width))
+        self._set_status(
+            self.tr("已打开：{p}").format(p=doc.data.source_path or doc.path or doc.data.source_meta.width)
+        )
 
     def _refresh_welcome(self) -> None:
         settings = self.app_settings
@@ -986,9 +1125,7 @@ class MainWindow(QMainWindow):
         else:
             ok = self.controller.open_video(path)
             if ok:
-                self.parameter_panel.set_current_preset_slug(
-                    getattr(self.app_settings, "default_preset", "default")
-                )
+                self.parameter_panel.set_current_preset_slug(getattr(self.app_settings, "default_preset", "default"))
         if ok:
             self._set_status(self.tr("已打开：{p}").format(p=path.name))
         return bool(ok)
@@ -1002,9 +1139,7 @@ class MainWindow(QMainWindow):
             return
         self.app_settings.last_open_dir = str(Path(path).parent)
         if self.controller.open_video(path):
-            self.parameter_panel.set_current_preset_slug(
-                getattr(self.app_settings, "default_preset", "default")
-            )
+            self.parameter_panel.set_current_preset_slug(getattr(self.app_settings, "default_preset", "default"))
             self._set_status(self.tr("已打开视频：{p}").format(p=Path(path).name))
             self._persist_settings()
 
@@ -1034,9 +1169,7 @@ class MainWindow(QMainWindow):
             self.controller.open_project(path)
         else:
             if self.controller.open_video(path):
-                self.parameter_panel.set_current_preset_slug(
-                    getattr(self.app_settings, "default_preset", "default")
-                )
+                self.parameter_panel.set_current_preset_slug(getattr(self.app_settings, "default_preset", "default"))
 
     def _recover_autosave(self, path: str) -> None:
         if not self.controller.maybe_save():
@@ -1068,6 +1201,7 @@ class MainWindow(QMainWindow):
 
     def _handle_source_locate(self, loaded) -> tuple[str, Path | None] | None:
         from PySide6.QtWidgets import QDialog as _QDialog
+
         dialog = SourceLocateDialog(loaded, self)
         if dialog.exec() == _QDialog.DialogCode.Accepted:
             return dialog.result_action()
@@ -1119,9 +1253,7 @@ class MainWindow(QMainWindow):
         self.particle_list.set_track_set(doc.data.tracks, metrics=metrics)
         self.particle_list.set_selection(self.controller.selection)
         self.canvas.set_display_list(self.controller.display_list())
-        self.canvas.set_overlay_state(
-            rois={"analysis": doc.data.analysis_roi, "export": doc.data.export_roi}
-        )
+        self.canvas.set_overlay_state(rois={"analysis": doc.data.analysis_roi, "export": doc.data.export_roi})
         self.next_particle_id_spin.setValue(self.controller.next_particle_id())
         self._sync_canvas_tool_options()
         self._update_analysis_range()
@@ -1227,9 +1359,7 @@ class MainWindow(QMainWindow):
         doc = self.controller.document
         if doc is None:
             return
-        self.canvas.set_overlay_state(
-            rois={"analysis": doc.data.analysis_roi, "export": doc.data.export_roi}
-        )
+        self.canvas.set_overlay_state(rois={"analysis": doc.data.analysis_roi, "export": doc.data.export_roi})
         self.parameter_panel.set_analysis_roi(doc.data.analysis_roi)
         self._update_actions()
 
@@ -1268,7 +1398,7 @@ class MainWindow(QMainWindow):
     def _on_preview_ready(self, preview) -> None:
         try:
             detections = preview.detections
-            points = list(zip(detections.xs.tolist(), detections.ys.tolist()))
+            points = list(zip(detections.xs.tolist(), detections.ys.tolist(), strict=False))
             roi = preview.roi
             self.canvas.set_preview_result(preview.mask, roi, points)
             count = len(points)
@@ -1341,9 +1471,7 @@ class MainWindow(QMainWindow):
             self._sample_boxes = self._sample_boxes[-8:]
         self.canvas.set_sample_boxes(self._sample_boxes)
         kind = self.tr("目标粒子") if is_positive else self.tr("背景/噪点")
-        self._set_status(
-            self.tr("已选取样本（{kind}），正在反推参数…").format(kind=kind)
-        )
+        self._set_status(self.tr("已选取样本（{kind}），正在反推参数…").format(kind=kind))
         if not self.controller.request_autotune(samples=tuple(self._sample_boxes)):
             self.parameter_panel.set_autotune_running(False)
 
@@ -1447,11 +1575,7 @@ class MainWindow(QMainWindow):
         sizes = self.main_v_splitter.sizes()
         total = max(1, sum(sizes) if sizes and sum(sizes) > 0 else self.editor_page.height())
         if collapsed:
-            if (
-                not self._applying_workspace_layout
-                and len(sizes) >= 2
-                and sizes[1] > header + 20
-            ):
+            if not self._applying_workspace_layout and len(sizes) >= 2 and sizes[1] > header + 20:
                 self._bottom_expanded_height = max(120, int(sizes[1]))
             self.main_v_splitter.setSizes([max(1, total - header), header])
         else:
@@ -1485,16 +1609,8 @@ class MainWindow(QMainWindow):
         if not hasattr(self, "action_results"):
             return
         bottom = self.bottom_tool_window
-        results_open = (
-            bottom.isVisible()
-            and not bottom.is_collapsed()
-            and bottom.active_tab() == "results"
-        )
-        tasks_open = (
-            bottom.isVisible()
-            and not bottom.is_collapsed()
-            and bottom.active_tab() == "tasks"
-        )
+        results_open = bottom.isVisible() and not bottom.is_collapsed() and bottom.active_tab() == "results"
+        tasks_open = bottom.isVisible() and not bottom.is_collapsed() and bottom.active_tab() == "tasks"
         self.action_results.blockSignals(True)
         self.action_results.setChecked(results_open)
         self.action_results.blockSignals(False)
@@ -1530,11 +1646,7 @@ class MainWindow(QMainWindow):
 
     def toggle_results_dock(self) -> None:
         bottom = self.bottom_tool_window
-        results_open = (
-            bottom.isVisible()
-            and not bottom.is_collapsed()
-            and bottom.active_tab() == "results"
-        )
+        results_open = bottom.isVisible() and not bottom.is_collapsed() and bottom.active_tab() == "results"
         if results_open:
             self._results_user_closed = True
             self._set_bottom_collapsed(True)
@@ -1544,11 +1656,7 @@ class MainWindow(QMainWindow):
 
     def toggle_task_center(self) -> None:
         bottom = self.bottom_tool_window
-        tasks_open = (
-            bottom.isVisible()
-            and not bottom.is_collapsed()
-            and bottom.active_tab() == "tasks"
-        )
+        tasks_open = bottom.isVisible() and not bottom.is_collapsed() and bottom.active_tab() == "tasks"
         if tasks_open:
             self._set_bottom_collapsed(True)
         else:
@@ -1660,7 +1768,9 @@ class MainWindow(QMainWindow):
             initial_scope_ids=initial_scope_ids,
             filter_ids=self.controller.filter_ids,
         )
-        wizard.sig_export_submitted.connect(lambda kind: self._on_toast("info", self.tr("已提交{kind}导出任务").format(kind=kind)))
+        wizard.sig_export_submitted.connect(
+            lambda kind: self._on_toast("info", self.tr("已提交{kind}导出任务").format(kind=kind))
+        )
         wizard.exec()
 
     def export_video(self) -> None:
@@ -1677,9 +1787,7 @@ class MainWindow(QMainWindow):
             and self.controller.document is not None
             and (self.controller.is_read_only or self.controller.is_analyzing)
         ):
-            self.parameter_panel.set_sample_pick_checked(
-                self.canvas.current_tool() == CanvasTool.SAMPLE_PICK
-            )
+            self.parameter_panel.set_sample_pick_checked(self.canvas.current_tool() == CanvasTool.SAMPLE_PICK)
             return
         previous = self.canvas.current_tool()
         if tool == CanvasTool.SAMPLE_PICK and previous == CanvasTool.SAMPLE_PICK:
@@ -1778,9 +1886,7 @@ class MainWindow(QMainWindow):
         self.controller.set_calibration(
             Calibration(px_per_um=px_per_um, fps_override=current.fps_override, note=current.note)
         )
-        self._set_status(
-            self.tr("比例尺已更新：{v:.4f} px/µm").format(v=px_per_um)
-        )
+        self._set_status(self.tr("比例尺已更新：{v:.4f} px/µm").format(v=px_per_um))
         if self._previous_tool_before_measure is not None:
             self._set_tool(self._previous_tool_before_measure)
             self._previous_tool_before_measure = None
@@ -1792,7 +1898,7 @@ class MainWindow(QMainWindow):
             return
         scale = doc.data.calibration.px_per_um if doc is not None else None
         if scale:
-            self.coord_label.setText(f"{x:.1f}, {y:.1f} px  ({x/scale:.2f}, {y/scale:.2f}) µm")
+            self.coord_label.setText(f"{x:.1f}, {y:.1f} px  ({x / scale:.2f}, {y / scale:.2f}) µm")
         else:
             self.coord_label.setText(f"{x:.2f}, {y:.2f} px")
 
@@ -1821,9 +1927,7 @@ class MainWindow(QMainWindow):
             return
         if not self._confirm_delete(
             self.tr("确认删除观测"),
-            self.tr("确定要删除当前帧所选粒子的 {n} 个观测吗？\n\n删除后可以使用撤销恢复。").format(
-                n=len(affected)
-            ),
+            self.tr("确定要删除当前帧所选粒子的 {n} 个观测吗？\n\n删除后可以使用撤销恢复。").format(n=len(affected)),
         ):
             return
         self.controller.delete_selected_observations(frame)
@@ -1833,16 +1937,14 @@ class MainWindow(QMainWindow):
         if doc is None or not self.controller.selection:
             return
         tracks = doc.data.tracks
-        affected = [
-            tid for tid in self.controller.selection if tracks.get(tid) is not None
-        ]
+        affected = [tid for tid in self.controller.selection if tracks.get(tid) is not None]
         if not affected:
             return
         if not self._confirm_delete(
             self.tr("确认删除轨迹"),
-            self.tr(
-                "确定要删除所选的 {n} 条轨迹吗？\n\n将同时删除这些轨迹的全部观测，删除后可以使用撤销恢复。"
-            ).format(n=len(affected)),
+            self.tr("确定要删除所选的 {n} 条轨迹吗？\n\n将同时删除这些轨迹的全部观测，删除后可以使用撤销恢复。").format(
+                n=len(affected)
+            ),
         ):
             return
         self.controller.delete_selected_tracks()
@@ -1853,6 +1955,7 @@ class MainWindow(QMainWindow):
             return
         ids = self.controller.display_list()
         from qtracker.core.render import DrawPoint
+
         if ids is None:
             return
         visible = {p.track_id for p in ids.primitives if isinstance(p, DrawPoint)}
@@ -1872,6 +1975,7 @@ class MainWindow(QMainWindow):
         if dl is None:
             return
         from qtracker.core.render import DrawPoint
+
         selected = set(self.controller.selection)
         points = [(p.x, p.y) for p in dl.primitives if isinstance(p, DrawPoint) and p.track_id in selected]
         if not points:
@@ -1997,10 +2101,8 @@ class MainWindow(QMainWindow):
         self.playback.play()
 
     def _on_speed_changed(self, speed: float) -> None:
-        try:
+        with contextlib.suppress(ValueError):
             self.playback.set_speed(float(speed))
-        except ValueError:
-            pass
 
     def _on_loop_changed(self, enabled: bool) -> None:
         self.playback.set_loop(bool(enabled), self._playback_range())
@@ -2036,15 +2138,18 @@ class MainWindow(QMainWindow):
         if event.type() == event.Type.KeyPress:
             if obj is self.canvas:
                 focus = QApplication.focusWidget()
-                if not _is_text_input(focus):
-                    if self._handle_shortcut_key(event):
-                        return True
-            elif obj is self.particle_list.table_view and event.key() in (
-                Qt.Key.Key_Delete,
-                Qt.Key.Key_Backspace,
-            ):
-                if self._handle_shortcut_key(event):
+                if not _is_text_input(focus) and self._handle_shortcut_key(event):
                     return True
+            elif (
+                obj is self.particle_list.table_view
+                and event.key()
+                in (
+                    Qt.Key.Key_Delete,
+                    Qt.Key.Key_Backspace,
+                )
+                and self._handle_shortcut_key(event)
+            ):
+                return True
         return super().eventFilter(obj, event)
 
     def _handle_shortcut_key(self, event) -> bool:
@@ -2056,11 +2161,7 @@ class MainWindow(QMainWindow):
             self._toggle_playback()
             return True
         if key in (Qt.Key.Key_Left, Qt.Key.Key_Right):
-            if (
-                self.canvas.hasFocus()
-                and self.canvas.current_tool() == CanvasTool.SELECT
-                and self.canvas.selection()
-            ):
+            if self.canvas.hasFocus() and self.canvas.current_tool() == CanvasTool.SELECT and self.canvas.selection():
                 return False
             step = 10 if shift else 1
             self._step_frame(-step if key == Qt.Key.Key_Left else step)
@@ -2120,6 +2221,7 @@ class MainWindow(QMainWindow):
     # ----- preferences / about / dialogs --------------------------------
     def open_preferences(self) -> None:
         from qtracker.core.config import list_presets
+
         dialog = PreferencesDialog(self)
         try:
             presets = list_presets(app_paths.presets_dir(), app_paths.bundled_presets_dir())
@@ -2200,7 +2302,7 @@ class MainWindow(QMainWindow):
             return
         try:
             scheduled = launch_update_install(archive_path)
-        except Exception as exc:
+        except Exception:
             logger.exception("启动更新安装失败")
             QMessageBox.critical(
                 self,
@@ -2240,10 +2342,8 @@ class MainWindow(QMainWindow):
 
     def open_logs(self) -> None:
         directory = app_paths.logs_dir()
-        try:
+        with contextlib.suppress(OSError):
             directory.mkdir(parents=True, exist_ok=True)
-        except OSError:
-            pass
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(directory)))
 
     # ----- drag/drop & close --------------------------------------------
@@ -2275,10 +2375,8 @@ class MainWindow(QMainWindow):
             self._persist_settings()
         except Exception:
             logger.debug("保存窗口几何失败", exc_info=True)
-        try:
+        with contextlib.suppress(Exception):
             self.playback.shutdown()
-        except Exception:
-            pass
         try:
             self.controller.shutdown()
         except Exception:

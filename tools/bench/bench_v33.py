@@ -35,9 +35,8 @@ from PySide6.QtWidgets import QApplication
 from qtracker.core.errors import ExportError, OperationCancelled
 from qtracker.core.models import Calibration, FrameRange, Track, TrackSet, VideoMeta
 from qtracker.core.params import DisplaySettings
-from qtracker.core.render import build_display_list, ViewState
+from qtracker.core.render import ViewState, build_display_list
 from qtracker.core.timebase import TimeBase
-from qtracker.core.video import create_source
 from qtracker.core.video.writer import VideoExportOptions, resolve_video_codec
 from qtracker.engine.export_runner import export_video
 from qtracker.engine.frame_provider import FrameProvider
@@ -46,7 +45,7 @@ from qtracker.render import resolve_fonts
 from qtracker.ui.canvas import CanvasWidget
 from qtracker.ui.playback import PlaybackController
 from tests.fixtures.video_factory import make_video
-from tools.bench.bench_v32 import generate_video, _request_frame_wait, _wait_until
+from tools.bench.bench_v32 import _request_frame_wait, _wait_until, generate_video
 
 
 class BenchTask:
@@ -162,15 +161,9 @@ def _bench_canvas(tracks_count: int = 200, repeats: int = 30) -> dict:
     all_display = DisplaySettings(trail_mode="all")
     long_history = 120
     result = {
-        "trails_30_default_tracks30": _render_widget_paint(
-            tracks_count, 30, default_display, repeats
-        ),
-        "trails_30_default_tracks120": _render_widget_paint(
-            tracks_count, long_history, default_display, repeats
-        ),
-        "trails_all_tracks120": _render_widget_paint(
-            tracks_count, long_history, all_display, repeats
-        ),
+        "trails_30_default_tracks30": _render_widget_paint(tracks_count, 30, default_display, repeats),
+        "trails_30_default_tracks120": _render_widget_paint(tracks_count, long_history, default_display, repeats),
+        "trails_all_tracks120": _render_widget_paint(tracks_count, long_history, all_display, repeats),
         "trails_30_speed_gradient": _render_widget_paint(
             tracks_count,
             30,
@@ -184,7 +177,7 @@ def _bench_canvas(tracks_count: int = 200, repeats: int = 30) -> dict:
 
 
 def _bench_provider_frames(video_path: Path) -> dict:
-    app = QApplication.instance() or QApplication([])
+    QApplication.instance() or QApplication([])
     manager = TaskManager(max_workers=2)
     provider = FrameProvider(task_manager=manager, cache_mb=256)
     canvas = CanvasWidget()
@@ -212,7 +205,7 @@ def _bench_provider_frames(video_path: Path) -> dict:
             # request_frame emits synchronously when cached (no heavy slot connected)
             cache_hit_ms.append((time.perf_counter() - started) * 1000.0)
         cold_ms = []
-        for index in sorted(set([min(total - 1, 5), min(total - 1, 10), min(total - 1, 15)])):
+        for index in sorted({min(total - 1, 5), min(total - 1, 10), min(total - 1, 15)}):
             started = time.perf_counter()
             frame2, _ = _request_frame_wait(provider, index)
             cold_ms.append((time.perf_counter() - started) * 1000.0)
@@ -265,7 +258,7 @@ class _PlaybackProvider:
 
 
 def _measure_playback(speed: float, duration_s: float = 1.0) -> dict:
-    app = QApplication.instance() or QApplication([])
+    QApplication.instance() or QApplication([])
     provider = _PlaybackProvider()
     timebase = TimeBase(provider.meta)
     controller = PlaybackController(
@@ -302,6 +295,7 @@ def _measure_playback(speed: float, duration_s: float = 1.0) -> dict:
 
 def _measure_drop_simulation() -> dict:
     """Advance a manual 20Hz tick clock for 1s at 2x to observe skipped targets."""
+
     class _Clock:
         def __init__(self):
             self.now = 0.0
@@ -343,7 +337,7 @@ def _measure_drop_simulation() -> dict:
 
 
 def _measure_export(video_path: Path, out_dir: Path, frames: int, width: int, height: int) -> dict:
-    app = QApplication.instance() or QApplication([])
+    QApplication.instance() or QApplication([])
     meta = VideoMeta(width=width, height=height, fps=Fraction(30, 1), frame_count=frames)
     timebase = TimeBase(meta)
     tracks = TrackSet.from_tracks(
@@ -408,7 +402,7 @@ def _measure_export(video_path: Path, out_dir: Path, frames: int, width: int, he
     poll.stop()
     export_s = time.perf_counter() - started
     gaps = []
-    for a, b in zip(tick_times, tick_times[1:]):
+    for a, b in zip(tick_times, tick_times[1:], strict=False):
         gaps.append((b - a) * 1000.0)
     max_gap = max(gaps) if gaps else None
     median_gap = statistics.median(gaps) if gaps else None
@@ -487,7 +481,7 @@ def main(argv=None) -> int:
     parser.add_argument("--baseline", type=Path, default=ROOT / "docs/benchmarks/v3.2.json")
     args = parser.parse_args(argv)
 
-    app = QApplication.instance() or QApplication([])
+    QApplication.instance() or QApplication([])
     created_at = time.strftime("%Y-%m-%d %H:%M:%S")
     temp_dir = tempfile.TemporaryDirectory()
     try:

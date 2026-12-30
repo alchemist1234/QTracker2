@@ -10,6 +10,7 @@ from pathlib import Path
 def _read_build_module() -> dict:
     try:
         from qtracker import _build_info
+
         return {
             "build_sha": getattr(_build_info, "BUILD_SHA", "unknown") or "unknown",
             "build_time": getattr(_build_info, "BUILD_TIME", "unknown") or "unknown",
@@ -22,6 +23,7 @@ def _read_build_module() -> dict:
 def _av_versions() -> tuple[str, dict]:
     try:
         import av
+
         return str(getattr(av, "__version__", "unknown")), dict(getattr(av, "library_versions", {}))
     except Exception:
         return "unknown", {}
@@ -31,6 +33,7 @@ def _qt_versions() -> tuple[str, str]:
     try:
         from PySide6 import __version__ as pyside_version
         from PySide6.QtCore import qVersion
+
         return str(qVersion()), str(pyside_version)
     except Exception:
         return "unknown", "unknown"
@@ -38,6 +41,7 @@ def _qt_versions() -> tuple[str, str]:
 
 def get_build_info() -> dict:
     from qtracker import __version__
+
     qt_version, pyside_version = _qt_versions()
     av_version, ffmpeg_versions = _av_versions()
     meta = _read_build_module()

@@ -6,10 +6,11 @@ import itertools
 import logging
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
-from enum import Enum
-from typing import Any, Callable
+from enum import StrEnum
+from typing import Any
 
 from PySide6.QtCore import QObject, Qt, Signal, Slot
 
@@ -22,7 +23,7 @@ class TaskConflictError(QTrackerError):
     """Raised when submitting with an exclusive_key that is already active."""
 
 
-class TaskState(str, Enum):
+class TaskState(StrEnum):
     QUEUED = "queued"
     RUNNING = "running"
     CANCELLING = "cancelling"
@@ -51,7 +52,7 @@ class TaskSnapshot:
 class TaskContext:
     """Cooperative cancellation and progress context passed to task functions."""
 
-    def __init__(self, manager: "TaskManager", task_id: str, cancel_event: threading.Event):
+    def __init__(self, manager: TaskManager, task_id: str, cancel_event: threading.Event):
         self._manager = manager
         self.task_id = task_id
         self.cancel_event = cancel_event
@@ -89,9 +90,7 @@ class TaskManager(QObject):
     sig_task_finished = Signal(object)
     _sig_dispatch = Signal(object)
 
-    def __init__(
-        self, parent: QObject | None = None, max_workers: int = 3, history_limit: int = 20
-    ):
+    def __init__(self, parent: QObject | None = None, max_workers: int = 3, history_limit: int = 20):
         super().__init__(parent)
         if max_workers <= 0:
             raise ValueError("max_workers 必须 >= 1")
@@ -100,9 +99,7 @@ class TaskManager(QObject):
         self._condition = threading.Condition(self._lock)
         self._tasks: dict[str, _TaskRecord] = {}
         self._counter = itertools.count(1)
-        self._executor = ThreadPoolExecutor(
-            max_workers=max_workers, thread_name_prefix="qtracker-task"
-        )
+        self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="qtracker-task")
         self._shutdown = False
         self._sig_dispatch.connect(self._on_dispatch, Qt.ConnectionType.QueuedConnection)
 
@@ -132,9 +129,7 @@ class TaskManager(QObject):
                         and not record.finalized
                     ):
                         if not replace_existing:
-                            raise TaskConflictError(
-                                f"已有使用 exclusive_key={exclusive_key!r} 的任务正在运行"
-                            )
+                            raise TaskConflictError(f"已有使用 exclusive_key={exclusive_key!r} 的任务正在运行")
                         conflicting_ids.append(record.snapshot.id)
             # Cancel conflicting tasks while still holding the re-entrant lock so
             # two concurrent replace_existing submissions cannot both insert.
@@ -188,14 +183,10 @@ class TaskManager(QObject):
                 if record.future.cancel():
                     should_finalize = True
                 else:
-                    record.snapshot = replace(
-                        record.snapshot, state=TaskState.CANCELLING, message="取消中"
-                    )
+                    record.snapshot = replace(record.snapshot, state=TaskState.CANCELLING, message="取消中")
                     self._dispatch(("update", record.snapshot))
             elif state in (TaskState.QUEUED, TaskState.RUNNING):
-                record.snapshot = replace(
-                    record.snapshot, state=TaskState.CANCELLING, message="取消中"
-                )
+                record.snapshot = replace(record.snapshot, state=TaskState.CANCELLING, message="取消中")
                 self._dispatch(("update", record.snapshot))
             self._condition.notify_all()
         if should_finalize:
@@ -251,11 +242,10 @@ class TaskManager(QObject):
             finished = [
                 record.snapshot
                 for record in self._tasks.values()
-                if record.finalized
-                or record.snapshot.state in _FINAL_STATES
+                if record.finalized or record.snapshot.state in _FINAL_STATES
             ]
         active.sort(key=lambda s: s.started_at)
-        finished.sort(key=lambda s: (s.finished_at or 0.0), reverse=True)
+        finished.sort(key=lambda s: s.finished_at or 0.0, reverse=True)
         return active + finished[: self._history_limit]
 
     def history(self, limit: int | None = None) -> list[TaskSnapshot]:
@@ -395,10 +385,7 @@ class TaskManager(QObject):
             new_message = message if message else previous.message
             snapshot = replace(previous, progress=new_progress, message=new_message)
             record.snapshot = snapshot
-            should_emit = (
-                now - record.last_emit_monotonic >= 0.05
-                or new_message != previous.message
-            )
+            should_emit = now - record.last_emit_monotonic >= 0.05 or new_message != previous.message
             if should_emit:
                 record.last_emit_monotonic = now
                 self._dispatch(("update", snapshot))
@@ -419,9 +406,7 @@ class TaskManager(QObject):
             previous = record.snapshot
             if state == TaskState.SUCCEEDED:
                 message = (
-                    previous.message
-                    if previous.message and previous.message not in ("排队中", "运行中")
-                    else "完成"
+                    previous.message if previous.message and previous.message not in ("排队中", "运行中") else "完成"
                 )
                 progress = 1.0
             elif state == TaskState.CANCELLED:

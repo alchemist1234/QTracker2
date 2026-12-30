@@ -27,25 +27,18 @@ def legacy_detect_centers(
     kernel_size: int = 5,
 ) -> list[tuple[float, float]]:
     """Approximate legacy Analyzer.smooth/binary/get_contours (no Qt)."""
-    if frame.ndim == 3:
-        image_gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-    else:
-        image_gray = frame
+    image_gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
     if apply_hist_eq:
         image_gray = cv2.equalizeHist(image_gray)
     if adaptive_hist_limit and adaptive_hist_limit > 0:
         clahe = cv2.createCLAHE(clipLimit=adaptive_hist_limit, tileGridSize=(8, 8))
         image_gray = clahe.apply(image_gray)
     if bilateral_size != 0:
-        image_gray = cv2.bilateralFilter(
-            image_gray, bilateral_size, bilateral_color, bilateral_space
-        )
+        image_gray = cv2.bilateralFilter(image_gray, bilateral_size, bilateral_color, bilateral_space)
     if median_blur > 1:
         image_gray = cv2.medianBlur(image_gray, median_blur)
     if gaussian_blur > 1:
-        image_gray = cv2.GaussianBlur(
-            image_gray, (gaussian_blur, gaussian_blur), 0
-        )
+        image_gray = cv2.GaussianBlur(image_gray, (gaussian_blur, gaussian_blur), 0)
 
     def sobel(image, x, y):
         sobel_result = cv2.Sobel(image, cv2.CV_64F, x, y, kernel_size)

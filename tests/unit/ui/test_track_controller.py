@@ -2,7 +2,7 @@ from fractions import Fraction
 
 import pytest
 
-from qtracker.core.models import Calibration, FrameRange, ROI, Track, TrackSet, VideoMeta
+from qtracker.core.models import ROI, Calibration, Track, TrackSet, VideoMeta
 from qtracker.core.params import DisplaySettings
 from qtracker.core.timebase import TimeBase
 from qtracker.ui.track_controller import TrackController
@@ -152,7 +152,7 @@ def test_controller_add_move_delete_merge_split_relabel(qapp):
     assert controller.selection == frozenset()
 
     # merge selected
-    track_a = controller.track_set.get(1)
+    controller.track_set.get(1)
     track_b_id = controller.add_observation_at(5, 33.0, 44.0)
     controller.set_selection([1, track_b_id])
     keep = controller.merge_selected()

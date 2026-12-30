@@ -24,7 +24,7 @@ class TimeBase:
     def __init__(
         self,
         meta: VideoMeta,
-        index: "VideoIndex | None" = None,
+        index: VideoIndex | None = None,
         fps_override: Fraction | None = None,
     ):
         self.meta = meta
@@ -49,8 +49,8 @@ class TimeBase:
         cls,
         meta: VideoMeta,
         calibration: Calibration,
-        index: "VideoIndex | None" = None,
-    ) -> "TimeBase":
+        index: VideoIndex | None = None,
+    ) -> TimeBase:
         return cls(meta, index=index, fps_override=calibration.fps_override)
 
     @property

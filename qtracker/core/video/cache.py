@@ -26,7 +26,7 @@ class FrameCache:
             raise ValueError(f"max_bytes 不能为负: {max_bytes}")
         self._lock = threading.RLock()
         self._max_bytes = int(max_bytes)
-        self._entries: "OrderedDict[int, np.ndarray]" = OrderedDict()
+        self._entries: OrderedDict[int, np.ndarray] = OrderedDict()
         self._bytes = 0
         self._hits = 0
         self._misses = 0

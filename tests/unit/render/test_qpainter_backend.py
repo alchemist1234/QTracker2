@@ -137,7 +137,7 @@ def test_render_offscreen_crop_and_scale_alignment(qapp):
 
 
 def test_paint_display_list_on_existing_qimage(qapp):
-    from PySide6.QtGui import QImage, QPainter, QColor
+    from PySide6.QtGui import QColor, QImage, QPainter
 
     image = QImage(20, 20, QImage.Format.Format_RGB888)
     image.fill(QColor(0, 0, 0))
@@ -197,12 +197,8 @@ def test_offscreen_render_in_worker_thread(qapp):
 
 def test_selected_point_has_highlight_ring_and_halo(qapp):
     bg = _bg(40, 30)
-    unselected = render_offscreen(
-        bg, _dl([DrawPoint(20, 15, 3, "#FF0000", None, 0.0, 1, selected=False)])
-    )
-    selected = render_offscreen(
-        bg, _dl([DrawPoint(20, 15, 3, "#FF0000", None, 0.0, 1, selected=True)])
-    )
+    unselected = render_offscreen(bg, _dl([DrawPoint(20, 15, 3, "#FF0000", None, 0.0, 1, selected=False)]))
+    selected = render_offscreen(bg, _dl([DrawPoint(20, 15, 3, "#FF0000", None, 0.0, 1, selected=True)]))
     assert not np.array_equal(selected, unselected)
     # Outside the particle radius but inside the halo/selection ring.
     assert np.any(selected[15, 24:28] != 0)

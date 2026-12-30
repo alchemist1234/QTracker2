@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import colorsys
+import contextlib
 import math
 import random
 
@@ -15,7 +16,7 @@ from PySide6.QtCore import (
     QTimer,
     Signal,
 )
-from PySide6.QtGui import QColor, QDrag, QPainter, QPen, QPalette
+from PySide6.QtGui import QColor, QDrag, QPainter, QPalette, QPen
 from PySide6.QtWidgets import (
     QApplication,
     QColorDialog,
@@ -36,7 +37,6 @@ from PySide6.QtWidgets import (
 from qtracker.core.params import GradientStop
 from qtracker.core.util import is_valid_hex_color, normalize_hex_color
 from qtracker.ui.widgets.flow_layout import FlowLayout
-
 
 COLOR_INDEX_MIME = "application/x-qtracker-color-index"
 
@@ -65,11 +65,7 @@ def _relative_luminance(color: QColor) -> float:
         value = channel / 255.0
         return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
 
-    return (
-        0.2126 * linear(color.red())
-        + 0.7152 * linear(color.green())
-        + 0.0722 * linear(color.blue())
-    )
+    return 0.2126 * linear(color.red()) + 0.7152 * linear(color.green()) + 0.0722 * linear(color.blue())
 
 
 def _contrast_ratio(first: QColor, second: QColor) -> float:
@@ -82,7 +78,7 @@ def _contrast_ratio(first: QColor, second: QColor) -> float:
 def _delta_e(first: QColor, second: QColor) -> float:
     a = _srgb_to_lab(first)
     b = _srgb_to_lab(second)
-    return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
+    return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b, strict=False)))
 
 
 def suggest_distinct_color(
@@ -110,8 +106,7 @@ def suggest_distinct_color(
         lab = _srgb_to_lab(candidate)
         if existing_labs:
             min_distance = min(
-                math.sqrt(sum((x - y) ** 2 for x, y in zip(lab, other)))
-                for other in existing_labs
+                math.sqrt(sum((x - y) ** 2 for x, y in zip(lab, other, strict=False))) for other in existing_labs
             )
         else:
             min_distance = 120.0
@@ -176,11 +171,7 @@ class _ColorSwatchButton(QToolButton):
         super().mousePressEvent(event)
 
     def mouseMoveEvent(self, event) -> None:  # noqa: N802
-        if (
-            self._press_pos is not None
-            and event.buttons() & Qt.MouseButton.LeftButton
-            and not self._drag_started
-        ):
+        if self._press_pos is not None and event.buttons() & Qt.MouseButton.LeftButton and not self._drag_started:
             delta = event.position().toPoint() - self._press_pos
             if delta.manhattanLength() >= QApplication.startDragDistance():
                 self._drag_started = True
@@ -370,11 +361,10 @@ class ColorListEditor(QWidget):
                 animation.start()
                 self._reorder_animations.append(animation)
         if scroll_bar is not None and scroll_value is not None:
-            def restore_scroll() -> None:
-                try:
+
+            def restore_scroll() -> None:  # noqa: E306
+                with contextlib.suppress(RuntimeError):
                     scroll_bar.setValue(min(scroll_value, scroll_bar.maximum()))
-                except RuntimeError:
-                    pass
 
             restore_scroll()
             QTimer.singleShot(0, restore_scroll)
@@ -449,11 +439,7 @@ class ColorListEditor(QWidget):
             self._update_add_button_mode()
 
     def _is_over_delete_button(self, pos: QPoint) -> bool:
-        return (
-            self._drag_active
-            and self._add_button.isVisible()
-            and self._add_button.geometry().contains(pos)
-        )
+        return self._drag_active and self._add_button.isVisible() and self._add_button.geometry().contains(pos)
 
     def _handle_delete_drop(self, mime) -> bool:
         if not self._drag_active or not self._can_remove():
@@ -603,7 +589,7 @@ class ColorListEditor(QWidget):
         # Map each new swatch to the old position of the same color so moved
         # swatches can animate smoothly from their old slot to the new one.
         starts_by_color: dict[str, list[QPoint]] = {}
-        for old_color, position in zip(old_order, old_positions):
+        for old_color, position in zip(old_order, old_positions, strict=False):
             starts_by_color.setdefault(old_color, []).append(position)
         reorder_starts: dict[int, QPoint] = {}
         for index, new_color in enumerate(self._colors):
@@ -671,11 +657,14 @@ class GradientEditorDialog(QDialog):
     def __init__(self, stops: list[GradientStop] | None = None, parent: QWidget | None = None):
         super().__init__(parent)
         self.setWindowTitle(self.tr("编辑速度渐变"))
-        self._stops = list(stops or [
-            GradientStop(pos=0.0, color="#0000FF"),
-            GradientStop(pos=0.5, color="#00FF00"),
-            GradientStop(pos=1.0, color="#FF0000"),
-        ])
+        self._stops = list(
+            stops
+            or [
+                GradientStop(pos=0.0, color="#0000FF"),
+                GradientStop(pos=0.5, color="#00FF00"),
+                GradientStop(pos=1.0, color="#FF0000"),
+            ]
+        )
         layout = QVBoxLayout(self)
         self.preview_label = QLabel(self)
         self.preview_label.setMinimumHeight(24)

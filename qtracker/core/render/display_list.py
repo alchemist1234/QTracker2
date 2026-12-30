@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal, Sequence
+from typing import Literal
 
 import numpy as np
 
@@ -12,7 +13,7 @@ from qtracker.core.models import Calibration, TrackSet, VideoMeta
 from qtracker.core.params import DisplaySettings, GradientStop
 from qtracker.core.render.layout import estimate_text_size, nice_scale_bar_length
 from qtracker.core.timebase import TimeBase
-from qtracker.core.util import hex_to_rgb, hex_to_rgba, rgb_to_hex, rgba_to_hex
+from qtracker.core.util import hex_to_rgba, rgba_to_hex
 
 
 @dataclass(frozen=True)
@@ -125,7 +126,7 @@ def sample_gradient(prepared: Sequence[tuple[float, int, int, int, int]], t: flo
     if t >= prepared[-1][0]:
         pn = prepared[-1]
         return rgba_to_hex(pn[1], pn[2], pn[3], pn[4])
-    for left, right in zip(prepared, prepared[1:]):
+    for left, right in zip(prepared, prepared[1:], strict=False):
         if left[0] <= t <= right[0]:
             span = right[0] - left[0]
             if span <= 0:
@@ -209,9 +210,7 @@ def build_display_list(
             )
         )
 
-    visible_particles = {
-        tid: pos for tid, pos in frame_tracks.items() if visible(tid)
-    }
+    visible_particles = {tid: pos for tid, pos in frame_tracks.items() if visible(tid)}
 
     # Points and marks
     for tid in sorted(visible_particles):
@@ -285,7 +284,7 @@ def build_display_list(
                 continue
             xs_list = track.xs[start_idx:end_idx].tolist()
             ys_list = track.ys[start_idx:end_idx].tolist()
-            points = tuple(zip(xs_list, ys_list))
+            points = tuple(zip(xs_list, ys_list, strict=False))
             if not trajectory_with_speed:
                 if same_trajectory_color:
                     color = particle_colors[(tid - 1) % len(particle_colors)]
@@ -301,11 +300,7 @@ def build_display_list(
                     )
                 )
             else:
-                scale = (
-                    1.0 / calibration.px_per_um
-                    if speed_units_um and calibration.px_per_um
-                    else 1.0
-                )
+                scale = 1.0 / calibration.px_per_um if speed_units_um and calibration.px_per_um else 1.0
                 frames_list = track.frames[start_idx:end_idx].tolist()
                 segment_colors: list[str] = []
                 speed_span = max_color_speed - min_color_speed
@@ -316,9 +311,7 @@ def build_display_list(
                 fps_value = float(timebase.fps) if not is_vfr and timebase.fps > 0 else 0.0
                 cache_speed_colors: dict[float, str] = {}
                 for i in range(len(points) - 1):
-                    distance = math.hypot(
-                        xs_list[i + 1] - xs_list[i], ys_list[i + 1] - ys_list[i]
-                    ) * scale
+                    distance = math.hypot(xs_list[i + 1] - xs_list[i], ys_list[i + 1] - ys_list[i]) * scale
                     if is_vfr or fps_value <= 0:
                         try:
                             dt = timebase.frame_interval(int(frames_list[i]), int(frames_list[i + 1]))

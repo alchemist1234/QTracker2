@@ -1,14 +1,11 @@
 import threading
-from fractions import Fraction
 
 import numpy as np
 import pytest
 
 from qtracker.core.errors import CoreValidationError, FrameOutOfRangeError, OperationCancelled
-from qtracker.core.models import Calibration, FrameRange, ROI, TrackSet, VideoMeta
+from qtracker.core.models import ROI, FrameRange, TrackSet
 from qtracker.core.params import AnalysisParams, DetectionMode, DetectionParams
-from qtracker.core.timebase import TimeBase
-from qtracker.core.analysis import compute_metrics
 from qtracker.engine.analysis_runner import plan_chunks, run_analysis, run_preview
 from tests.fixtures.video_factory import make_video
 
@@ -29,13 +26,13 @@ class FakeTask:
 
 
 def _params(**kwargs) -> AnalysisParams:
-    detection_kwargs = dict(
-        mode=DetectionMode.THRESHOLD,
-        threshold=128,
-        min_area=5,
-        max_area=5000,
-        subpixel=True,
-    )
+    detection_kwargs = {
+        "mode": DetectionMode.THRESHOLD,
+        "threshold": 128,
+        "min_area": 5,
+        "max_area": 5000,
+        "subpixel": True,
+    }
     detection_kwargs.update(kwargs.pop("detection", {}))
     return AnalysisParams(detection=DetectionParams(**detection_kwargs), **kwargs)
 
@@ -54,7 +51,7 @@ def test_plan_chunks_bounds_and_coverage():
 
     chunks = plan_chunks(0, 100, workers=4)
     assert chunks[0][0] == 0 and chunks[-1][1] == 100
-    for (a_start, a_end), (b_start, b_end) in zip(chunks, chunks[1:]):
+    for (_a_start, a_end), (b_start, _b_end) in zip(chunks, chunks[1:], strict=False):
         assert a_end == b_start
     assert all(0 < end - start <= 128 for start, end in chunks)
     assert len(chunks) <= 4 * 4
@@ -85,9 +82,7 @@ def test_run_preview_mask_and_detection(tmp_path):
     assert preview.elapsed_ms >= 0
     assert task.progress and task.progress[-1] == 1.0
 
-    preview_no_mask = run_preview(
-        FakeTask(), source_path=video, frame_index=1, params=_params(), include_mask=False
-    )
+    preview_no_mask = run_preview(FakeTask(), source_path=video, frame_index=1, params=_params(), include_mask=False)
     assert preview_no_mask.mask is None
     assert len(preview_no_mask.detections) == 3
 

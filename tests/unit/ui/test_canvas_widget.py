@@ -1,12 +1,12 @@
 import numpy as np
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QColor, QImage, QMouseEvent, QWheelEvent
-from PySide6.QtWidgets import QApplication
+from PySide6.QtGui import QColor, QMouseEvent, QWheelEvent
 from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
 
 from qtracker.core.models import ROI
-from qtracker.core.render import DisplayList, DrawLabel, DrawPoint, DrawPolyline, DrawRect
+from qtracker.core.render import DisplayList, DrawLabel, DrawPoint, DrawPolyline
 from qtracker.ui.canvas import CanvasTool, CanvasWidget, ViewTransform
 
 
@@ -291,7 +291,9 @@ def test_roi_tool_create_move_resize_clear(qtbot):
 
     # Esc cancels drag and restores previous ROI
     before = widget.rois()["export"]
-    QTest.mousePress(widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(before.x + 10, before.y + 10))
+    QTest.mousePress(
+        widget, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, QPoint(before.x + 10, before.y + 10)
+    )
     QTest.mouseMove(widget, QPoint(before.x + 40, before.y + 30))
     assert widget.rois()["export"].x != before.x
     widget.keyPressEvent(
@@ -364,9 +366,7 @@ def test_context_menu_actions_and_cursor_signal(qtbot):
     assert actions[-1][1]["image_pos"] == pytest.approx((100.0, 50.0))
 
     widget.show_context_menu(QPointF(50, 50))
-    split_action = next(
-        (a for a in widget.context_menu().actions() if a.text() == "在所选粒子处拆分轨迹"), None
-    )
+    split_action = next((a for a in widget.context_menu().actions() if a.text() == "在所选粒子处拆分轨迹"), None)
     assert split_action is not None
     split_action.trigger()
     assert actions[-1][0] == "split_track" and actions[-1][1]["track_id"] == 1
@@ -422,7 +422,10 @@ def test_grab_smoke_and_pixmap_cache_and_empty(qtbot):
     widget.set_display_list(
         _display_list(
             points=[(1, 100, 50)],
-            extra=[DrawPolyline(((50, 20), (150, 20)), None, "#00FF00", 3.0, 1), DrawLabel(5, 5, "7", "", 10, "#FFFFFF")],
+            extra=[
+                DrawPolyline(((50, 20), (150, 20)), None, "#00FF00", 3.0, 1),
+                DrawLabel(5, 5, "7", "", 10, "#FFFFFF"),
+            ],
         )
     )
     pixmap = widget.grab()

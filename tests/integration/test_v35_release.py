@@ -108,9 +108,22 @@ def test_cli_analyze_project_export_and_exit_codes(tmp_path):
     csv_path = tmp_path / "out.csv"
     result = _run(
         [
-            sys.executable, "-m", "qtracker.cli", "analyze", str(video),
-            "--frames", "1-6", "--scale", "2.0", "--fps", "10",
-            "--project", str(project), "--out", str(csv_path), "--quiet",
+            sys.executable,
+            "-m",
+            "qtracker.cli",
+            "analyze",
+            str(video),
+            "--frames",
+            "1-6",
+            "--scale",
+            "2.0",
+            "--fps",
+            "10",
+            "--project",
+            str(project),
+            "--out",
+            str(csv_path),
+            "--quiet",
         ]
     )
     assert result.returncode == 0, result.stdout + result.stderr
@@ -119,7 +132,18 @@ def test_cli_analyze_project_export_and_exit_codes(tmp_path):
     assert "x_um" in header and "speed_um_s" in header and header.startswith("track_id,frame")
     json_path = tmp_path / "out.json"
     exported = _run(
-        [sys.executable, "-m", "qtracker.cli", "export-data", str(project), "--format", "json", "--out", str(json_path), "--quiet"]
+        [
+            sys.executable,
+            "-m",
+            "qtracker.cli",
+            "export-data",
+            str(project),
+            "--format",
+            "json",
+            "--out",
+            str(json_path),
+            "--quiet",
+        ]
     )
     assert exported.returncode == 0, exported.stdout + exported.stderr
     payload = json.loads(json_path.read_text(encoding="utf-8"))
@@ -130,7 +154,9 @@ def test_cli_analyze_project_export_and_exit_codes(tmp_path):
     assert bad_range.returncode == 2
     missing = _run([sys.executable, "-m", "qtracker.cli", "analyze", str(tmp_path / "missing.mp4"), "--quiet"])
     assert missing.returncode == 3
-    bad_out = _run([sys.executable, "-m", "qtracker.cli", "analyze", str(video), "--out", str(tmp_path / "out.xyz"), "--quiet"])
+    bad_out = _run(
+        [sys.executable, "-m", "qtracker.cli", "analyze", str(video), "--out", str(tmp_path / "out.xyz"), "--quiet"]
+    )
     assert bad_out.returncode == 2
 
 
@@ -205,7 +231,19 @@ def test_docs_licenses_and_images_exist():
         assert path.is_file() and path.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
         assert image in readme
     notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
-    for name in ("PySide6", "Qt", "OpenCV", "NumPy", "SciPy", "PyAV", "FFmpeg", "Pydantic", "openpyxl", "Inno Setup", "LGPL"):
+    for name in (
+        "PySide6",
+        "Qt",
+        "OpenCV",
+        "NumPy",
+        "SciPy",
+        "PyAV",
+        "FFmpeg",
+        "Pydantic",
+        "openpyxl",
+        "Inno Setup",
+        "LGPL",
+    ):
         assert name in notices
     assert app_paths.user_guide_path() is not None and app_paths.user_guide_path().is_file()
     assert app_paths.third_party_notices_path() is not None and app_paths.third_party_notices_path().is_file()

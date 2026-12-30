@@ -112,6 +112,7 @@ class ParticleListModel(QAbstractTableModel):
         if col == 0:
             self._ids.sort(reverse=reverse)
             return
+
         def key(tid: int):
             track = self._track_set.get(tid) if self._track_set is not None else None
             if track is None:
@@ -119,6 +120,7 @@ class ParticleListModel(QAbstractTableModel):
             if col == 1:
                 return (len(track), tid)
             return (tid,)
+
         self._ids.sort(key=key, reverse=reverse)
 
     def sort(self, column: int, order: Qt.SortOrder = Qt.SortOrder.AscendingOrder) -> None:
@@ -190,9 +192,8 @@ class ParticleListModel(QAbstractTableModel):
                 font.setBold(True)
                 return font
             return None
-        if role == Qt.ItemDataRole.TextAlignmentRole:
-            if 0 <= col < len(self.HEADERS):
-                return int(Qt.AlignmentFlag.AlignCenter)
+        if role == Qt.ItemDataRole.TextAlignmentRole and 0 <= col < len(self.HEADERS):
+            return int(Qt.AlignmentFlag.AlignCenter)
         if role == Qt.ItemDataRole.UserRole:
             return tid
         return None

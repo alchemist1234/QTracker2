@@ -6,10 +6,10 @@ import argparse
 import gc
 import json
 import os
+import sys
 import tempfile
 import threading
 import time
-import sys
 from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -33,7 +33,7 @@ def _pump(ms=10):
 
 
 def run_soak(cycles: int = 3, export_every: int = 1) -> dict:
-    app = QApplication.instance() or QApplication([])
+    QApplication.instance() or QApplication([])
     process = psutil.Process()
     sample = app_paths.bundled_sample_video()
     if sample is None:
