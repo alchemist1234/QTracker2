@@ -117,8 +117,8 @@ def test_roi_offsets_and_validation():
 
     with pytest.raises(CoreValidationError):
         DetectionPipeline(_params()).detect(frame, 0, roi=ROI(90, 70, 20, 20))
-    with pytest.raises(CoreValidationError):
-        DetectionPipeline(_params()).detect(frame.astype(np.float32), 0)
+    float_result = DetectionPipeline(_params()).detect(frame.astype(np.float32), 0)
+    assert len(float_result) == 2
     with pytest.raises(CoreValidationError):
         DetectionPipeline(_params()).detect("not-array", 0)
 

@@ -11,7 +11,7 @@ import cv2
 import numpy as np
 from scipy.spatial import cKDTree
 
-from qtracker.core.detection.blobs import background_correct, to_gray
+from qtracker.core.detection.blobs import background_correct
 from qtracker.core.detection.pipeline import DetectionPipeline
 from qtracker.core.detection.result import DetectionFrame, DetectionPreview
 from qtracker.core.errors import CoreValidationError
@@ -35,8 +35,8 @@ def _odd(value: int | float, minimum: int = 3, maximum: int = 999) -> int:
 def _crop_gray(frame: np.ndarray, roi: ROI | None) -> tuple[np.ndarray, int, int]:
     if not isinstance(frame, np.ndarray):
         raise CoreValidationError("autotune 输入必须是 numpy 数组")
-    if frame.dtype != np.uint8:
-        frame = np.clip(frame, 0, 255).astype(np.uint8)
+    from qtracker.core.image_utils import normalize_to_uint8
+
     h, w = frame.shape[:2]
     if roi is not None:
         x0 = max(0, min(int(roi.x), w - 1))
@@ -44,8 +44,8 @@ def _crop_gray(frame: np.ndarray, roi: ROI | None) -> tuple[np.ndarray, int, int
         x1 = max(x0 + 1, min(int(roi.x1), w))
         y1 = max(y0 + 1, min(int(roi.y1), h))
         sub = frame[y0:y1, x0:x1]
-        return to_gray(sub), x0, y0
-    return to_gray(frame), 0, 0
+        return normalize_to_uint8(sub)[0], x0, y0
+    return normalize_to_uint8(frame)[0], 0, 0
 
 
 @dataclass(frozen=True)
@@ -727,7 +727,19 @@ def infer_params_from_samples(
     started = time.perf_counter()
     if not samples:
         raise CoreValidationError("至少需要框选一个粒子样本")
-    gray_full = to_gray(frame_rgb)
+    from qtracker.core.image_utils import normalize_to_uint8
+
+    if roi is not None and frame_rgb.dtype != np.uint8:
+        h_full, w_full = frame_rgb.shape[:2]
+        x0 = max(0, min(int(roi.x), w_full - 1))
+        y0 = max(0, min(int(roi.y), h_full - 1))
+        x1 = max(x0 + 1, min(int(roi.x1), w_full))
+        y1 = max(y0 + 1, min(int(roi.y1), h_full))
+        roi_gray, _ = normalize_to_uint8(frame_rgb[y0:y1, x0:x1])
+        gray_full = np.full((h_full, w_full), int(np.median(roi_gray)), dtype=np.uint8)
+        gray_full[y0:y1, x0:x1] = roi_gray
+    else:
+        gray_full, _ = normalize_to_uint8(frame_rgb)
     h, w = gray_full.shape[:2]
     profile = analyze_image_profile([frame_rgb], roi=roi)
 
@@ -1134,6 +1146,26 @@ def autotune_parameters(
         frame_list = list(frames_rgb)
     if not frame_list:
         raise CoreValidationError("autotune_parameters 至少需要一帧图像")
+    if any(not isinstance(f, np.ndarray) for f in frame_list):
+        raise CoreValidationError("autotune 输入必须全部是 numpy 数组")
+    if not samples and any(f.dtype != np.uint8 for f in frame_list):
+        from qtracker.core.image_utils import normalize_to_uint8
+
+        normalized: list[np.ndarray] = []
+        for frame in frame_list:
+            if roi is not None:
+                h, w = frame.shape[:2]
+                x0 = max(0, min(int(roi.x), w - 1))
+                y0 = max(0, min(int(roi.y), h - 1))
+                x1 = max(x0 + 1, min(int(roi.x1), w))
+                y1 = max(y0 + 1, min(int(roi.y1), h))
+                gray, _ = normalize_to_uint8(frame[y0:y1, x0:x1])
+                full = np.full((h, w), int(np.median(gray)), dtype=np.uint8)
+                full[y0:y1, x0:x1] = gray
+                normalized.append(full)
+            else:
+                normalized.append(normalize_to_uint8(frame)[0])
+        frame_list = normalized
 
     # Sample-driven inference operates on small local boxes and is already fast.
     if samples:
@@ -1589,6 +1621,10 @@ def diagnose_preview(
     rej_small = int(counts.get("rejected_too_small", counts.get("rejected_area", 0)))
     rej_large = int(counts.get("rejected_too_large", 0))
     fg_ratio = 0.0
+    if gray_frame is not None and isinstance(gray_frame, np.ndarray) and gray_frame.dtype != np.uint8:
+        from qtracker.core.image_utils import normalize_to_uint8
+
+        gray_frame = normalize_to_uint8(gray_frame)[0]
     if preview.mask is not None and preview.mask.size > 0:
         fg_pixels = counts.get("foreground_pixels")
         if fg_pixels is None:

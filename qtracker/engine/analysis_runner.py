@@ -245,7 +245,7 @@ def _detect_chunk_worker(chunk: tuple[int, int], cancel_proxy) -> list[tuple]:
     for frame in source.frames(chunk[0], chunk[1], cancel=cancel_proxy):
         if cancel_proxy.is_set():
             raise OperationCancelled("视频检测已取消")
-        detection = pipeline.detect(frame.rgb, frame.index, roi=roi)
+        detection = pipeline.detect(frame.analysis_image(), frame.index, roi=roi)
         results.append(
             (
                 int(detection.frame),
@@ -415,7 +415,7 @@ def _run_thread_detection(
         try:
             for frame in source.frames(chunk[0], chunk[1], cancel=cancel_event):
                 _check(task)
-                detection = pipeline.detect(frame.rgb, frame.index, roi=params.roi)
+                detection = pipeline.detect(frame.analysis_image(), frame.index, roi=params.roi)
                 results.append(detection)
                 with progress_lock:
                     done_frames += 1
@@ -652,10 +652,10 @@ def run_preview(
     _check(task)
     pipeline = DetectionPipeline(params.detection)
     if include_mask:
-        preview = pipeline.preview(frame.rgb, frame_index, roi=params.roi)
+        preview = pipeline.preview(frame.analysis_image(), frame_index, roi=params.roi)
     else:
         started = time.perf_counter()
-        detection = pipeline.detect(frame.rgb, frame_index, roi=params.roi)
+        detection = pipeline.detect(frame.analysis_image(), frame_index, roi=params.roi)
         elapsed_ms = (time.perf_counter() - started) * 1000.0
         preview = DetectionPreview(
             frame=frame_index,
@@ -736,7 +736,7 @@ def run_autotune(
             _check(task)
             if samples:
                 frame = source.read_frame(idx)
-                frames_rgb.append(frame.rgb)
+                frames_rgb.append(frame.analysis_image())
             else:
                 # Sequential iteration within one open source is faster than random seeks
                 target = idx
@@ -747,7 +747,7 @@ def run_autotune(
                     break
                 if got is None:
                     got = source.read_frame(target)
-                frames_rgb.append(got.rgb)
+                frames_rgb.append(got.analysis_image())
             _report(task, 0.15 + 0.25 * (pos + 1) / max(1, len(unique_indices)), "分析画面特征")
     finally:
         source.close()

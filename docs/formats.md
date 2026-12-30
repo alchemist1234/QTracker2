@@ -37,6 +37,12 @@ UTF-8-SIG（带 BOM），逗号分隔，表头固定顺序：
 ## 5. 视频导出
 支持扩展名 `.mp4`（默认 `libx264`，备选 `h264`）、`.mov`（`libx264`/`prores_ks`）、`.avi`（`mpeg4`/`mjpeg`）、`.webm`（`libvpx-vp9`/`libvpx`）。`yuv420p` 输出宽高向下取偶且至少 2；缩放范围 0.05–4.0；临时文件 `.part-<name>`，成功后原子替换，失败/取消清理并抛可读错误（编码器缺失 code=`export_encoder_missing`）。
 
+### 输入格式与位深
+- 视频：PyAV 支持的容器/编码（如 MP4/MOV/AVI/WebM）。
+- 图像栈：单页/多页 TIFF 及单通道 OME-TIFF（`.tif`/`.tiff`，可含 `.ome.`）；支持 8/16-bit 灰度、32-bit float 灰度及 8-bit RGB。支持常见压缩 TIFF（依赖 `imagecodecs`，如 LZW/Deflate/JPEG 等）。多通道高位深 TIFF 及 planar 多通道 TIFF 暂返回明确的不支持错误。无时间元数据时默认帧率 1 fps，可在校准中覆盖帧率。
+- 12/16-bit 与 float 输入：分割前将图像鲁棒线性归一化到 8-bit 用于阈值/形态学处理；亚像素质心仍使用原始灰度值，检测强度为原始灰度均值。`.qtrk` 元数据记录 `bit_depth` 与 `pixel_format`。
+- 视频导出仍输出 8-bit RGB，不新增 16-bit/TIFF 视频导出。
+
 ## 6. 单位与角度
 - 帧号：核心内部 0-based；界面/导出 CSV/JSON 中 frame 为 1-based 原始视频帧号。
 - 未校准：空间 px，速度 px/s，距离 px；已校准：`px_per_um` 换算 µm、µm/s。

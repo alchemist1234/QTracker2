@@ -22,6 +22,12 @@ class Frame:
     index: int
     rgb: np.ndarray
     time_s: float | None = None
+    raw_gray: np.ndarray | None = None
+    bit_depth: int | None = None
+
+    def analysis_image(self) -> np.ndarray:
+        """Return the image used for detection/autotune (raw grayscale when present)."""
+        return self.raw_gray if self.raw_gray is not None else self.rgb
 
 
 @dataclass(frozen=True)
@@ -86,8 +92,15 @@ class VideoSource(ABC):
 
 
 def create_source(path: str | Path, *, backend: str = "auto") -> VideoSource:
-    """Create a VideoSource. v3.1 implements the PyAV backend only."""
-    if backend in ("auto", "pyav"):
+    """Create a VideoSource with auto dispatch for PyAV video and TIFF stacks."""
+    suffix = Path(path).suffix.lower()
+    if backend == "auto":
+        backend = "tiff" if suffix in (".tif", ".tiff") else "pyav"
+    if backend == "tiff":
+        from qtracker.core.video.tiff_source import TiffStackSource
+
+        return TiffStackSource(path)
+    if backend == "pyav":
         from qtracker.core.video.pyav_source import PyAVSource
 
         return PyAVSource(path)

@@ -133,6 +133,8 @@ def _bit_depth_from_pix_fmt(pix_fmt: str | None) -> int | None:
     match = re.search(r"(?:p|gray)0?(9|10|12|14|16)(?:le|be)?$", text)
     if match:
         return int(match.group(1))
+    if re.search(r"(?:rgb|bgr|gbr|rgba|bgra|argb|abgr)(?:48|64)(?:le|be)?$", text):
+        return 16
     return 8
 
 
@@ -420,10 +422,6 @@ class PyAVSource(VideoSource):
 
     # ----- frame decoding ------------------------------------------------
     def _convert_frame(self, raw_frame, frame_index: int) -> Frame:
-        array = raw_frame.to_ndarray(format="rgb24")
-        array = apply_rotation(array, self.meta.rotation)
-        array = np.ascontiguousarray(array, dtype=np.uint8)
-        array.setflags(write=False)
         time_s = None
         if (
             self._index is not None
@@ -431,7 +429,31 @@ class PyAVSource(VideoSource):
             and 0 <= frame_index < len(self._index.frame_times_s)
         ):
             time_s = float(self._index.frame_times_s[frame_index])
-        return Frame(index=frame_index, rgb=array, time_s=time_s)
+        bit_depth = self.meta.bit_depth
+        pixel_format = (self.meta.pixel_format or "").lower()
+        if bit_depth is not None and bit_depth > 8 and pixel_format.startswith("gray"):
+            raw = raw_frame.to_ndarray(format="gray16le")
+            raw = apply_rotation(raw, self.meta.rotation)
+            raw = np.ascontiguousarray(raw, dtype=np.uint16)
+            raw.setflags(write=False)
+            from qtracker.core.image_utils import normalize_to_uint8
+
+            gray, _ = normalize_to_uint8(raw)
+            rgb = np.repeat(gray[:, :, None], 3, axis=2)
+            rgb = np.ascontiguousarray(rgb, dtype=np.uint8)
+            rgb.setflags(write=False)
+            return Frame(
+                index=frame_index,
+                rgb=rgb,
+                time_s=time_s,
+                raw_gray=raw,
+                bit_depth=bit_depth,
+            )
+        array = raw_frame.to_ndarray(format="rgb24")
+        array = apply_rotation(array, self.meta.rotation)
+        array = np.ascontiguousarray(array, dtype=np.uint8)
+        array.setflags(write=False)
+        return Frame(index=frame_index, rgb=array, time_s=time_s, bit_depth=bit_depth)
 
     def frames(
         self,

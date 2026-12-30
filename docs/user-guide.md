@@ -64,6 +64,7 @@ QTracker 用于显微镜视频中的微纳粒子检测、轨迹跟踪、编辑�
   - JSON：`schema_version=1`，含 `units`、`calibration`、`tracks[].observations` 与可选 `summary`。
   - XLSX：需可选依赖 `openpyxl`（官方构建已包含）；含 `Observations`、`Tracks` 工作表。
 - 视频导出：支持 MP4(H.264)/MOV/AVI/WebM，帧范围、导出裁切、缩放、叠加层逐项开关、质量高/中/低；编码器缺失会在任务中给出可读错误。
+- 图像栈输入：支持单页/多页 TIFF 及单通道 OME-TIFF 的 8/16-bit 灰度、32-bit float 灰度；无帧率元数据时默认 1 fps，可在校准面板覆盖。
 
 ## 7. 快捷键
 | 操作 | 快捷键 |

@@ -11,6 +11,8 @@ and source distribution for full terms.
 | NumPy | 2.x | BSD-3-Clause | Numerical arrays and metrics computation. |
 | SciPy | 1.18.x | BSD-3-Clause | Distance transform / component splitting helpers. |
 | PyAV | 13.1.x | BSD-3-Clause | Python bindings to FFmpeg for video decode/encode. |
+| tifffile | 2026.x | BSD-3-Clause | TIFF / OME-TIFF image stack decoding. |
+| imagecodecs | 2026.x | BSD-3-Clause | Compressed TIFF (LZW/Deflate/JPEG etc.) codec support. |
 | FFmpeg libraries bundled by PyAV | 6.x/7.x per PyAV wheel | LGPL 2.1+ / GPL 2+ depending on build configuration | Video decoding and H.264/VP9/MJPEG/MPEG-4 encoding. See PyAV wheel documentation for the exact configuration and source availability; QTracker does not statically link FFmpeg. |
 | Pydantic | 2.x | MIT | Validation for parameters, settings, presets and project schema. |
 | openpyxl (optional) | 3.1.x | MIT | Optional XLSX data export. Included in official builds; optional for source runs. |

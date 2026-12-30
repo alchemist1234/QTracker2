@@ -14,6 +14,7 @@ from qtracker.core.video.source import (
     VideoSource,
     create_source,
 )
+from qtracker.core.video.tiff_source import TiffStackSource
 from qtracker.core.video.writer import (
     ExportOptions,
     ExportResult,
@@ -35,6 +36,7 @@ __all__ = [
     "ProgressCallback",
     "PyAVSource",
     "PyAVVideoWriter",
+    "TiffStackSource",
     "VideoExportOptions",
     "VideoIndex",
     "VideoSource",

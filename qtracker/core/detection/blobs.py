@@ -105,7 +105,12 @@ def _detect_components_sparse(
     counts: dict[str, int],
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None:
     """Fast path for sparse foreground masks; returns None if not applicable."""
-    if binary.dtype != np.uint8 or binary.ndim != 2 or gray.ndim != 2 or gray.dtype != np.uint8:
+    if (
+        binary.dtype != np.uint8
+        or binary.ndim != 2
+        or gray.ndim != 2
+        or gray.dtype not in (np.uint8, np.uint16, np.float32, np.float64)
+    ):
         return None
     pts = cv2.findNonZero(binary)
     if pts is None or len(pts) == 0:
@@ -455,9 +460,16 @@ def _centroid_and_intensity(
 
 
 def detect_components(
-    binary: np.ndarray, gray: np.ndarray, params: DetectionParams
+    binary: np.ndarray,
+    gray: np.ndarray,
+    params: DetectionParams,
+    raw_gray: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, dict[str, int]]:
-    """Connected components, area filtering, splitting and centroid computation."""
+    """Connected components, area filtering, splitting and centroid computation.
+
+    ``gray`` is the normalized uint8 image used for segmentation; centroid
+    weighting uses ``raw_gray`` (original intensity values) when provided.
+    """
     counts = {
         "components": 0,
         "foreground_pixels": 0,
@@ -483,19 +495,20 @@ def detect_components(
         xs, ys, areas, ints = _empty_detection_arrays()
         return binary, xs, ys, areas, ints, counts
 
+    source_gray = raw_gray if raw_gray is not None else gray
     use_sparse = (
         binary.ndim == 2
         and binary.dtype == np.uint8
-        and gray.ndim == 2
-        and gray.dtype == np.uint8
-        and binary.shape == gray.shape
+        and source_gray.ndim == 2
+        and source_gray.dtype in (np.uint8, np.uint16, np.float32, np.float64)
+        and binary.shape == source_gray.shape
         and fg_count <= _SPARSE_MAX_PIXELS
         and fg_count <= max(1, int(binary.size * _SPARSE_MAX_FRACTION))
     )
     if use_sparse:
         sparse_counts = dict(counts)
         try:
-            sparse = _detect_components_sparse(binary, gray, params, sparse_counts)
+            sparse = _detect_components_sparse(binary, source_gray, params, sparse_counts)
         except Exception:
             logger.exception("稀疏前景连通域处理失败，回退通用连通域路径")
             sparse = None
@@ -531,7 +544,7 @@ def detect_components(
                 counts["rejected_large_min_area"] = int(area_f)
             continue
         comp_mask = labels[y:y + h, x:x + w] == label
-        gray_crop = gray[y:y + h, x:x + w]
+        gray_crop = source_gray[y:y + h, x:x + w]
         sub_labels = None
         if params.split_enabled and area_f >= split_area:
             sub_labels = _split_component(comp_mask, params.split_radius)

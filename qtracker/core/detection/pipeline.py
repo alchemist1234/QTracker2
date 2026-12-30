@@ -47,8 +47,8 @@ class DetectionPipeline:
     def _prepare_gray(self, frame_rgb: np.ndarray, params: DetectionParams, roi: ROI | None):
         if not isinstance(frame_rgb, np.ndarray):
             raise CoreValidationError("检测输入必须是 numpy 图像数组")
-        if frame_rgb.dtype != np.uint8:
-            raise CoreValidationError(f"检测输入必须是 uint8 图像，实际为 {frame_rgb.dtype}")
+        if frame_rgb.ndim not in (2, 3):
+            raise CoreValidationError(f"不支持的图像形状: {frame_rgb.shape}")
         height, width = frame_rgb.shape[:2]
         if roi is not None:
             if roi.x < 0 or roi.y < 0 or roi.x1 > width or roi.y1 > height:
@@ -60,8 +60,13 @@ class DetectionPipeline:
         else:
             region = frame_rgb
             origin_x, origin_y = 0, 0
-        gray = to_gray(region)
-        raw_gray = gray
+        if region.dtype == np.uint8:
+            gray = to_gray(region)
+            raw_gray = gray
+        else:
+            from qtracker.core.image_utils import normalize_to_uint8
+
+            gray, raw_gray = normalize_to_uint8(region)
         if params.background_correction:
             gray = background_correct(gray, int(params.background_kernel))
         if params.apply_hist_eq:
@@ -91,7 +96,10 @@ class DetectionPipeline:
         gray, raw_gray, origin_x, origin_y = self._prepare_gray(frame_rgb, params, roi)
         binary, _ = segment(gray, params)
         binary = morphology(binary, params)
-        binary, xs, ys, areas, intensities, counts = detect_components(binary, gray, params)
+        centroid_raw = raw_gray if raw_gray.dtype != np.uint8 else None
+        binary, xs, ys, areas, intensities, counts = detect_components(
+            binary, gray, params, raw_gray=centroid_raw
+        )
         if origin_x:
             xs = xs + np.float32(origin_x)
         if origin_y:
