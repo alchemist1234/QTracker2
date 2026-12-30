@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import atexit
 import contextlib
+import ctypes
 import logging
 import math
 import multiprocessing
 import os
+import sys
 import threading
 import time
 from collections import deque
@@ -63,8 +65,58 @@ def _planned_process_workers(worker_count: int) -> int:
     )
 
 
-def _auto_process_worker_cap() -> int:
-    available = max(0.0, _AUTO_TREE_RSS_BUDGET_MB - _AUTO_PARENT_RESERVE_MB)
+def _available_memory_mb() -> float | None:
+    """Best-effort available system memory without requiring an extra runtime dependency."""
+    try:
+        if sys.platform == "win32":
+
+            class _MemoryStatusEx(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong),
+                    ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong),
+                    ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong),
+                    ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong),
+                    ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            status = _MemoryStatusEx()
+            status.dwLength = ctypes.sizeof(_MemoryStatusEx)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+                return float(status.ullAvailPhys) / (1024.0 * 1024.0)
+        elif sys.platform.startswith("linux"):
+            with open("/proc/meminfo", encoding="utf-8") as fh:
+                for line in fh:
+                    if line.startswith("MemAvailable:"):
+                        return float(line.split()[1]) / 1024.0
+            raise ValueError("MemAvailable not found")
+        elif hasattr(os, "sysconf") and "SC_AVPHYS_PAGES" in os.sysconf_names:
+            pages = float(os.sysconf("SC_AVPHYS_PAGES"))
+            page_size = float(os.sysconf("SC_PAGE_SIZE"))
+            return pages * page_size / (1024.0 * 1024.0)
+    except Exception:
+        return None
+    return None
+
+
+def _auto_tree_rss_budget_mb() -> float:
+    profile = os.environ.get("QTRACKER_PERFORMANCE_PROFILE", "auto").strip().lower()
+    if profile == "memory":
+        return _AUTO_TREE_RSS_BUDGET_MB
+    available = _available_memory_mb()
+    if available is None or available <= 0:
+        return _AUTO_TREE_RSS_BUDGET_MB
+    # Use at most 35% of currently available RAM, bounded between the measured
+    # conservative baseline and a 4 GB process-tree cap.
+    return min(max(available * 0.35, _AUTO_TREE_RSS_BUDGET_MB), 4096.0)
+
+
+def _auto_process_worker_cap(budget_mb: float | None = None) -> int:
+    budget = _auto_tree_rss_budget_mb() if budget_mb is None else float(budget_mb)
+    available = max(0.0, budget - _AUTO_PARENT_RESERVE_MB)
     return int(available // max(1.0, _AUTO_WORKER_RSS_ESTIMATE_MB))
 
 
@@ -544,11 +596,12 @@ def run_analysis(
         worker_count = max(1, min(worker_count, len(chunks)))
         process_workers = _planned_process_workers(worker_count)
         estimated_tree_mb = _AUTO_PARENT_RESERVE_MB + process_workers * _AUTO_WORKER_RSS_ESTIMATE_MB
-        if estimated_tree_mb > _AUTO_TREE_RSS_BUDGET_MB:
+        runtime_budget_mb = _auto_tree_rss_budget_mb()
+        if estimated_tree_mb > runtime_budget_mb:
             logger.warning(
                 "进程池预计峰值内存 %.0f MB 超过参考预算 %.1f MB（process_workers=%d）",
                 estimated_tree_mb,
-                _AUTO_TREE_RSS_BUDGET_MB,
+                runtime_budget_mb,
                 process_workers,
             )
         try:

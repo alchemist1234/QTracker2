@@ -87,13 +87,21 @@ def test_should_use_process_routing(monkeypatch):
         "width": 1920,
         "height": 1080,
     }
-    # Default memory budget cannot fit the measured spawn workers, so auto stays
+    # With unknown available memory the conservative baseline budget keeps auto
     # on threads; explicit process remains available.
+    monkeypatch.setattr(analysis_runner, "_available_memory_mb", lambda: None)
     assert use("auto", **common) is False
     assert use("thread", **common) is False
     assert use("process", **common) is True
     assert use("process", **{**common, "worker_count": 1}) is False
     assert use("process", **{**common, "default_source_factory": False}) is False
+    # High available memory enables the spawn pool on capable hosts.
+    monkeypatch.setattr(analysis_runner, "_available_memory_mb", lambda: 32768.0)
+    assert use("auto", **common) is True
+    # Memory profile retains the conservative baseline.
+    monkeypatch.setenv("QTRACKER_PERFORMANCE_PROFILE", "memory")
+    assert use("auto", **common) is False
+    monkeypatch.delenv("QTRACKER_PERFORMANCE_PROFILE")
     # With a hypothetical lower-footprint host (or relaxed budget), auto uses
     # processes only for long enough, pixel-heavy batches.
     monkeypatch.setattr(analysis_runner, "_AUTO_PARENT_RESERVE_MB", 100.0)
