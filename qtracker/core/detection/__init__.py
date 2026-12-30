@@ -13,6 +13,11 @@ from qtracker.core.detection.autotune import (
     extract_semantic_from_params,
     infer_params_from_samples,
 )
+from qtracker.core.detection.backend import (
+    DetectionBackend,
+    OpenCVDetectionBackend,
+    create_detection_backend,
+)
 from qtracker.core.detection.pipeline import DetectionPipeline
 from qtracker.core.detection.result import (
     DetectionFrame,
@@ -21,6 +26,9 @@ from qtracker.core.detection.result import (
 )
 
 __all__ = [
+    "DetectionBackend",
+    "OpenCVDetectionBackend",
+    "create_detection_backend",
     "AutoTuneResult",
     "DetectionFrame",
     "DetectionPipeline",
