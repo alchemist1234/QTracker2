@@ -1,9 +1,9 @@
 # QTracker 发布与构建手册
 
 ## 版本与发布流程
-1. 确认 `qtracker/__init__.py` 与 `pyproject.toml` 版本一致（当前 `3.0.0`），更新 `CHANGELOG.md`。
+1. 确认 `qtracker/__init__.py` 与 `pyproject.toml` 版本一致（当前 `3.0.1`），更新 `CHANGELOG.md`。
 2. 本地验证：`uv sync --extra xlsx`、`uv run ruff check .`、`uv run python scripts/update_translations.py --compile-only`、`QT_QPA_PLATFORM=offscreen uv run pytest -q`、`uv run python app.py --smoke-test`、`uv run python tools/bench/bench_v35.py`。
-3. 打 tag `v3.0.0` 触发 `.github/workflows/release.yml`（或本地执行对应平台脚本）。
+3. 打 tag `v3.0.1` 触发 `.github/workflows/release.yml`（或本地执行对应平台脚本）。
 4. 校验产物：`scripts/verify_bundle.py <bundle> --exe <exe>`、`scripts/verify_windows.ps1`、`packaging/macos/verify_macos.sh`；生成 `SHA256SUMS.txt`。
 5. 在干净 Windows/macOS 机器按验收清单人工走查后发布 Release；回滚时撤回 Release 并递增版本号。
 
@@ -31,7 +31,7 @@ macOS：`MACOS_CERTIFICATE_P12_BASE64`、`MACOS_CERTIFICATE_PASSWORD`、`MACOS_K
 缺少签名 secrets 时 `release.yml` 跳过签名/公证并生成未签名产物，日志中明确记录。
 
 ## 发布产物与校验和
-工作流在 `release` job 汇总双平台安装包/dmg，生成 `SHA256SUMS.txt` 并创建 GitHub Release（正文取自 `CHANGELOG.md` 的 `v3.0.0` 段）。本地无 GitHub 时按相同步骤手工上传并与产物一起分发校验和。
+工作流在 `release` job 汇总双平台安装包/dmg，生成 `SHA256SUMS.txt` 并创建 GitHub Release（正文取自 `CHANGELOG.md` 的 `v3.0.1` 段）。本地无 GitHub 时按相同步骤手工上传并与产物一起分发校验和。
 
 ## 历史记录：v3.5.0 Windows standalone 打包验证记录（2026-12-21，当时版本号）
 

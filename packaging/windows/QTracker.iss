@@ -2,7 +2,7 @@
 ; CI and scripts/build_windows.ps1 pass /DAppVersion=<qtracker.__version__>; the
 ; fallback below must match qtracker/__init__.py (guarded by tests).
 #ifndef AppVersion
-  #define AppVersion "3.0.0"
+  #define AppVersion "3.0.1"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\..\dist\windows\QTracker-" + AppVersion

@@ -41,6 +41,12 @@ def test_version_single_source():
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     top_version_heading = next(line for line in changelog.splitlines() if line.startswith("## "))
     assert top_version_heading.startswith(f"## v{__version__}")
+    release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    assert "tag == 'v' + qtracker.__version__" in release
+    build_script = (ROOT / "scripts/build.py").read_text(encoding="utf-8")
+    assert "from qtracker import __version__" in build_script
+    update_module = (ROOT / "qtracker/core/update.py").read_text(encoding="utf-8")
+    assert "from qtracker import __version__" in update_module
 
 
 def test_build_info_fields():
