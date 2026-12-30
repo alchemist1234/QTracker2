@@ -180,10 +180,8 @@ def test_edge_cases_determinism_and_cancel():
     # Negative frame rejected
     with pytest.raises(CoreValidationError):
         Tracker(_default_params()).run([det(-1, [])])
-    with pytest.raises(CoreValidationError):
-        Tracker(_default_params(appearance_weight=1.0))
-    with pytest.raises(CoreValidationError):
-        Tracker(_default_params(adaptive_gate=True))
+    assert Tracker(_default_params(appearance_weight=1.0)).params.appearance_weight == 1.0
+    assert Tracker(_default_params(adaptive_gate=True)).params.adaptive_gate is True
 
     frames = [det(frame, [(10.0 + frame, 20.0)]) for frame in range(10)]
     first = Tracker(_default_params()).run(frames)

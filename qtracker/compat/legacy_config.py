@@ -513,6 +513,8 @@ def _build_analysis(reader: _Reader, warnings: list[str]) -> AnalysisParams:
         prediction="constant_velocity",
         adaptive_gate=False,
         appearance_weight=0.0,
+        stitch_tracklets=False,
+        stitch_max_gap_frames=100,
     )
     return AnalysisParams(detection=detection, tracking=tracking)
 

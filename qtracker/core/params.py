@@ -127,6 +127,14 @@ class TrackingParams(_Model):
     measurement_noise: float = Field(default=1.0, gt=0)
     adaptive_gate: bool = False
     appearance_weight: float = Field(default=0.0, ge=0)
+    stitch_tracklets: bool = False
+    stitch_max_gap_frames: int = Field(default=100, ge=1)
+
+    @model_validator(mode="after")
+    def _check_tracking_combinations(self):
+        if self.adaptive_gate and self.prediction != "constant_velocity":
+            raise ValueError("adaptive_gate 需要 prediction='constant_velocity'")
+        return self
 
 
 class AnalysisParams(_Model):

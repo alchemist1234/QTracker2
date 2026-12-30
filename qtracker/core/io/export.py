@@ -23,6 +23,7 @@ from qtracker.core.analysis.motion_stats import (
     compute_motion_stats,
     motion_stats_to_dict,
 )
+from qtracker.core.analysis.qc import QCReport, compute_qc
 from qtracker.core.errors import ExportError, OperationCancelled
 from qtracker.core.models import Calibration, TrackSet
 from qtracker.core.timebase import TimeBase
@@ -45,6 +46,14 @@ class DataExportOptions:
     write_units: bool = True
     include_motion_stats: bool = False
     include_smoothed_speed: bool = False
+    include_qc: bool = False
+    detection_counts: dict[str, int] | None = None
+    detection_frames: int = 0
+    total_detections: int = 0
+    track_stats: Any = None
+    track_confidences: dict[int, float] | None = None
+    confidence_threshold: float = 0.5
+    autotune_score: float | None = None
 
     def __post_init__(self):
         output = Path(self.output_path)
@@ -323,6 +332,7 @@ def _write_json(
     tracks_count: int,
     *,
     motion: MotionAnalysisResult | None = None,
+    qc: QCReport | None = None,
 ) -> int:
     rows_written = 0
     payload: dict[str, Any] = {
@@ -358,6 +368,8 @@ def _write_json(
             payload["motion"] = motion_payload
         if options.include_smoothed_speed and "smoothed_speed" in motion_payload:
             payload["smoothed_speed"] = motion_payload["smoothed_speed"]
+    if qc is not None:
+        payload["qc"] = qc.to_dict()
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(payload, handle, ensure_ascii=False, indent=2, allow_nan=False)
     return rows_written
@@ -373,6 +385,7 @@ def _write_xlsx(
     *,
     motion: MotionAnalysisResult | None = None,
     smoothed: np.ndarray | None = None,
+    qc: QCReport | None = None,
 ) -> int:
     try:
         import openpyxl
@@ -452,6 +465,11 @@ def _write_xlsx(
                         motion.drift.method,
                     ]
                 )
+    if qc is not None:
+        ws_qc = workbook.create_sheet("QC")
+        ws_qc.append(["key", "value"])
+        for key, value in qc.to_dict().items():
+            ws_qc.append([key, value])
     workbook.save(str(path))
     return rows_written
 
@@ -523,6 +541,21 @@ def export_metrics_data(
                 if values is not None and len(values) == end - start:
                     smoothed[start:end] = values
 
+    qc = None
+    if options.include_qc and options.fmt == DataExportFormat.CSV:
+        logger.warning("CSV 导出暂不支持 include_qc 扩展字段，已忽略该选项")
+    elif options.include_qc:
+        qc = compute_qc(
+            selected,
+            track_stats=options.track_stats,
+            detection_counts=options.detection_counts,
+            detection_frames=options.detection_frames,
+            total_detections=options.total_detections,
+            track_confidences=options.track_confidences,
+            confidence_threshold=options.confidence_threshold,
+            autotune_score=options.autotune_score,
+        )
+
     temp_path = output_path.parent / (".part-" + output_path.name)
     started = time.perf_counter()
     succeeded = False
@@ -531,7 +564,7 @@ def export_metrics_data(
         if options.fmt == DataExportFormat.CSV:
             rows_written = _write_csv(temp_path, metrics, options, task, slices, smoothed=smoothed)
         elif options.fmt == DataExportFormat.JSON:
-            rows_written = _write_json(temp_path, metrics, options, task, slices, tracks_count, motion=motion)
+            rows_written = _write_json(temp_path, metrics, options, task, slices, tracks_count, motion=motion, qc=qc)
         else:
             rows_written = _write_xlsx(
                 temp_path,
@@ -542,6 +575,7 @@ def export_metrics_data(
                 tracks_count,
                 motion=motion,
                 smoothed=smoothed,
+                qc=qc,
             )
         _check(task)
         try:

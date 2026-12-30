@@ -99,12 +99,26 @@ class DetectionPipeline:
             xs = xs + np.float32(origin_x)
         if origin_y:
             ys = ys + np.float32(origin_y)
+        confidences = None
+        if len(intensities):
+            values = np.asarray(intensities, dtype=np.float64)
+            # Heuristic absolute contrast score using the same intensity source as detections.
+            stat_gray = raw_gray if raw_gray.dtype != np.uint8 else gray
+            step = max(1, int(stat_gray.size // 200_000)) if stat_gray.ndim == 2 else 1
+            sample = stat_gray.reshape(-1)[::step] if step > 1 else stat_gray.reshape(-1)
+            p1, bg, p99 = np.percentile(sample, [1.0, 50.0, 99.9])
+            span = float(p99 - p1)
+            if span < 1e-3:
+                span = float(np.abs(sample.astype(np.float64)).max() - float(bg))
+            span = max(span, 1e-6)
+            confidences = np.clip(np.abs(values - float(bg)) / span, 0.0, 1.0).astype(np.float32)
         detections = DetectionFrame(
             frame=int(frame_index),
             xs=xs,
             ys=ys,
             areas=areas,
             intensities=intensities,
+            confidences=confidences,
         )
         return detections, binary, counts, raw_gray
 

@@ -1053,13 +1053,19 @@ class ParameterPanel(QWidget):
             sobel_threshold=float(self.sobel_threshold_spin.value()),
             derivative_order=int(self.derivative_combo.currentData() or 1),
         )
+        base_tracking = self._params.tracking
+        prediction = str(self.prediction_combo.currentData() or "constant_velocity")
         tracking = TrackingParams(
             search_radius_px=float(self.search_radius_spin.value()),
             max_missing_frames=int(self.max_missing_spin.value()),
             min_confirm_frames=int(self.min_confirm_spin.value()),
-            prediction=str(self.prediction_combo.currentData() or "constant_velocity"),
+            prediction=prediction,
             process_noise=float(self.process_noise_spin.value()),
             measurement_noise=float(self.measurement_noise_spin.value()),
+            adaptive_gate=base_tracking.adaptive_gate and prediction == "constant_velocity",
+            appearance_weight=base_tracking.appearance_weight,
+            stitch_tracklets=base_tracking.stitch_tracklets,
+            stitch_max_gap_frames=base_tracking.stitch_max_gap_frames,
         )
         return AnalysisParams(detection=detection, tracking=tracking)
 

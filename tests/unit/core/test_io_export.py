@@ -192,3 +192,25 @@ def test_motion_stats_and_smoothed_speed_export_extension(tmp_path):
     rows = list(csv.reader(out_csv.read_text(encoding="utf-8-sig").splitlines()))
     assert rows[0][-1] == "speed_smoothed_px_s"
     assert len(rows[0]) == 14
+
+
+def test_qc_export_extension(tmp_path):
+    ts, tb = _data()
+    out = tmp_path / "qc.json"
+    export_metrics_data(
+        FakeTask(),
+        track_set=ts,
+        timebase=tb,
+        calibration=Calibration(),
+        options=DataExportOptions(
+            output_path=out,
+            fmt="json",
+            include_qc=True,
+            detection_counts={"rejected_area": 3, "rejected_too_small": 2},
+            autotune_score=0.75,
+        ),
+    )
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert payload["qc"]["observation_count"] == 5
+    assert payload["qc"]["rejected_area"] == 3
+    assert payload["qc"]["autotune_score"] == 0.75

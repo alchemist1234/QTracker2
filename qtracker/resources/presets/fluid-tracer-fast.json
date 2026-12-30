@@ -36,7 +36,9 @@
       "process_noise": 2.0,
       "measurement_noise": 1.0,
       "adaptive_gate": false,
-      "appearance_weight": 0.0
+      "appearance_weight": 0.0,
+      "stitch_tracklets": false,
+      "stitch_max_gap_frames": 100
     },
     "roi": null,
     "frame_range": null

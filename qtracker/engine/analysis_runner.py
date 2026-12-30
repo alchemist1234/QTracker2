@@ -250,6 +250,7 @@ def _detect_chunk_worker(chunk: tuple[int, int], cancel_proxy) -> list[tuple]:
                 detection.ys,
                 detection.areas,
                 detection.intensities,
+                detection.confidences,
             )
         )
     return results
@@ -338,7 +339,12 @@ def _run_process_detection(
             _check(task)
             chunk, future = pending.popleft()
             raw_results = future.result()
-            for frame_id, xs, ys, areas, intensities in raw_results:
+            for item in raw_results:
+                if len(item) == 6:
+                    frame_id, xs, ys, areas, intensities, confidences = item
+                else:
+                    frame_id, xs, ys, areas, intensities = item
+                    confidences = None
                 detections.append(
                     DetectionFrame(
                         frame=frame_id,
@@ -346,6 +352,7 @@ def _run_process_detection(
                         ys=ys,
                         areas=areas,
                         intensities=intensities,
+                        confidences=confidences,
                     )
                 )
             with progress_lock:

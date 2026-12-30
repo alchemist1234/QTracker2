@@ -21,6 +21,7 @@ from qtracker.core.analysis.motion_stats import (
     estimate_drift,
     motion_stats_to_dict,
 )
+from qtracker.core.analysis.qc import QCReport, compute_qc
 
 __all__ = [
     "AngleHistogram",
@@ -28,6 +29,7 @@ __all__ = [
     "MetricsResult",
     "MotionAnalysisOptions",
     "MotionAnalysisResult",
+    "QCReport",
     "MSDCurve",
     "PX_UNITS",
     "TrackDiffusion",
@@ -37,6 +39,7 @@ __all__ = [
     "VectorField",
     "apply_drift_correction",
     "compute_metrics",
+    "compute_qc",
     "compute_motion_stats",
     "estimate_drift",
     "motion_stats_to_dict",

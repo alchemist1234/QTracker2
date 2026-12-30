@@ -624,6 +624,10 @@ def compile_semantic_to_params(
         prediction=prediction,
         process_noise=process_noise,
         measurement_noise=max(0.5, round(0.15 * r_typ, 2)),
+        adaptive_gate=base.tracking.adaptive_gate and prediction == "constant_velocity",
+        appearance_weight=base.tracking.appearance_weight,
+        stitch_tracklets=base.tracking.stitch_tracklets,
+        stitch_max_gap_frames=base.tracking.stitch_max_gap_frames,
     )
     return AnalysisParams(
         schema_version=base.schema_version,
@@ -879,6 +883,7 @@ def infer_params_from_samples(
         adaptive_c=2.0,
     )
     d_est = 2.0 * r_med
+    base = base_params.model_copy(deep=True) if base_params is not None else AnalysisParams()
     tracking = TrackingParams(
         search_radius_px=max(20.0, round(4.5 * d_est, 1)),
         max_missing_frames=25,
@@ -886,8 +891,11 @@ def infer_params_from_samples(
         prediction="constant_velocity",
         process_noise=1.0,
         measurement_noise=max(0.5, round(0.15 * r_med, 2)),
+        adaptive_gate=base.tracking.adaptive_gate,
+        appearance_weight=base.tracking.appearance_weight,
+        stitch_tracklets=base.tracking.stitch_tracklets,
+        stitch_max_gap_frames=base.tracking.stitch_max_gap_frames,
     )
-    base = base_params.model_copy(deep=True) if base_params is not None else AnalysisParams()
     params = AnalysisParams(
         schema_version=base.schema_version,
         detection=detection,

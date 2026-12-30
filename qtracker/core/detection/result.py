@@ -16,6 +16,7 @@ class DetectionFrame:
     ys: np.ndarray
     areas: np.ndarray
     intensities: np.ndarray
+    confidences: np.ndarray | None = None
 
     def __post_init__(self):
         self.xs = np.asarray(self.xs, dtype=np.float32).reshape(-1)
@@ -25,6 +26,11 @@ class DetectionFrame:
         n = len(self.xs)
         if not (len(self.ys) == n and len(self.areas) == n and len(self.intensities) == n):
             raise ValueError("DetectionFrame 数组长度不一致")
+
+        if self.confidences is not None:
+            self.confidences = np.asarray(self.confidences, dtype=np.float32).reshape(-1)
+            if len(self.confidences) != n:
+                raise ValueError("DetectionFrame confidences length mismatch")
 
     def __len__(self) -> int:
         return int(len(self.xs))

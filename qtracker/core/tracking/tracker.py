@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -21,6 +22,7 @@ from qtracker.core.params import TrackingParams
 logger = logging.getLogger(__name__)
 
 _LARGE_COST = 1e9
+_MAHALANOBIS_GATE_95 = 5.991464547107979
 # Below this matrix size scipy's Hungarian solver is faster than graph
 # decomposition overhead; above it, gated bipartite components are solved
 # independently (equivalent maximum-cardinality/min-cost matching).
@@ -32,7 +34,8 @@ class TrackStats:
     confirmed: int = 0
     tentative: int = 0
     deleted_tentative: int = 0
-    id_switches: int = 0  # diagnostic placeholder; computed by test harness
+    id_switches: int = 0  # identity metric; populated by benchmark evaluation harness
+    stitched_fragments: int = 0
 
 
 @dataclass(eq=False)
@@ -41,6 +44,8 @@ class _TrackState:
     last_obs_frame: int = -1
     hits: int = 0
     track_id: int | None = None
+    area_ema: float | None = None
+    intensity_ema: float | None = None
 
 
 def _stabilize_arrays(p00: np.ndarray, p01: np.ndarray, p11: np.ndarray):
@@ -151,10 +156,8 @@ class Tracker:
     def __init__(self, params: TrackingParams):
         if not isinstance(params, TrackingParams):
             raise CoreValidationError("Tracker 需要 TrackingParams")
-        if params.appearance_weight != 0:
-            raise CoreValidationError("v3.2 暂未实现 appearance_weight（请设为 0）")
-        if params.adaptive_gate:
-            raise CoreValidationError("v3.2 暂未实现 adaptive_gate（请设为 False）")
+        if params.adaptive_gate and params.prediction != "constant_velocity":
+            raise CoreValidationError("adaptive_gate 需要 prediction='constant_velocity'")
         self.params = params.model_copy(deep=True)
         self.stats = TrackStats()
 
@@ -162,6 +165,75 @@ class Tracker:
         state.track_id = self._next_track_id
         self._next_track_id += 1
         confirmed.append(state)
+
+    def _stitch_tracks(self, tracks: list[Track]) -> list[Track]:
+        """Chronologically join fragments across gaps using a time-window index."""
+        params = self.params
+        gap_limit = int(params.stitch_max_gap_frames)
+        max_dist = float(params.search_radius_px) * 2.0
+
+        def endpoint_velocity(track: Track) -> tuple[float, float]:
+            if len(track.xs) >= 2:
+                df_prev = max(1, int(track.frames[-1] - track.frames[-2]))
+                return (
+                    float(track.xs[-1] - track.xs[-2]) / df_prev,
+                    float(track.ys[-1] - track.ys[-2]) / df_prev,
+                )
+            return 0.0, 0.0
+
+        ordered = sorted(tracks, key=lambda tr: (int(tr.frames[0]) if len(tr) else 0, tr.id))
+        chains: dict[int, Track] = {}
+        end_index: list[tuple[int, int]] = []
+        for track in ordered:
+            if len(track) == 0:
+                chains[track.id] = track
+                end_index.append((0, track.id))
+                end_index.sort()
+                continue
+            right_start = int(track.frames[0])
+            import bisect
+
+            lo = bisect.bisect_right(end_index, (right_start - gap_limit, -1))
+            hi = bisect.bisect_left(end_index, (right_start, 10**12))
+            best: tuple[float, int] | None = None
+            for _end_frame, chain_id in end_index[lo:hi]:
+                chain = chains.get(chain_id)
+                if chain is None or len(chain) == 0:
+                    continue
+                gap = right_start - int(chain.frames[-1])
+                if gap <= 0 or gap > gap_limit:
+                    continue
+                vx, vy = endpoint_velocity(chain)
+                pred_x = float(chain.xs[-1]) + vx * gap
+                pred_y = float(chain.ys[-1]) + vy * gap
+                dist = math.hypot(float(track.xs[0]) - pred_x, float(track.ys[0]) - pred_y)
+                gate = max_dist * max(1.0, min(3.0, gap / max(1, params.max_missing_frames)))
+                if dist <= gate and (best is None or dist < best[0]):
+                    best = (dist, chain_id)
+            if best is None:
+                chains[track.id] = track
+                bisect.insort(end_index, (int(track.frames[-1]), track.id))
+                continue
+            chain_id = best[1]
+            chain = chains[chain_id]
+            old_end = int(chain.frames[-1])
+            end_index.remove((old_end, chain_id))
+            frames = np.concatenate([chain.frames, track.frames])
+            xs = np.concatenate([chain.xs, track.xs])
+            ys = np.concatenate([chain.ys, track.ys])
+            sources = np.concatenate([chain.sources, track.sources])
+            order = np.argsort(frames, kind="stable")
+            merged = Track._from_trusted(
+                chain.id,
+                frames[order],
+                xs[order],
+                ys[order],
+                sources[order],
+            )
+            chains[chain_id] = merged
+            bisect.insort(end_index, (int(merged.frames[-1]), chain_id))
+            self.stats.stitched_fragments += 1
+        return sorted(chains.values(), key=lambda tr: tr.id)
 
     def run(
         self,
@@ -275,7 +347,42 @@ class Tracker:
                             det_ys64[None, :] - pred_y[:, None],
                         )
                         valid = distances <= search_radius
-                        matched_rows, matched_cols = _gated_assignment(distances, valid)
+                        if params.adaptive_gate and batch_kalman:
+                            dx = det_xs64[None, :] - pred_x[:, None]
+                            dy = det_ys64[None, :] - pred_y[:, None]
+                            variance = np.maximum(fp00 + measurement_r, 1e-12)
+                            mahal2 = (dx**2 + dy**2) / variance[:, None]
+                            valid = valid & (mahal2 <= _MAHALANOBIS_GATE_95)
+                        cost = distances
+                        if params.appearance_weight > 0 and n_old and n_dets:
+                            det_areas = np.asarray(det.areas, dtype=np.float64)
+                            det_ints = np.asarray(det.intensities, dtype=np.float64)
+                            area_ema = np.asarray(
+                                [state.area_ema if state.area_ema is not None else np.nan for state in active],
+                                dtype=np.float64,
+                            )
+                            int_ema = np.asarray(
+                                [
+                                    state.intensity_ema if state.intensity_ema is not None else np.nan
+                                    for state in active
+                                ],
+                                dtype=np.float64,
+                            )
+                            area_diff = np.zeros((n_old, n_dets), dtype=np.float64)
+                            int_diff = np.zeros((n_old, n_dets), dtype=np.float64)
+                            known_area = np.isfinite(area_ema)
+                            if np.any(known_area):
+                                denom = np.maximum(
+                                    np.abs(area_ema[known_area, None]) + np.abs(det_areas[None, :]), 1e-6
+                                )
+                                area_diff[known_area] = np.abs(area_ema[known_area, None] - det_areas[None, :]) / denom
+                            known_int = np.isfinite(int_ema)
+                            if np.any(known_int):
+                                denom = np.maximum(np.abs(int_ema[known_int, None]) + np.abs(det_ints[None, :]), 1e-6)
+                                int_diff[known_int] = np.abs(int_ema[known_int, None] - det_ints[None, :]) / denom
+                            feature_cost = 0.5 * (area_diff + int_diff)
+                            cost = distances + float(params.appearance_weight) * search_radius * feature_cost
+                        matched_rows, matched_cols = _gated_assignment(cost, valid)
                         if matched_rows.size:
                             if batch_kalman:
                                 mx = det_xs64[matched_cols]
@@ -327,6 +434,16 @@ class Tracker:
                         state = active[row]
                         x = det_xs_list[det_index]
                         y = det_ys_list[det_index]
+                        if len(det.areas) > det_index:
+                            area_val = float(det.areas[det_index])
+                            state.area_ema = (
+                                area_val if state.area_ema is None else 0.7 * state.area_ema + 0.3 * area_val
+                            )
+                        if len(det.intensities) > det_index:
+                            int_val = float(det.intensities[det_index])
+                            state.intensity_ema = (
+                                int_val if state.intensity_ema is None else 0.7 * state.intensity_ema + 0.3 * int_val
+                            )
                         if state.track_id is None:
                             if frame - state.last_obs_frame > 1:
                                 # A gap in detections breaks the consecutive-hit requirement.
@@ -354,6 +471,10 @@ class Tracker:
                         state.observations.append((frame, x, y))
                         state.last_obs_frame = frame
                         state.hits = 1
+                        if len(det.areas) > det_index:
+                            state.area_ema = float(det.areas[det_index])
+                        if len(det.intensities) > det_index:
+                            state.intensity_ema = float(det.intensities[det_index])
                         if min_confirm <= 1:
                             state.track_id = self._next_track_id
                             self._next_track_id += 1
@@ -403,6 +524,9 @@ class Tracker:
             ys_arr = np.asarray([item[2] for item in obs], dtype=np.float32)
             sources = np.full(len(obs), int(ObservationSource.AUTO), dtype=np.uint8)
             tracks.append(Track._from_trusted(state.track_id, frames_arr, xs_arr, ys_arr, sources))
+        if params.stitch_tracklets and len(tracks) > 1:
+            tracks = self._stitch_tracks(tracks)
+            self.stats.confirmed = len(tracks)
         result = TrackSet._from_trusted_tracks(tracks, next_id=self._next_track_id)
         result.validate()
         return result
