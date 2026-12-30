@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 
@@ -57,6 +58,29 @@ def verify_bundle(bundle_dir: str | Path, *, exe: str | Path | None = None, run_
     ]
     if not ffmpeg_libs:
         problems.append("missing FFmpeg/PyAV libraries (avcodec dll/dylib/so)")
+    # Qt dynamic libraries and license texts (LGPL compliance)
+    qt_names = (
+        "Qt6Core.dll",
+        "Qt6Gui.dll",
+        "Qt6Widgets.dll",
+        "QtCore.framework",
+        "QtGui.framework",
+        "QtWidgets.framework",
+        "libQt6Core.so",
+        "libQt6Gui.so",
+    )
+    qt_libs = _find(bundle, "Qt6Core.dll") or _find(bundle, "QtCore.framework") or _find(bundle, "libQt6Core.so*")
+    if not qt_libs:
+        problems.append("missing dynamically linked Qt libraries (Qt6Core/QtCore framework/libQt6Core)")
+    if not any(_find(bundle, name) for name in qt_names):
+        problems.append("missing Qt GUI/Widgets shared libraries")
+    license_files = [
+        p
+        for p in bundle.rglob("*")
+        if p.is_file() and ("license" in p.name.lower() or "lgpl" in p.name.lower() or "gpl" in p.name.lower())
+    ]
+    if not license_files:
+        problems.append("missing Qt LGPL/GPL license texts")
     # licenses
     for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
         if not _find(bundle, name):
@@ -68,7 +92,16 @@ def verify_bundle(bundle_dir: str | Path, *, exe: str | Path | None = None, run_
             exe_path = bundle / exe_path
         if not exe_path.is_file():
             problems.append(f"executable not found: {exe_path}")
-        elif run_executable:
+        else:
+            try:
+                data = exe_path.read_bytes()
+                if exe_path.suffix.lower() == ".exe" and b"Qt6Core.dll" not in data:
+                    problems.append("Windows executable does not reference Qt6Core.dll dynamically")
+                elif sys.platform == "darwin" and b"QtCore.framework" not in data:
+                    problems.append("macOS executable does not dynamically link QtCore.framework")
+            except OSError as exc:
+                problems.append(f"cannot inspect executable Qt linkage: {exc}")
+        if exe_path.is_file() and run_executable:
             env = dict(os.environ)
             env.setdefault("QT_QPA_PLATFORM", "offscreen")
             for flag, expect in (("--version", "QTracker"), ("--smoke-test", "SMOKE_OK")):
