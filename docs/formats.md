@@ -29,10 +29,10 @@ UTF-8-SIG（带 BOM），逗号分隔，表头固定顺序：
   "tracks": [{"track_id": 1, "observations": [{"frame":1,"time_s":0.0,"x_px":...,"y_px":...,"x":...,"y":...,"dx":...,"dy":...,"distance":...,"dt_s":...,"speed":...,"angle_deg":...}], "summary": {...}}]
 }
 ```
-`include_summary=false` 时省略 `summary`；NaN 序列化为 `null`。
+`include_summary=false` 时省略 `summary`；NaN 序列化为 `null`。开启可选 `include_motion_stats` 时在顶层增加 `motion`（含 `space_unit`、MSD/扩散、角度直方图、漂移 `drift.unit=px`、矢量场/密度等）；开启 `include_smoothed_speed` 时增加 `smoothed_speed` 或运动数据中对应字段。上述扩展默认关闭，不影响既有必需字段。
 
 ### XLSX
-需要 `openpyxl`；工作表 `Observations`（列同 CSV 表头）和 `Tracks`（`track_id,n_obs,first_frame,last_frame,duration_s,path_length_*,net_displacement_*,mean_speed_*,median_speed_*,max_speed_*`），首末帧为 1-based。缺少依赖时抛 `ExportError(code="export_xlsx_unavailable")`。
+需要 `openpyxl`；工作表 `Observations`（列同 CSV 表头）和 `Tracks`（`track_id,n_obs,first_frame,last_frame,duration_s,path_length_*,net_displacement_*,mean_speed_*,median_speed_*,max_speed_*`），首末帧为 1-based。开启 `include_motion_stats` 时追加 `Motion`、`MSD`、`Angles`、`Drift` 工作表；开启 `include_smoothed_speed` 时 `Observations` 末尾追加 `speed_smoothed<speed_unit>` 列。CSV 的 `include_motion_stats` 扩展字段暂不支持（记录警告并忽略），平滑列可选追加。缺少依赖时抛 `ExportError(code="export_xlsx_unavailable")`。
 
 ## 5. 视频导出
 支持扩展名 `.mp4`（默认 `libx264`，备选 `h264`）、`.mov`（`libx264`/`prores_ks`）、`.avi`（`mpeg4`/`mjpeg`）、`.webm`（`libvpx-vp9`/`libvpx`）。`yuv420p` 输出宽高向下取偶且至少 2；缩放范围 0.05–4.0；临时文件 `.part-<name>`，成功后原子替换，失败/取消清理并抛可读错误（编码器缺失 code=`export_encoder_missing`）。

@@ -29,6 +29,7 @@ class ResultsDock(QWidget):
         super().__init__(parent)
         self.setObjectName("results_dock")
         self._metrics: MetricsResult | None = None
+        self._motion_stats = None
         self._filter_ids: frozenset[int] | None = None
         self._selection: frozenset[int] = frozenset()
         self._scope_ids: tuple[int, ...] | None = None
@@ -100,12 +101,22 @@ class ResultsDock(QWidget):
         # chart
         self.chart_widget = SpeedChartWidget(self)
         self.tabs.addTab(self.chart_widget, self.tr("图表"))
+        # motion analysis
+        self.motion_page = QWidget(self)
+        motion_layout = QVBoxLayout(self.motion_page)
+        self.motion_label = QLabel(self.tr("暂无运动统计"), self.motion_page)
+        self.motion_label.setWordWrap(True)
+        self.motion_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        motion_layout.addWidget(self.motion_label)
+        motion_layout.addStretch(1)
+        self.tabs.addTab(self.motion_page, self.tr("运动分析"))
         layout.addWidget(self.tabs, 1)
 
         self.details_view.setMinimumHeight(40)
         self.summary_view.setMinimumHeight(40)
         self.summary_page.setMinimumHeight(40)
         self.chart_widget.setMinimumHeight(40)
+        self.motion_page.setMinimumHeight(40)
         self.tabs.setMinimumHeight(50)
         self.setMinimumHeight(70)
 
@@ -128,6 +139,49 @@ class ResultsDock(QWidget):
         self._update_cards()
         self._update_units_note()
         self.status_label.setText(self.tr("指标已更新") if metrics is not None else self.tr("暂无轨迹数据"))
+
+    def set_motion_stats(self, motion) -> None:
+        self._motion_stats = motion
+        self._render_motion_stats()
+
+    def _render_motion_stats(self) -> None:
+        motion = self._motion_stats
+        if motion is None:
+            self.motion_label.setText(self.tr("暂无运动统计"))
+            return
+        scope_ids = self.selected_scope_ids()
+        if scope_ids is not None and len(scope_ids) == 0:
+            self.motion_label.setText(self.tr("未选择轨迹"))
+            return
+        scope_set = None if scope_ids is None else frozenset(scope_ids)
+        scope = self.current_scope()
+        if scope_set is None:
+            scope_label = self.tr("全部轨迹")
+        elif scope == "selection":
+            scope_label = self.tr("选中轨迹")
+        else:
+            scope_label = self.tr("当前筛选范围")
+        lines = [scope_label]
+        unit = getattr(motion, "space_unit", "px")
+        if motion.msd_global is not None and len(motion.msd_global.msd):
+            lag_t = float(motion.msd_global.lag_time_s[0]) if len(motion.msd_global.lag_time_s) else 0.0
+            lines.append(f"MSD(全部轨迹, Δt={lag_t:.3g} s): {float(motion.msd_global.msd[0]):.4g} {unit}²")
+        diffusion_items = [
+            (tid, d) for tid, d in motion.diffusion.items() if scope_set is None or int(tid) in scope_set
+        ]
+        if diffusion_items:
+            d_values = [d.diffusion_coefficient for _, d in diffusion_items if d.diffusion_coefficient is not None]
+            if d_values:
+                lines.append(f"D mean: {sum(d_values) / len(d_values):.4g} {unit}²/s")
+            a_values = [d.anomalous_exponent for _, d in diffusion_items if d.anomalous_exponent is not None]
+            if a_values:
+                lines.append(f"α mean: {sum(a_values) / len(a_values):.4g}")
+        if motion.drift is not None and len(motion.drift.drift_x):
+            lines.append(
+                f"Drift end (全部轨迹): "
+                f"({float(motion.drift.drift_x[-1]):.3g}, {float(motion.drift.drift_y[-1]):.3g}) px"
+            )
+        self.motion_label.setText("\n".join(lines) if len(lines) > 1 else self.tr("暂无运动统计"))
 
     def set_calculating(self, calculating: bool) -> None:
         if calculating:
@@ -196,6 +250,8 @@ class ResultsDock(QWidget):
         elif chart_ids is None:
             chart_ids = []
         self.chart_widget.set_metrics(self._metrics, chart_ids)
+        if hasattr(self, "motion_label"):
+            self._render_motion_stats()
         self._update_cards()
 
     def _scoped_summaries(self):

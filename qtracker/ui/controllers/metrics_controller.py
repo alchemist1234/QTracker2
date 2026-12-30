@@ -7,7 +7,7 @@ import logging
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from qtracker.core.analysis import compute_metrics
+from qtracker.core.analysis import MotionAnalysisOptions, compute_metrics, compute_motion_stats
 from qtracker.core.errors import QTrackerError
 from qtracker.core.models import Calibration, TrackSet
 from qtracker.core.timebase import TimeBase
@@ -37,6 +37,7 @@ class MetricsController(QObject):
         self._calibration: Calibration | None = None
         self._token = None
         self._metrics = None
+        self._motion_stats = None
         self._active_task_id: str | None = None
         self._pending_inputs = False
         self._computing = False
@@ -52,6 +53,10 @@ class MetricsController(QObject):
     @property
     def metrics(self):
         return self._metrics
+
+    @property
+    def motion_stats(self):
+        return self._motion_stats
 
     @property
     def is_calculating(self) -> bool:
@@ -84,8 +89,10 @@ class MetricsController(QObject):
             self._computing = False
             if was_computing:
                 self.sig_calculating_changed.emit(False)
-            if self._metrics is not None:
-                self._metrics = None
+            had_metrics = self._metrics is not None
+            self._metrics = None
+            self._motion_stats = None
+            if had_metrics:
                 self.sig_metrics_updated.emit(None)
             return
         if token is None:
@@ -124,6 +131,30 @@ class MetricsController(QObject):
         self._debounce.stop()
         self._submit()
 
+    def _compute_metrics_and_motion(self, ctx, ts, tb, cal):
+        metrics = compute_metrics(ts, tb, cal)
+        ctx.check_cancelled()
+        return metrics, self._safe_motion_stats(ts, tb, cal)
+
+    def _safe_motion_stats(self, ts, tb, cal):
+        try:
+            return compute_motion_stats(
+                ts,
+                tb,
+                cal,
+                MotionAnalysisOptions(
+                    drift_correction=True,
+                    compute_msd=True,
+                    compute_diffusion=True,
+                    compute_angle_distribution=False,
+                    compute_vector_field=False,
+                    compute_density_heatmap=False,
+                ),
+            )
+        except Exception:
+            logger.exception("运动统计计算失败")
+            return None
+
     def _cancel_timers(self) -> None:
         self._debounce.stop()
         self._retry.stop()
@@ -156,7 +187,9 @@ class MetricsController(QObject):
             task_id = self._task_manager.submit(
                 "metrics",
                 self.tr("计算指标"),
-                lambda ctx, ts=track_clone, tb=timebase, cal=calibration: compute_metrics(ts, tb, cal),
+                lambda ctx, ts=track_clone, tb=timebase, cal=calibration: self._compute_metrics_and_motion(
+                    ctx, ts, tb, cal
+                ),
                 exclusive_key="metrics",
                 on_success=lambda result, tok=token: self._on_success(result, tok),
                 on_finish=lambda snapshot: self._on_finish(snapshot),
@@ -179,8 +212,11 @@ class MetricsController(QObject):
             if self._metrics is not None:
                 self.sig_metrics_stale.emit(self._metrics)
             return
-        self._metrics = result
-        self.sig_metrics_updated.emit(result)
+        if isinstance(result, tuple) and len(result) == 2:
+            self._metrics, self._motion_stats = result
+        else:
+            self._metrics, self._motion_stats = result, None
+        self.sig_metrics_updated.emit(self._metrics)
 
     def _on_finish(self, snapshot) -> None:
         if snapshot.id != self._active_task_id:
@@ -206,6 +242,7 @@ class MetricsController(QObject):
         self._timebase = None
         self._calibration = None
         self._metrics = None
+        self._motion_stats = None
         self._token = object()
         self._computing = False
         if was_computing:

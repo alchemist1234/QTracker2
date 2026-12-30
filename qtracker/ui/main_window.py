@@ -1073,6 +1073,7 @@ class MainWindow(QMainWindow):
         self.particle_list.set_particle_colors(doc.data.display.particle_colors)
         self.particle_list.set_selection(self.controller.selection)
         self.results_dock.set_metrics(self.controller.metrics_controller.metrics)
+        self.results_dock.set_motion_stats(self.controller.metrics_controller.motion_stats)
         self.results_dock.set_calibration_state(doc.data.calibration.px_per_um is not None)
         self.results_dock.set_selection(self.controller.selection)
         self.results_dock.set_filter_ids(self.controller.filter_ids)
@@ -1532,6 +1533,8 @@ class MainWindow(QMainWindow):
         doc = self.controller.document
         self.particle_list.set_metrics(metrics)
         self.results_dock.set_metrics(metrics)
+        motion = self.controller.metrics_controller.motion_stats
+        self.results_dock.set_motion_stats(motion)
         self.results_dock.set_selection(self.controller.selection)
         self.results_dock.set_filter_ids(self.controller.filter_ids)
         if doc is not None:

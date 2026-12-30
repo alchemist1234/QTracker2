@@ -17,6 +17,12 @@ import numpy as np
 
 from qtracker.core.analysis import compute_metrics
 from qtracker.core.analysis.metrics import MetricsResult
+from qtracker.core.analysis.motion_stats import (
+    MotionAnalysisOptions,
+    MotionAnalysisResult,
+    compute_motion_stats,
+    motion_stats_to_dict,
+)
 from qtracker.core.errors import ExportError, OperationCancelled
 from qtracker.core.models import Calibration, TrackSet
 from qtracker.core.timebase import TimeBase
@@ -37,6 +43,8 @@ class DataExportOptions:
     track_ids: tuple[int, ...] | None = None
     include_summary: bool = True
     write_units: bool = True
+    include_motion_stats: bool = False
+    include_smoothed_speed: bool = False
 
     def __post_init__(self):
         output = Path(self.output_path)
@@ -121,7 +129,9 @@ def _finite_str(value: float) -> str:
     return f"{number:.6g}"
 
 
-def _finite_float(value: float) -> float | None:
+def _finite_float(value: float | None) -> float | None:
+    if value is None:
+        return None
     try:
         number = float(value)
     except (TypeError, ValueError):
@@ -137,13 +147,19 @@ def _unit_suffix(metrics: MetricsResult, write_units: bool) -> tuple[str, str, s
     return space_suffix, speed_suffix, distance_suffix
 
 
-def _headers(metrics: MetricsResult, write_units: bool, prefix: str = "") -> list[str]:
+def _headers(
+    metrics: MetricsResult,
+    write_units: bool,
+    prefix: str = "",
+    *,
+    include_smoothed_speed: bool = False,
+) -> list[str]:
     space_sfx, speed_sfx, dist_sfx = _unit_suffix(metrics, write_units)
     # The fixed x_px/y_px columns always carry raw pixels; the canonical x/y
     # columns carry calibrated units (or plain px in uncalibrated exports) and
     # must not duplicate the x_px/y_px names.
     canonical_sfx = "" if space_sfx == "_px" else space_sfx
-    return [
+    headers = [
         f"{prefix}track_id",
         f"{prefix}frame",
         f"{prefix}time_s",
@@ -158,6 +174,9 @@ def _headers(metrics: MetricsResult, write_units: bool, prefix: str = "") -> lis
         f"{prefix}speed{speed_sfx}",
         f"{prefix}angle_deg",
     ]
+    if include_smoothed_speed:
+        headers.append(f"{prefix}speed_smoothed{speed_sfx}")
+    return headers
 
 
 def _summary_headers(metrics: MetricsResult, write_units: bool) -> list[str]:
@@ -225,16 +244,33 @@ def _track_slices(metrics: MetricsResult) -> list[tuple[int, int, int]]:
     return result
 
 
-def _write_csv(path: Path, metrics: MetricsResult, options: DataExportOptions, task, slices) -> int:
+def _write_csv(
+    path: Path,
+    metrics: MetricsResult,
+    options: DataExportOptions,
+    task,
+    slices,
+    *,
+    smoothed: np.ndarray | None = None,
+) -> int:
     rows_written = 0
     with open(path, "w", newline="", encoding="utf-8-sig") as handle:
         writer = csv.writer(handle)
-        writer.writerow(_headers(metrics, options.write_units))
+        writer.writerow(
+            _headers(
+                metrics,
+                options.write_units,
+                include_smoothed_speed=options.include_smoothed_speed,
+            )
+        )
         total = len(slices)
         for idx, (_tid, start, end) in enumerate(slices):
             _check(task)
             for i in range(start, end):
                 row = _observation_row(metrics, i)
+                if options.include_smoothed_speed:
+                    value = _finite_float(smoothed[i]) if smoothed is not None else None
+                    row.append(value)
                 writer.writerow(["" if v is None else (_finite_str(v) if isinstance(v, float) else v) for v in row])
                 rows_written += 1
             _report(task, (idx + 1) / max(1, total), "导出数据")
@@ -278,7 +314,16 @@ def _json_summary(summary) -> dict[str, Any]:
     return dict(zip(keys, row, strict=False))
 
 
-def _write_json(path: Path, metrics: MetricsResult, options: DataExportOptions, task, slices, tracks_count: int) -> int:
+def _write_json(
+    path: Path,
+    metrics: MetricsResult,
+    options: DataExportOptions,
+    task,
+    slices,
+    tracks_count: int,
+    *,
+    motion: MotionAnalysisResult | None = None,
+) -> int:
     rows_written = 0
     payload: dict[str, Any] = {
         "schema_version": 1,
@@ -307,12 +352,28 @@ def _write_json(path: Path, metrics: MetricsResult, options: DataExportOptions, 
             track_payload["summary"] = _json_summary(metrics.summaries[tid])
         payload["tracks"].append(track_payload)
         _report(task, (idx + 1) / max(1, total), "导出数据")
+    if motion is not None:
+        motion_payload = motion_stats_to_dict(motion)
+        if options.include_motion_stats:
+            payload["motion"] = motion_payload
+        if options.include_smoothed_speed and "smoothed_speed" in motion_payload:
+            payload["smoothed_speed"] = motion_payload["smoothed_speed"]
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(payload, handle, ensure_ascii=False, indent=2, allow_nan=False)
     return rows_written
 
 
-def _write_xlsx(path: Path, metrics: MetricsResult, options: DataExportOptions, task, slices, tracks_count: int) -> int:
+def _write_xlsx(
+    path: Path,
+    metrics: MetricsResult,
+    options: DataExportOptions,
+    task,
+    slices,
+    tracks_count: int,
+    *,
+    motion: MotionAnalysisResult | None = None,
+    smoothed: np.ndarray | None = None,
+) -> int:
     try:
         import openpyxl
     except Exception as exc:
@@ -322,7 +383,11 @@ def _write_xlsx(path: Path, metrics: MetricsResult, options: DataExportOptions, 
         ) from exc
     workbook = openpyxl.Workbook(write_only=True)
     ws_obs = workbook.create_sheet("Observations")
-    headers = _headers(metrics, options.write_units)
+    headers = _headers(
+        metrics,
+        options.write_units,
+        include_smoothed_speed=options.include_smoothed_speed,
+    )
     ws_obs.append(headers)
     rows_written = 0
     total = len(slices)
@@ -330,6 +395,8 @@ def _write_xlsx(path: Path, metrics: MetricsResult, options: DataExportOptions, 
         _check(task)
         for i in range(start, end):
             row = _observation_row(metrics, i)
+            if options.include_smoothed_speed:
+                row.append(_finite_float(smoothed[i]) if smoothed is not None else None)
             ws_obs.append(["" if v is None else v for v in row])
             rows_written += 1
         _report(task, (idx + 1) / max(1, total), "导出数据")
@@ -341,6 +408,50 @@ def _write_xlsx(path: Path, metrics: MetricsResult, options: DataExportOptions, 
             summary = metrics.summaries.get(tid)
             if summary is not None:
                 ws_tracks.append(["" if v is None else v for v in _summary_row(summary)])
+    if motion is not None and options.include_motion_stats:
+        ws_motion = workbook.create_sheet("Motion")
+        unit = motion.space_unit if options.write_units else "px"
+        ws_motion.append(["track_id", f"diffusion_coefficient_{unit}2_s", "anomalous_exponent"])
+        for tid, diff in sorted(motion.diffusion.items()):
+            ws_motion.append(
+                [int(tid), _finite_float(diff.diffusion_coefficient), _finite_float(diff.anomalous_exponent)]
+            )
+        if motion.msd_global is not None:
+            ws_msd = workbook.create_sheet("MSD")
+            ws_msd.append(["lag_frames", "lag_time_s", f"msd_{unit}2", "n_pairs"])
+            for i in range(len(motion.msd_global.msd)):
+                ws_msd.append(
+                    [
+                        int(motion.msd_global.lag_frames[i]),
+                        _finite_float(motion.msd_global.lag_time_s[i]),
+                        _finite_float(motion.msd_global.msd[i]),
+                        int(motion.msd_global.n_pairs[i]),
+                    ]
+                )
+        if motion.angle_histogram is not None:
+            ws_angle = workbook.create_sheet("Angles")
+            ws_angle.append(["angle_start_deg", "angle_end_deg", "count", "fraction"])
+            for i, count in enumerate(motion.angle_histogram.counts):
+                ws_angle.append(
+                    [
+                        _finite_float(motion.angle_histogram.bin_edges[i]),
+                        _finite_float(motion.angle_histogram.bin_edges[i + 1]),
+                        int(count),
+                        _finite_float(motion.angle_histogram.fractions[i]),
+                    ]
+                )
+        if motion.drift is not None:
+            ws_drift = workbook.create_sheet("Drift")
+            ws_drift.append(["frame", "drift_x_px", "drift_y_px", "method"])
+            for i, frame in enumerate(motion.drift.frames):
+                ws_drift.append(
+                    [
+                        int(frame),
+                        _finite_float(motion.drift.drift_x[i]),
+                        _finite_float(motion.drift.drift_y[i]),
+                        motion.drift.method,
+                    ]
+                )
     workbook.save(str(path))
     return rows_written
 
@@ -387,17 +498,51 @@ def export_metrics_data(
         metrics = compute_metrics(selected, timebase, calibration)
         slices = _track_slices(metrics)
 
+    motion: MotionAnalysisResult | None = None
+    smoothed: np.ndarray | None = None
+    if options.include_motion_stats and options.fmt == DataExportFormat.CSV:
+        logger.warning("CSV 导出暂不支持 include_motion_stats 扩展字段，已忽略该选项")
+    if options.include_motion_stats or options.include_smoothed_speed:
+        _check(task)
+        needs_full = options.include_motion_stats and options.fmt != DataExportFormat.CSV
+        motion_options = MotionAnalysisOptions(
+            compute_msd=needs_full,
+            compute_diffusion=needs_full,
+            compute_angle_distribution=needs_full,
+            compute_vector_field=needs_full,
+            compute_density_heatmap=needs_full,
+            estimate_drift=needs_full,
+            drift_correction=False,
+            speed_smoothing="local_poly" if options.include_smoothed_speed else "none",
+        )
+        motion = compute_motion_stats(selected, timebase, calibration, motion_options)
+        if options.include_smoothed_speed and options.fmt in (DataExportFormat.CSV, DataExportFormat.XLSX):
+            smoothed = np.full(len(metrics.obs_track_id), np.nan, dtype=np.float64)
+            for tid, start, end in slices:
+                values = motion.smoothed_speed.get(tid)
+                if values is not None and len(values) == end - start:
+                    smoothed[start:end] = values
+
     temp_path = output_path.parent / (".part-" + output_path.name)
     started = time.perf_counter()
     succeeded = False
     try:
         _check(task)
         if options.fmt == DataExportFormat.CSV:
-            rows_written = _write_csv(temp_path, metrics, options, task, slices)
+            rows_written = _write_csv(temp_path, metrics, options, task, slices, smoothed=smoothed)
         elif options.fmt == DataExportFormat.JSON:
-            rows_written = _write_json(temp_path, metrics, options, task, slices, tracks_count)
+            rows_written = _write_json(temp_path, metrics, options, task, slices, tracks_count, motion=motion)
         else:
-            rows_written = _write_xlsx(temp_path, metrics, options, task, slices, tracks_count)
+            rows_written = _write_xlsx(
+                temp_path,
+                metrics,
+                options,
+                task,
+                slices,
+                tracks_count,
+                motion=motion,
+                smoothed=smoothed,
+            )
         _check(task)
         try:
             os.replace(temp_path, output_path)

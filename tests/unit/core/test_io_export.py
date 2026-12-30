@@ -158,3 +158,37 @@ def test_export_cancel_and_atomic_cleanup(tmp_path):
         )
     with pytest.raises(ExportError):
         DataExportOptions(output_path=out, fmt="bad")
+
+
+def test_motion_stats_and_smoothed_speed_export_extension(tmp_path):
+    ts, tb = _data()
+    out_json = tmp_path / "motion.json"
+    export_metrics_data(
+        FakeTask(),
+        track_set=ts,
+        timebase=tb,
+        calibration=Calibration(),
+        options=DataExportOptions(
+            output_path=out_json,
+            fmt="json",
+            include_motion_stats=True,
+            include_smoothed_speed=True,
+        ),
+    )
+    payload = json.loads(out_json.read_text(encoding="utf-8"))
+    assert "motion" in payload and "msd" in payload["motion"]
+    out_csv = tmp_path / "motion.csv"
+    export_metrics_data(
+        FakeTask(),
+        track_set=ts,
+        timebase=tb,
+        calibration=Calibration(),
+        options=DataExportOptions(
+            output_path=out_csv,
+            fmt="csv",
+            include_smoothed_speed=True,
+        ),
+    )
+    rows = list(csv.reader(out_csv.read_text(encoding="utf-8-sig").splitlines()))
+    assert rows[0][-1] == "speed_smoothed_px_s"
+    assert len(rows[0]) == 14

@@ -8,12 +8,36 @@ from qtracker.core.analysis.metrics import (
     Units,
     compute_metrics,
 )
+from qtracker.core.analysis.motion_stats import (
+    AngleHistogram,
+    DriftEstimate,
+    MotionAnalysisOptions,
+    MotionAnalysisResult,
+    MSDCurve,
+    TrackDiffusion,
+    VectorField,
+    apply_drift_correction,
+    compute_motion_stats,
+    estimate_drift,
+    motion_stats_to_dict,
+)
 
 __all__ = [
+    "AngleHistogram",
+    "DriftEstimate",
     "MetricsResult",
+    "MotionAnalysisOptions",
+    "MotionAnalysisResult",
+    "MSDCurve",
     "PX_UNITS",
+    "TrackDiffusion",
     "TrackSummary",
     "UM_UNITS",
     "Units",
+    "VectorField",
+    "apply_drift_correction",
     "compute_metrics",
+    "compute_motion_stats",
+    "estimate_drift",
+    "motion_stats_to_dict",
 ]
