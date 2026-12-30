@@ -8,6 +8,7 @@ import json
 import math
 import multiprocessing
 import os
+import re
 import signal
 import sys
 import threading
@@ -231,11 +232,17 @@ def cmd_analyze(args) -> int:
     task = CliTask(quiet=args.quiet)
     interrupted, old_handler = _install_sigint(task)
     try:
-        tracks = run_analysis(task, source_path=video, params=params)
+        tracks = run_analysis(
+            task,
+            source_path=video,
+            params=params,
+            workers=getattr(args, "_workers", None),
+        )
         if interrupted["flag"] or task.cancel_event.is_set():
             raise OperationCancelled("操作已取消")
         if args.out:
             out_path = Path(args.out)
+            out_path.parent.mkdir(parents=True, exist_ok=True)
             fmt = _format_from_path(out_path, None)
             options = DataExportOptions(
                 output_path=out_path,
@@ -325,6 +332,272 @@ def cmd_export_data(args) -> int:
         _restore_sigint(old_handler)
 
 
+def _write_batch_state(path: Path, state: dict) -> None:
+    temp = path.with_name(".part-" + path.name)
+    temp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(temp, path)
+
+
+def _batch_job_namespace(job: dict, defaults: dict, output_dir: Path, manifest_dir: Path):
+    if not isinstance(job, dict) or not job.get("id") or not job.get("video"):
+        raise CliArgumentError("batch job 必须包含 id 和 video")
+    raw_id = job["id"]
+    if not isinstance(raw_id, str) or not re.fullmatch(r"[A-Za-z0-9._-]+", raw_id) or raw_id in (".", ".."):
+        raise CliArgumentError(f"非法 batch job id: {raw_id!r}")
+    job_id = raw_id
+    video = Path(str(job["video"]))
+    if not video.is_absolute():
+        video = manifest_dir / video
+    preset = job.get("preset") or defaults.get("preset") or "default"
+    if isinstance(preset, str) and not Path(preset).is_file():
+        candidate = manifest_dir / preset
+        if candidate.is_file():
+            preset = str(candidate)
+    job_dir = output_dir / job_id
+    outputs = job.get("outputs") or defaults.get("outputs") or ["project"]
+    if isinstance(outputs, str):
+        outputs = [outputs]
+    allowed_outputs = {"project", "csv", "json", "xlsx"}
+    if not isinstance(outputs, list) or any(item not in allowed_outputs for item in outputs):
+        raise CliArgumentError(f"jobs outputs 仅支持 {sorted(allowed_outputs)}")
+    metric_formats = [item for item in outputs if item in ("csv", "json", "xlsx")]
+    out_path = job_dir / f"{job_id}.{metric_formats[0]}" if metric_formats else None
+    project_path = job_dir / f"{job_id}.qtrk" if ("project" in outputs or len(metric_formats) > 1) else None
+    # CLI analyze supports one metrics output; export additional requested formats after run.
+    roi = job.get("roi")
+    if isinstance(roi, (list, tuple)):
+        if len(roi) != 4:
+            raise CliArgumentError("roi 列表必须为 [x,y,w,h]")
+        roi = ",".join(str(v) for v in roi)
+    frames = job.get("frames")
+    if isinstance(frames, (list, tuple)):
+        if len(frames) != 2:
+            raise CliArgumentError("frames 列表必须为 [start,end]")
+        frames = f"{frames[0]}-{frames[1]}"
+    return argparse.Namespace(
+        video=str(video),
+        preset=str(preset),
+        roi=roi,
+        frames=frames,
+        out=str(out_path) if out_path else None,
+        project=str(project_path) if project_path else None,
+        scale=job.get("scale", defaults.get("scale")),
+        fps=job.get("fps", defaults.get("fps")),
+        quiet=True,
+        _job_id=job_id,
+        _job_dir=job_dir,
+        _outputs=list(outputs),
+        _metric_formats=list(metric_formats),
+        _workers=1 if job.get("_parallel") else None,
+        _fingerprint=job.get("_fingerprint"),
+    )
+
+
+def _run_batch_job(
+    job: dict,
+    defaults: dict,
+    output_dir: Path,
+    manifest_dir: Path,
+    *,
+    parallel: bool = False,
+) -> dict:
+    job = {**job, "_parallel": parallel}
+    ns = _batch_job_namespace(job, defaults, output_dir, manifest_dir)
+    started = time.perf_counter()
+    try:
+        ns._job_dir.mkdir(parents=True, exist_ok=True)
+        rc = cmd_analyze(ns)
+        if rc != EXIT_OK:
+            return {
+                "id": ns._job_id,
+                "status": "failed",
+                "error": f"exit_code={rc}",
+                "elapsed_s": time.perf_counter() - started,
+            }
+        if ns.project and Path(ns.project).is_file() and ns._metric_formats:
+            from qtracker.core.project import load_project
+
+            loaded = load_project(ns.project, locate_source=False)
+            timebase = TimeBase(
+                loaded.data.source_meta,
+                fps_override=loaded.data.calibration.fps_override,
+            )
+            task = CliTask(quiet=True)
+            for fmt in ns._metric_formats:
+                path = ns._job_dir / f"{ns._job_id}.{fmt}"
+                if ns.out and Path(ns.out) == path:
+                    continue
+                export_metrics_data(
+                    task,
+                    track_set=loaded.data.tracks,
+                    timebase=timebase,
+                    calibration=loaded.data.calibration,
+                    options=DataExportOptions(
+                        output_path=path,
+                        fmt=DataExportFormat(fmt),
+                        include_summary=True,
+                    ),
+                )
+        artifacts = []
+        if ns.project and Path(ns.project).is_file():
+            artifacts.append(ns.project)
+        if ns.out and Path(ns.out).is_file():
+            artifacts.append(ns.out)
+        for fmt in getattr(ns, "_metric_formats", []):
+            candidate = ns._job_dir / f"{ns._job_id}.{fmt}"
+            if candidate.is_file() and str(candidate) not in artifacts:
+                artifacts.append(str(candidate))
+        return {
+            "id": ns._job_id,
+            "status": "done",
+            "project": ns.project,
+            "output": ns.out,
+            "artifacts": artifacts,
+            "fingerprint": getattr(ns, "_fingerprint", None),
+            "elapsed_s": time.perf_counter() - started,
+        }
+    except OperationCancelled:
+        raise
+    except Exception as exc:
+        return {
+            "id": ns._job_id,
+            "status": "failed",
+            "error": str(exc),
+            "elapsed_s": time.perf_counter() - started,
+        }
+
+
+def cmd_batch(args) -> int:
+    manifest_path = Path(args.manifest)
+    if not manifest_path.is_file():
+        raise CliArgumentError(f"manifest 不存在: {manifest_path}")
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise CliArgumentError(f"manifest 无法解析: {exc}") from exc
+    if not isinstance(manifest, dict) or manifest.get("schema_version") != 1:
+        raise CliArgumentError("manifest schema_version 必须为 1")
+    jobs = manifest.get("jobs")
+    if not isinstance(jobs, list) or not jobs:
+        raise CliArgumentError("manifest jobs 必须是非空数组")
+    ids = []
+    for job in jobs:
+        raw = job.get("id") if isinstance(job, dict) else None
+        if not isinstance(raw, str) or not re.fullmatch(r"[A-Za-z0-9._-]+", raw) or raw in (".", ".."):
+            raise CliArgumentError(f"manifest job id 必须是非空安全字符串: {raw!r}")
+        ids.append(raw)
+    if len(set(ids)) != len(ids):
+        raise CliArgumentError("manifest job id 必须唯一")
+    defaults = manifest.get("defaults") or {}
+    if not isinstance(defaults, dict):
+        raise CliArgumentError("manifest defaults 必须是对象")
+    manifest_dir = manifest_path.resolve().parent
+    output_dir_preview = Path(str(args.output_dir or manifest.get("output_dir") or "qtracker-batch"))
+    if not output_dir_preview.is_absolute():
+        output_dir_preview = manifest_dir / output_dir_preview
+    for job in jobs:
+        _batch_job_namespace(job, defaults, output_dir_preview, manifest_dir)
+    output_dir = Path(str(args.output_dir or manifest.get("output_dir") or "qtracker-batch"))
+    if not output_dir.is_absolute():
+        output_dir = manifest_dir / output_dir
+    output_dir.mkdir(parents=True, exist_ok=True)
+    state_path = output_dir / "batch_state.json"
+    state: dict = {"schema_version": 1, "jobs": {}}
+    if state_path.is_file():
+        try:
+            loaded = json.loads(state_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict) and isinstance(loaded.get("jobs"), dict):
+                state = loaded
+        except Exception:
+            state = {"schema_version": 1, "jobs": {}}
+    results: list[dict] = []
+    pending: list[dict] = []
+    import hashlib
+
+    def _job_fingerprint(job: dict) -> str:
+        payload = {
+            "job": {k: v for k, v in job.items() if k != "_parallel"},
+            "defaults": defaults,
+        }
+        return hashlib.sha256(
+            json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
+        ).hexdigest()
+
+    for job in jobs:
+        job_id = str(job["id"])
+        previous = state["jobs"].get(job_id)
+        fingerprint = _job_fingerprint(job)
+        if (
+            args.resume
+            and isinstance(previous, dict)
+            and previous.get("status") == "done"
+            and previous.get("fingerprint") == fingerprint
+        ):
+            outputs = previous.get("artifacts") or []
+            if all(Path(str(item)).exists() for item in outputs):
+                results.append(previous)
+                continue
+        job = {**job, "_fingerprint": fingerprint}
+        pending.append(job)
+    if args.jobs and args.jobs > 1 and len(pending) > 1:
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=int(args.jobs)) as pool:
+            futures = {
+                pool.submit(_run_batch_job, job, defaults, output_dir, manifest_dir, parallel=True): str(job["id"])
+                for job in pending
+            }
+            for future, job_id in futures.items():
+                try:
+                    result = future.result()
+                except OperationCancelled:
+                    raise
+                except Exception as exc:
+                    result = {"id": job_id, "status": "failed", "error": str(exc), "elapsed_s": 0.0}
+                state["jobs"][job_id] = result
+                results.append(result)
+                _write_batch_state(state_path, state)
+    else:
+        for job in pending:
+            result = _run_batch_job(job, defaults, output_dir, manifest_dir)
+            state["jobs"][str(job["id"])] = result
+            results.append(result)
+            _write_batch_state(state_path, state)
+    results.sort(key=lambda item: str(item.get("id", "")))
+    summary_json = output_dir / "summary.json"
+    summary_json.write_text(
+        json.dumps({"schema_version": 1, "jobs": results}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    summary_csv = output_dir / "summary.csv"
+    import csv
+
+    with open(summary_csv, "w", newline="", encoding="utf-8-sig") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["id", "status", "project", "output", "elapsed_s", "error"])
+        for item in results:
+            writer.writerow(
+                [
+                    item.get("id", ""),
+                    item.get("status", ""),
+                    item.get("project") or "",
+                    item.get("output") or "",
+                    f"{float(item.get('elapsed_s', 0.0)):.3f}",
+                    item.get("error", ""),
+                ]
+            )
+    failed = [item for item in results if item.get("status") != "done"]
+    if failed:
+        for item in failed:
+            sys.stderr.write(f"job {item.get('id')} failed: {item.get('error')}\n")
+        if not args.quiet:
+            print(json.dumps({"jobs": len(results), "failed": len(failed)}, ensure_ascii=False))
+        return EXIT_TASK
+    if not args.quiet:
+        print(json.dumps({"jobs": len(results), "failed": 0}, ensure_ascii=False))
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="qtracker-cli", description="QTracker command line tools")
     parser.add_argument("--version", action="store_true", help="print version and exit")
@@ -348,6 +621,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_export.add_argument("--tracks", default=None, help="track IDs, e.g. 1-5,8")
     p_export.add_argument("--quiet", action="store_true")
     p_export.set_defaults(func=cmd_export_data)
+    p_batch = sub.add_parser("batch", help="run analyses from a JSON manifest")
+    p_batch.add_argument("manifest")
+    p_batch.add_argument("--output-dir", default=None)
+    p_batch.add_argument("--jobs", type=int, default=1)
+    p_batch.add_argument("--resume", action="store_true")
+    p_batch.add_argument("--quiet", action="store_true")
+    p_batch.set_defaults(func=cmd_batch)
     return parser
 
 
