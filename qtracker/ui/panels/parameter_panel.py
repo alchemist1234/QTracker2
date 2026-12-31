@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFormLayout,
     QFrame,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -335,14 +336,20 @@ class ParameterPanel(QWidget):
 
         size_box = QGroupBox(self.tr("2. 粒子直径"), page)
         size_box.setToolTip(self.tr("单位：像素 (px)"))
-        size_form = QFormLayout(size_box)
-        _setup_form(size_form)
+        size_layout = QVBoxLayout(size_box)
+        size_layout.setContentsMargins(6, 5, 6, 5)
+        size_row = QHBoxLayout()
+        size_row.setContentsMargins(0, 0, 0, 0)
+        size_row.setSpacing(6)
         self.simple_diameter_min_spin = _dspin(size_box, 1.0, 500.0, 1, 0.5, "")
         self.simple_diameter_max_spin = _dspin(size_box, 2.0, 1000.0, 1, 1.0, "")
         self.simple_diameter_min_spin.setValue(4.0)
         self.simple_diameter_max_spin.setValue(35.0)
-        size_form.addRow(self.tr("最小"), self.simple_diameter_min_spin)
-        size_form.addRow(self.tr("最大"), self.simple_diameter_max_spin)
+        size_row.addWidget(QLabel(self.tr("最小"), size_box))
+        size_row.addWidget(self.simple_diameter_min_spin, 1)
+        size_row.addWidget(QLabel(self.tr("最大"), size_box))
+        size_row.addWidget(self.simple_diameter_max_spin, 1)
+        size_layout.addLayout(size_row)
         layout.addWidget(size_box)
 
         sens_box = QGroupBox(self.tr("3. 检测灵敏度"), page)
@@ -363,16 +370,19 @@ class ParameterPanel(QWidget):
         layout.addWidget(sens_box)
 
         scene_box = QGroupBox(self.tr("4. 场景增强"), page)
-        scv = QVBoxLayout(scene_box)
-        scv.setContentsMargins(6, 5, 6, 5)
-        scv.setSpacing(4)
+        scene_grid = QGridLayout(scene_box)
+        scene_grid.setContentsMargins(6, 5, 6, 5)
+        scene_grid.setHorizontalSpacing(8)
+        scene_grid.setVerticalSpacing(4)
         self.simple_uneven_check = QCheckBox(self.tr("光照不均校正"), scene_box)
         self.simple_denoise_check = QCheckBox(self.tr("平滑去噪"), scene_box)
         self.simple_split_check = QCheckBox(self.tr("粘连粒子拆分"), scene_box)
         self.simple_denoise_check.setChecked(True)
-        scv.addWidget(self.simple_uneven_check)
-        scv.addWidget(self.simple_denoise_check)
-        scv.addWidget(self.simple_split_check)
+        scene_grid.addWidget(self.simple_uneven_check, 0, 0)
+        scene_grid.addWidget(self.simple_denoise_check, 0, 1)
+        scene_grid.addWidget(self.simple_split_check, 1, 0)
+        scene_grid.setColumnStretch(0, 1)
+        scene_grid.setColumnStretch(1, 1)
         layout.addWidget(scene_box)
 
         motion_box = QGroupBox(self.tr("5. 粒子运动特点"), page)
