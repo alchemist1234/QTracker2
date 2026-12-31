@@ -87,32 +87,32 @@ def test_should_use_process_routing(monkeypatch):
         "width": 1920,
         "height": 1080,
     }
-    # With unknown available memory the conservative baseline budget keeps auto
-    # on threads; explicit process remains available.
+    # Explicit process remains available; typical microscopy videos stay on threads.
     monkeypatch.setattr(analysis_runner, "_available_memory_mb", lambda: None)
     assert use("auto", **common) is False
     assert use("thread", **common) is False
     assert use("process", **common) is True
     assert use("process", **{**common, "worker_count": 1}) is False
     assert use("process", **{**common, "default_source_factory": False}) is False
-    # High available memory enables the spawn pool on capable hosts.
+    # High available memory alone does not trigger auto process mode for typical videos.
     monkeypatch.setattr(analysis_runner, "_available_memory_mb", lambda: 32768.0)
-    assert use("auto", **common) is True
-    # Memory profile retains the conservative baseline.
-    monkeypatch.setenv("QTRACKER_PERFORMANCE_PROFILE", "memory")
     assert use("auto", **common) is False
+    # Windows always defaults to threads in auto mode.
+    assert use("auto", **common, platform_name="win32") is False
+    # Only very long, pixel-heavy batches on non-Windows hosts may use auto process.
+    huge = {**common, "total_frames": 36000, "width": 1920, "height": 1080, "chunk_count": 64}
+    assert use("auto", **huge, platform_name="linux") is True
+    assert use("auto", **huge, platform_name="win32") is False
+    assert use("auto", **{**huge, "total_frames": 120}) is False
+    assert use("auto", **{**huge, "chunk_count": 1}) is False
+    # ROI area is used for effective pixel work.
+    from qtracker.core.models import ROI
+
+    assert use("auto", **huge, roi=ROI(0, 0, 8, 8), platform_name="linux") is False
+    # Memory profile forces conservative thread mode.
+    monkeypatch.setenv("QTRACKER_PERFORMANCE_PROFILE", "memory")
+    assert use("auto", **huge, platform_name="linux") is False
     monkeypatch.delenv("QTRACKER_PERFORMANCE_PROFILE")
-    # With a hypothetical lower-footprint host (or relaxed budget), auto uses
-    # processes only for long enough, pixel-heavy batches.
-    monkeypatch.setattr(analysis_runner, "_AUTO_PARENT_RESERVE_MB", 100.0)
-    monkeypatch.setattr(analysis_runner, "_AUTO_WORKER_RSS_ESTIMATE_MB", 100.0)
-    assert use("auto", **common) is True
-    assert use("auto", **{**common, "total_frames": 120}) is False
-    assert use("auto", **{**common, "chunk_count": 1}) is False
-    # Small frames avoid spawn overhead even for long frame counts.
-    assert use("auto", **{**common, "width": 96, "height": 72}) is False
-    # 4K / 1080p medium batches cross the pixel-work threshold.
-    assert use("auto", **{**common, "total_frames": 300, "width": 1920, "height": 1080}) is True
 
 
 def test_precomputed_index_shared_without_reindexing(tmp_path):

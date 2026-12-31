@@ -24,6 +24,7 @@ class Frame:
     time_s: float | None = None
     raw_gray: np.ndarray | None = None
     bit_depth: int | None = None
+    normalized_gray: np.ndarray | None = None
 
     def analysis_image(self) -> np.ndarray:
         """Return the image used for detection/autotune (raw grayscale when present)."""

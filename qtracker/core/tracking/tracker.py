@@ -434,12 +434,12 @@ class Tracker:
                         state = active[row]
                         x = det_xs_list[det_index]
                         y = det_ys_list[det_index]
-                        if len(det.areas) > det_index:
+                        if params.appearance_weight > 0 and len(det.areas) > det_index:
                             area_val = float(det.areas[det_index])
                             state.area_ema = (
                                 area_val if state.area_ema is None else 0.7 * state.area_ema + 0.3 * area_val
                             )
-                        if len(det.intensities) > det_index:
+                        if params.appearance_weight > 0 and len(det.intensities) > det_index:
                             int_val = float(det.intensities[det_index])
                             state.intensity_ema = (
                                 int_val if state.intensity_ema is None else 0.7 * state.intensity_ema + 0.3 * int_val
@@ -471,9 +471,9 @@ class Tracker:
                         state.observations.append((frame, x, y))
                         state.last_obs_frame = frame
                         state.hits = 1
-                        if len(det.areas) > det_index:
+                        if params.appearance_weight > 0 and len(det.areas) > det_index:
                             state.area_ema = float(det.areas[det_index])
-                        if len(det.intensities) > det_index:
+                        if params.appearance_weight > 0 and len(det.intensities) > det_index:
                             state.intensity_ema = float(det.intensities[det_index])
                         if min_confirm <= 1:
                             state.track_id = self._next_track_id

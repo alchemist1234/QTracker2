@@ -431,6 +431,8 @@ class PyAVSource(VideoSource):
             from qtracker.core.image_utils import normalize_to_uint8
 
             gray, _ = normalize_to_uint8(raw)
+            normalized = gray
+            normalized.setflags(write=False)
             rgb = np.repeat(gray[:, :, None], 3, axis=2)
             rgb = np.ascontiguousarray(rgb, dtype=np.uint8)
             rgb.setflags(write=False)
@@ -440,6 +442,7 @@ class PyAVSource(VideoSource):
                 time_s=time_s,
                 raw_gray=raw,
                 bit_depth=bit_depth,
+                normalized_gray=normalized,
             )
         array = raw_frame.to_ndarray(format="rgb24")
         array = apply_rotation(array, self.meta.rotation)

@@ -9,6 +9,7 @@ import logging
 import math
 import multiprocessing
 import os
+import queue
 import sys
 import threading
 import time
@@ -36,10 +37,12 @@ logger = logging.getLogger(__name__)
 
 SourceFactory = Callable[[str | Path], VideoSource]
 
-# Auto mode prefers threads for short tasks (spawn/pool startup dominates) and
-# a bounded persistent process pool for long batches to bypass the GIL.
-_AUTO_PROCESS_MIN_FRAMES = 256
-_AUTO_PROCESS_MIN_PIXELS = 250_000_000
+# Auto mode defaults to threads for typical microscopy videos. Process pools
+# are an explicit/advanced option; on non-Windows hosts auto may enable them
+# only for very long, pixel-heavy batches after the fixed spawn overhead is
+# clearly amortized.
+_AUTO_PROCESS_MIN_FRAMES = 18000
+_AUTO_PROCESS_MIN_PIXELS = 30_000_000_000
 _MAX_PROCESS_WORKERS = 4
 _MAX_INFLIGHT_FACTOR = 2
 # Measured on the reference 1080p/1000-frame workload: explicit 4-worker spawn
@@ -129,20 +132,39 @@ def _should_use_process(
     total_frames: int,
     width: int,
     height: int,
+    roi: ROI | None = None,
+    platform_name: str | None = None,
 ) -> bool:
-    """Decide process vs thread pool for the detection stage."""
+    """Decide process vs thread pool for the detection stage.
+
+    Explicit ``execution="process"`` remains available on every platform.
+    ``auto`` defaults to threads; process auto-selection is deliberately very
+    conservative and disabled on Windows where spawn/import overhead dominates.
+    """
     if not default_source_factory or worker_count <= 1:
         return False
     if execution == "process":
         return True
     if execution != "auto":
         return False
+    if os.environ.get("QTRACKER_PERFORMANCE_PROFILE", "").strip().lower() == "memory":
+        return False
+    platform = sys.platform if platform_name is None else platform_name
+    if platform == "win32":
+        return False
     if chunk_count <= 1 or total_frames < _AUTO_PROCESS_MIN_FRAMES:
         return False
     planned_workers = _planned_process_workers(worker_count)
     if planned_workers < 2 or planned_workers > _auto_process_worker_cap():
         return False
-    pixel_work = int(total_frames) * max(1, int(width)) * max(1, int(height))
+    available_memory = _available_memory_mb()
+    if available_memory is None:
+        return False
+    estimated_tree_mb = _AUTO_PARENT_RESERVE_MB + planned_workers * _AUTO_WORKER_RSS_ESTIMATE_MB
+    if estimated_tree_mb > available_memory * 0.5:
+        return False
+    effective_area = max(1, int(roi.w) * int(roi.h)) if roi is not None else max(1, int(width)) * max(1, int(height))
+    pixel_work = int(total_frames) * effective_area
     return pixel_work >= _AUTO_PROCESS_MIN_PIXELS
 
 
@@ -283,7 +305,7 @@ def _process_get_source() -> VideoSource:
     return source
 
 
-def _detect_chunk_worker(chunk: tuple[int, int], cancel_proxy) -> list[tuple]:
+def _detect_chunk_worker(chunk: tuple[int, int], cancel_proxy, progress_queue=None) -> list[tuple]:
     """Top-level process-pool worker for a frame chunk (spawn-safe)."""
     if not _PROCESS_STATE:
         raise RuntimeError("分析进程未初始化")
@@ -291,10 +313,19 @@ def _detect_chunk_worker(chunk: tuple[int, int], cancel_proxy) -> list[tuple]:
     roi: ROI | None = _PROCESS_STATE.get("roi")  # type: ignore[assignment]
     source = _process_get_source()
     results: list[tuple] = []
+    frames_done = 0
     for frame in source.frames(chunk[0], chunk[1], cancel=cancel_proxy):
         if cancel_proxy.is_set():
             raise OperationCancelled("视频检测已取消")
-        detection = pipeline.detect(frame.analysis_image(), frame.index, roi=roi)
+        detection = pipeline.detect(
+            frame.analysis_image(),
+            frame.index,
+            roi=roi,
+            normalized_gray=frame.normalized_gray,
+        )
+        frames_done += 1
+        if progress_queue is not None and frames_done % 16 == 0:
+            progress_queue.put(16)
         results.append(
             (
                 int(detection.frame),
@@ -305,6 +336,8 @@ def _detect_chunk_worker(chunk: tuple[int, int], cancel_proxy) -> list[tuple]:
                 detection.confidences,
             )
         )
+    if progress_queue is not None and frames_done % 16:
+        progress_queue.put(frames_done % 16)
     return results
 
 
@@ -352,6 +385,7 @@ def _run_process_detection(
     try:
         manager = mp_context.Manager()
         cancel_proxy = manager.Event()
+        progress_queue = manager.Queue()
         parent_cancel = getattr(task, "cancel_event", None)
 
         def watch_cancel() -> None:
@@ -382,14 +416,34 @@ def _run_process_detection(
             nonlocal next_idx
             while next_idx < len(chunks) and len(pending) < in_flight_limit:
                 chunk = chunks[next_idx]
-                future = executor.submit(_detect_chunk_worker, chunk, cancel_proxy)
+                future = executor.submit(_detect_chunk_worker, chunk, cancel_proxy, progress_queue)
                 pending.append((chunk, future))
                 next_idx += 1
+
+        def drain_progress() -> None:
+            nonlocal done_frames
+            if progress_queue is None:
+                return
+            while progress_queue is not None:
+                try:
+                    amount = int(progress_queue.get_nowait())
+                except queue.Empty:
+                    break
+                with progress_lock:
+                    done_frames = min(total_frames, done_frames + max(1, amount))
+                    _report(task, 0.9 * done_frames / max(1, total_frames), "检测中")
 
         submit_next()
         while pending:
             _check(task)
-            chunk, future = pending.popleft()
+            drain_progress()
+            future = pending[0][1]
+            if not future.done():
+                try:
+                    future.result(timeout=0.05)
+                except TimeoutError:
+                    continue
+            pending.popleft()
             raw_results = future.result()
             for item in raw_results:
                 if len(item) == 6:
@@ -407,11 +461,9 @@ def _run_process_detection(
                         confidences=confidences,
                     )
                 )
-            with progress_lock:
-                done_frames += chunk[1] - chunk[0]
-                _report(task, 0.9 * done_frames / max(1, total_frames), "检测中")
             submit_next()
             _check(task)
+        drain_progress()
         return detections
     except BaseException:
         if cancel_proxy is not None:
@@ -461,7 +513,12 @@ def _run_thread_detection(
         try:
             for frame in source.frames(chunk[0], chunk[1], cancel=cancel_event):
                 _check(task)
-                detection = pipeline.detect(frame.analysis_image(), frame.index, roi=params.roi)
+                detection = pipeline.detect(
+                    frame.analysis_image(),
+                    frame.index,
+                    roi=params.roi,
+                    normalized_gray=frame.normalized_gray,
+                )
                 results.append(detection)
                 with progress_lock:
                     done_frames += 1
@@ -589,8 +646,22 @@ def run_analysis(
         total_frames=total_frames,
         width=meta.width,
         height=meta.height,
+        roi=params.roi,
     )
 
+    mode_name = "process" if use_process else "thread"
+    planned = _planned_process_workers(worker_count) if use_process else worker_count
+    estimated_mb = _AUTO_PARENT_RESERVE_MB + planned * _AUTO_WORKER_RSS_ESTIMATE_MB if use_process else 0.0
+    logger.info(
+        "分析执行模式=%s execution=%s workers=%d frames=%d effective_size=%sx%s estimated_tree_mb=%.0f",
+        mode_name,
+        execution,
+        planned,
+        total_frames,
+        meta.width,
+        meta.height,
+        estimated_mb,
+    )
     detections: list[DetectionFrame] = []
     if use_process:
         worker_count = max(1, min(worker_count, len(chunks)))
@@ -680,10 +751,20 @@ def run_preview(
     _check(task)
     pipeline = DetectionPipeline(params.detection)
     if include_mask:
-        preview = pipeline.preview(frame.analysis_image(), frame_index, roi=params.roi)
+        preview = pipeline.preview(
+            frame.analysis_image(),
+            frame_index,
+            roi=params.roi,
+            normalized_gray=frame.normalized_gray,
+        )
     else:
         started = time.perf_counter()
-        detection = pipeline.detect(frame.analysis_image(), frame_index, roi=params.roi)
+        detection = pipeline.detect(
+            frame.analysis_image(),
+            frame_index,
+            roi=params.roi,
+            normalized_gray=frame.normalized_gray,
+        )
         elapsed_ms = (time.perf_counter() - started) * 1000.0
         preview = DetectionPreview(
             frame=frame_index,

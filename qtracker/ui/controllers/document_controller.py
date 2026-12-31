@@ -121,6 +121,7 @@ class DocumentController(QObject):
     sig_preview_cleared = Signal()
     sig_preview_busy = Signal(bool)
     sig_metrics_updated = Signal(object)
+    sig_motion_updated = Signal(object)
     sig_metrics_calculating_changed = Signal(bool)
     sig_analysis_state_changed = Signal(bool)
     sig_analysis_finished = Signal(bool, str)
@@ -226,6 +227,7 @@ class DocumentController(QObject):
         self.preview_controller.sig_preview_cleared.connect(self.sig_preview_cleared)
         self.preview_controller.sig_preview_busy.connect(self.sig_preview_busy)
         self.metrics_controller.sig_metrics_updated.connect(self.sig_metrics_updated)
+        self.metrics_controller.sig_motion_updated.connect(self.sig_motion_updated)
         self.metrics_controller.sig_calculating_changed.connect(self.sig_metrics_calculating_changed)
         self.metrics_controller.sig_error.connect(lambda msg: self.sig_toast.emit("error", msg))
         self.export_controller.sig_toast.connect(self.sig_toast)
@@ -1717,13 +1719,19 @@ class DocumentController(QObject):
         doc_ref = doc
         old_tracks = doc.data.tracks.copy()
         source_path = doc.data.source_path
+        execution = getattr(self.app_settings, "analysis_execution", "auto")
         self._auto_analyze_pending = False
         self._analysis_doc_ref = doc_ref
         try:
             task_id = self.task_manager.submit(
                 "analysis",
                 self.tr("粒子分析"),
-                lambda ctx, p=effective, sp=source_path: run_analysis(ctx, source_path=sp, params=p),
+                lambda ctx, p=effective, sp=source_path, ex=execution: run_analysis(
+                    ctx,
+                    source_path=sp,
+                    params=p,
+                    **({} if ex == "auto" else {"execution": ex}),
+                ),
                 exclusive_key="analysis",
                 on_success=lambda result, s=seq, ref=doc_ref, old=old_tracks: self._on_analysis_success(
                     result, s, ref, old

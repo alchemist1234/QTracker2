@@ -51,6 +51,7 @@ class AppSettings(_Model):
     parameter_panel_mode: Literal["simple", "expert"] = "simple"
     auto_tune_on_open: bool = False
     auto_check_updates: bool = False
+    analysis_execution: Literal["auto", "thread", "process"] = "auto"
 
 
 class Preset(_Model):

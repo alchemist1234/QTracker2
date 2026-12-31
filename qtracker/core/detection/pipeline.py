@@ -22,7 +22,7 @@ from qtracker.core.detection.result import (
 )
 from qtracker.core.errors import CoreValidationError
 from qtracker.core.models import ROI
-from qtracker.core.params import DetectionParams
+from qtracker.core.params import DetectionMode, DetectionParams
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +45,13 @@ class DetectionPipeline:
             self._local.clahe_clip = clip_limit
         return clahe
 
-    def _prepare_gray(self, frame_rgb: np.ndarray, params: DetectionParams, roi: ROI | None):
+    def _prepare_gray(
+        self,
+        frame_rgb: np.ndarray,
+        params: DetectionParams,
+        roi: ROI | None,
+        normalized_gray: np.ndarray | None = None,
+    ):
         if not isinstance(frame_rgb, np.ndarray):
             raise CoreValidationError("检测输入必须是 numpy 图像数组")
         if frame_rgb.ndim not in (2, 3):
@@ -65,7 +71,27 @@ class DetectionPipeline:
         else:
             from qtracker.core.image_utils import normalize_to_uint8
 
-            gray, raw_gray = normalize_to_uint8(region)
+            if normalized_gray is not None and normalized_gray.dtype != np.uint8:
+                raise CoreValidationError(f"normalized_gray 必须是 uint8，当前为 {normalized_gray.dtype}")
+            if (
+                normalized_gray is not None
+                and normalized_gray.ndim == 2
+                and normalized_gray.shape[:2] != (height, width)
+            ):
+                raise CoreValidationError(
+                    f"normalized_gray 形状 {normalized_gray.shape} 与画面 {width}x{height} 不一致"
+                )
+            if (
+                normalized_gray is not None
+                and normalized_gray.ndim == 2
+                and roi is None
+                and region.ndim == 2
+                and normalized_gray.shape == region.shape
+            ):
+                gray = np.ascontiguousarray(normalized_gray, dtype=np.uint8)
+                raw_gray = region
+            else:
+                gray, raw_gray = normalize_to_uint8(region)
         if params.background_correction:
             gray = background_correct(gray, int(params.background_kernel))
         if params.apply_hist_eq:
@@ -87,10 +113,14 @@ class DetectionPipeline:
         return gray, raw_gray, origin_x, origin_y
 
     def _detect_internal(
-        self, frame_rgb: np.ndarray, frame_index: int, roi: ROI | None
+        self,
+        frame_rgb: np.ndarray,
+        frame_index: int,
+        roi: ROI | None,
+        normalized_gray: np.ndarray | None = None,
     ) -> tuple[DetectionFrame, np.ndarray | None, dict[str, int], np.ndarray]:
         params = self.params
-        gray, raw_gray, origin_x, origin_y = self._prepare_gray(frame_rgb, params, roi)
+        gray, raw_gray, origin_x, origin_y = self._prepare_gray(frame_rgb, params, roi, normalized_gray=normalized_gray)
         binary, _ = segment(gray, params)
         binary = morphology(binary, params)
         centroid_raw = raw_gray if raw_gray.dtype != np.uint8 else None
@@ -100,18 +130,15 @@ class DetectionPipeline:
         if origin_y:
             ys = ys + np.float32(origin_y)
         confidences = None
-        if len(intensities):
+        if len(intensities) and frame_rgb.dtype == np.uint8 and params.mode == DetectionMode.THRESHOLD:
             values = np.asarray(intensities, dtype=np.float64)
-            # Heuristic absolute contrast score using the same intensity source as detections.
-            stat_gray = raw_gray if raw_gray.dtype != np.uint8 else gray
-            step = max(1, int(stat_gray.size // 200_000)) if stat_gray.ndim == 2 else 1
-            sample = stat_gray.reshape(-1)[::step] if step > 1 else stat_gray.reshape(-1)
-            p1, bg, p99 = np.percentile(sample, [1.0, 50.0, 99.9])
-            span = float(p99 - p1)
-            if span < 1e-3:
-                span = float(np.abs(sample.astype(np.float64)).max() - float(bg))
-            span = max(span, 1e-6)
-            confidences = np.clip(np.abs(values - float(bg)) / span, 0.0, 1.0).astype(np.float32)
+            threshold = float(params.threshold)
+            if params.invert:
+                span = max(threshold, 1.0)
+                confidences = np.clip((threshold - values) / span, 0.0, 1.0).astype(np.float32)
+            else:
+                span = max(255.0 - threshold, 1.0)
+                confidences = np.clip((values - threshold) / span, 0.0, 1.0).astype(np.float32)
         detections = DetectionFrame(
             frame=int(frame_index),
             xs=xs,
@@ -128,10 +155,11 @@ class DetectionPipeline:
         frame_index: int,
         *,
         roi: ROI | None = None,
+        normalized_gray: np.ndarray | None = None,
     ) -> DetectionFrame:
         if roi is not None and not isinstance(roi, ROI):
             raise CoreValidationError("roi 必须是 ROI 实例")
-        detections, _, _, _ = self._detect_internal(frame_rgb, frame_index, roi)
+        detections, _, _, _ = self._detect_internal(frame_rgb, frame_index, roi, normalized_gray=normalized_gray)
         return detections
 
     def preview(
@@ -141,11 +169,14 @@ class DetectionPipeline:
         *,
         roi: ROI | None = None,
         diagnose: bool = True,
+        normalized_gray: np.ndarray | None = None,
     ) -> DetectionPreview:
         if roi is not None and not isinstance(roi, ROI):
             raise CoreValidationError("roi 必须是 ROI 实例")
         started = time.perf_counter()
-        detections, binary, counts, raw_gray = self._detect_internal(frame_rgb, frame_index, roi)
+        detections, binary, counts, raw_gray = self._detect_internal(
+            frame_rgb, frame_index, roi, normalized_gray=normalized_gray
+        )
         elapsed_ms = (time.perf_counter() - started) * 1000.0
         preview = DetectionPreview(
             frame=int(frame_index),

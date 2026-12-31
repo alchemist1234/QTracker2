@@ -180,3 +180,28 @@ def test_16bit_with_roi_and_float():
     # Ensure float32 input is accepted and localized.
     det_float = pipeline.detect(raw.astype(np.float32), 0)
     assert len(det_float) == 2
+
+
+def test_16bit_tiff_normalized_gray_reused_by_pipeline(monkeypatch, tmp_path):
+    path = tmp_path / "stack_norm.tif"
+    arr = np.full((2, 32, 36), 100, dtype=np.uint16)
+    arr[0, 10:15, 12:17] = 50000
+    tifffile.imwrite(path, arr, photometric="minisblack")
+    with create_source(path) as source:
+        frame = source.read_frame(0)
+        assert frame.normalized_gray is not None
+        params = DetectionParams(threshold=40, min_area=3, max_area=300, subpixel=True)
+        pipeline = DetectionPipeline(params)
+        import qtracker.core.image_utils as image_utils
+
+        real = image_utils.normalize_to_uint8
+        calls = []
+
+        def counting(img):
+            calls.append(1)
+            return real(img)
+
+        monkeypatch.setattr(image_utils, "normalize_to_uint8", counting)
+        det = pipeline.detect(frame.analysis_image(), 0, normalized_gray=frame.normalized_gray)
+        assert len(det) >= 1
+        assert calls == []

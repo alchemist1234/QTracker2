@@ -237,6 +237,7 @@ def cmd_analyze(args) -> int:
             source_path=video,
             params=params,
             workers=getattr(args, "_workers", None),
+            execution=getattr(args, "execution", "auto"),
         )
         if interrupted["flag"] or task.cancel_event.is_set():
             raise OperationCancelled("操作已取消")
@@ -332,6 +333,14 @@ def cmd_export_data(args) -> int:
         _restore_sigint(old_handler)
 
 
+def _validate_batch_execution(value) -> str:
+    if value is None:
+        return "auto"
+    if value not in ("auto", "thread", "process"):
+        raise CliArgumentError(f"manifest execution 仅支持 auto/thread/process: {value!r}")
+    return str(value)
+
+
 def _write_batch_state(path: Path, state: dict) -> None:
     temp = path.with_name(".part-" + path.name)
     temp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -389,6 +398,7 @@ def _batch_job_namespace(job: dict, defaults: dict, output_dir: Path, manifest_d
         _outputs=list(outputs),
         _metric_formats=list(metric_formats),
         _workers=1 if job.get("_parallel") else None,
+        execution=_validate_batch_execution(job.get("execution", defaults.get("execution", "auto"))),
         _fingerprint=job.get("_fingerprint"),
     )
 
@@ -611,6 +621,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_analyze.add_argument("--project", default=None, help="write a .qtrk project file")
     p_analyze.add_argument("--scale", type=float, default=None, help="px per µm (spatial calibration)")
     p_analyze.add_argument("--fps", type=float, default=None, help="override frame rate (fps)")
+    p_analyze.add_argument(
+        "--execution",
+        choices=["auto", "thread", "process"],
+        default="auto",
+        help="analysis concurrency mode (default: auto -> thread)",
+    )
     p_analyze.add_argument("--quiet", action="store_true", help="suppress progress output")
     p_analyze.set_defaults(func=cmd_analyze)
 

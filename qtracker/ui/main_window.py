@@ -729,6 +729,7 @@ class MainWindow(QMainWindow):
         c.sig_preview_cleared.connect(self._on_preview_cleared)
         c.sig_preview_busy.connect(self._on_preview_busy)
         c.sig_metrics_updated.connect(self._on_metrics_updated)
+        c.sig_motion_updated.connect(self._on_motion_updated)
         c.sig_metrics_calculating_changed.connect(self._on_metrics_calculating)
         c.sig_analysis_state_changed.connect(self._on_analysis_state_changed)
         c.sig_analysis_finished.connect(self._on_analysis_finished)
@@ -1539,6 +1540,9 @@ class MainWindow(QMainWindow):
         self.results_dock.set_filter_ids(self.controller.filter_ids)
         if doc is not None:
             self.results_dock.set_calibration_state(doc.data.calibration.px_per_um is not None)
+
+    def _on_motion_updated(self, motion) -> None:
+        self.results_dock.set_motion_stats(motion)
 
     def _on_metrics_calculating(self, calculating: bool) -> None:
         self.results_dock.set_calculating(calculating)

@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 class MetricsController(QObject):
     sig_metrics_updated = Signal(object)
+    sig_motion_updated = Signal(object)
     sig_metrics_stale = Signal(object)
     sig_calculating_changed = Signal(bool)
     sig_error = Signal(str)
@@ -39,6 +40,7 @@ class MetricsController(QObject):
         self._metrics = None
         self._motion_stats = None
         self._active_task_id: str | None = None
+        self._motion_task_id: str | None = None
         self._pending_inputs = False
         self._computing = False
         self._debounce = QTimer(self)
@@ -84,6 +86,7 @@ class MetricsController(QObject):
             if self._active_task_id is not None:
                 with contextlib.suppress(Exception):
                     self._task_manager.cancel(self._active_task_id)
+            self._cancel_motion_task()
             self._token = object()
             was_computing = self._computing
             self._computing = False
@@ -94,6 +97,7 @@ class MetricsController(QObject):
             self._motion_stats = None
             if had_metrics:
                 self.sig_metrics_updated.emit(None)
+                self.sig_motion_updated.emit(None)
             return
         if token is None:
             try:
@@ -131,13 +135,16 @@ class MetricsController(QObject):
         self._debounce.stop()
         self._submit()
 
-    def _compute_metrics_and_motion(self, ctx, ts, tb, cal):
-        metrics = compute_metrics(ts, tb, cal)
-        ctx.check_cancelled()
-        return metrics, self._safe_motion_stats(ts, tb, cal)
+    def _cancel_motion_task(self) -> None:
+        if self._motion_task_id is not None:
+            with contextlib.suppress(Exception):
+                self._task_manager.cancel(self._motion_task_id)
+            self._motion_task_id = None
 
-    def _safe_motion_stats(self, ts, tb, cal):
+    def _safe_motion_stats(self, ts, tb, cal, ctx=None):
         try:
+            if ctx is not None:
+                ctx.check_cancelled()
             return compute_motion_stats(
                 ts,
                 tb,
@@ -187,9 +194,7 @@ class MetricsController(QObject):
             task_id = self._task_manager.submit(
                 "metrics",
                 self.tr("计算指标"),
-                lambda ctx, ts=track_clone, tb=timebase, cal=calibration: self._compute_metrics_and_motion(
-                    ctx, ts, tb, cal
-                ),
+                lambda ctx, ts=track_clone, tb=timebase, cal=calibration: compute_metrics(ts, tb, cal),
                 exclusive_key="metrics",
                 on_success=lambda result, tok=token: self._on_success(result, tok),
                 on_finish=lambda snapshot: self._on_finish(snapshot),
@@ -212,11 +217,40 @@ class MetricsController(QObject):
             if self._metrics is not None:
                 self.sig_metrics_stale.emit(self._metrics)
             return
-        if isinstance(result, tuple) and len(result) == 2:
-            self._metrics, self._motion_stats = result
-        else:
-            self._metrics, self._motion_stats = result, None
+        self._metrics = result
+        self._motion_stats = None
         self.sig_metrics_updated.emit(self._metrics)
+        self.sig_motion_updated.emit(None)
+        self._schedule_motion_stats()
+
+    def _schedule_motion_stats(self) -> None:
+        if self._track_set is None or self._timebase is None or self._calibration is None:
+            return
+        if len(self._track_set) == 0:
+            return
+        self._cancel_motion_task()
+        track_clone = self._track_set.copy()
+        timebase = self._timebase
+        calibration = self._calibration
+        token = self._token
+        try:
+            task_id = self._task_manager.submit(
+                "motion_stats",
+                self.tr("运动统计"),
+                lambda ctx, ts=track_clone, tb=timebase, cal=calibration: self._safe_motion_stats(ts, tb, cal),
+                exclusive_key="motion_stats",
+                replace_existing=True,
+                on_success=lambda result, tok=token: self._on_motion_success(result, tok),
+            )
+            self._motion_task_id = task_id
+        except Exception:
+            logger.debug("提交运动统计任务失败", exc_info=True)
+
+    def _on_motion_success(self, result, token) -> None:
+        if token != self._token:
+            return
+        self._motion_stats = result
+        self.sig_motion_updated.emit(result)
 
     def _on_finish(self, snapshot) -> None:
         if snapshot.id != self._active_task_id:
@@ -236,6 +270,7 @@ class MetricsController(QObject):
         if self._active_task_id is not None:
             with contextlib.suppress(Exception):
                 self._task_manager.cancel(self._active_task_id)
+        self._cancel_motion_task()
         was_computing = self._computing
         had_metrics = self._metrics is not None
         self._track_set = None
@@ -249,3 +284,4 @@ class MetricsController(QObject):
             self.sig_calculating_changed.emit(False)
         if had_metrics:
             self.sig_metrics_updated.emit(None)
+            self.sig_motion_updated.emit(None)

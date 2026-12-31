@@ -199,10 +199,14 @@ class TiffStackSource(VideoSource):
 
     def _make_frame(self, index: int) -> Frame:
         arr = self._read_array(index)
+        normalized_out = None
         if arr.ndim == 2:
             gray, raw = normalize_to_uint8(arr)
             rgb = np.repeat(gray[:, :, None], 3, axis=2)
             raw_out = raw if raw.dtype != np.uint8 else None
+            if raw.dtype != np.uint8:
+                normalized_out = gray
+                normalized_out.setflags(write=False)
         elif arr.ndim == 3 and arr.shape[2] == 3:
             rgb = np.array(arr, dtype=np.uint8, copy=True, order="C")
             raw_out = None
@@ -224,6 +228,7 @@ class TiffStackSource(VideoSource):
             time_s=time_s,
             raw_gray=raw_out,
             bit_depth=self.meta.bit_depth,
+            normalized_gray=normalized_out,
         )
 
     def ensure_index(

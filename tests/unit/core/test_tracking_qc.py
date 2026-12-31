@@ -64,3 +64,23 @@ def test_qc_confidence_filtered_to_track_ids():
     ts = Tracker(TrackingParams(min_confirm_frames=1)).run(frames)
     qc = compute_qc(ts, track_confidences={1: 0.1, 999: 0.0}, confidence_threshold=0.5)
     assert qc.low_confidence_tracks == 1
+
+
+def test_8bit_confidence_uses_cheap_threshold_heuristic(monkeypatch):
+    import numpy as np
+
+    from qtracker.core.detection import DetectionPipeline
+    from qtracker.core.params import DetectionMode, DetectionParams
+
+    img = np.zeros((64, 64, 3), dtype=np.uint8)
+    img[20:28, 20:28] = 220
+
+    def fail_percentile(*args, **kwargs):
+        raise AssertionError("8-bit detection should not call np.percentile for confidence")
+
+    monkeypatch.setattr(np, "percentile", fail_percentile)
+    det = DetectionPipeline(
+        DetectionParams(mode=DetectionMode.THRESHOLD, threshold=100, min_area=1, max_area=1000)
+    ).detect(img, 0)
+    assert len(det) == 1 and det.confidences is not None
+    assert 0.0 <= float(det.confidences[0]) <= 1.0
