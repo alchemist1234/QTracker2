@@ -357,3 +357,54 @@ def test_loop_range_change_cancels_previous_warm_and_clear_invalidates(qapp, qtb
         assert provider.compressed_cache.stats().entries == 0
     finally:
         provider.shutdown()
+
+
+def test_warm_stops_when_frame_cannot_fit_budget_and_retries_after_budget_change(qapp, qtbot):
+    calls: dict[str, int] = {}
+    provider = FrameProvider(task_manager=None, cache_mb=64, source_factory=lambda p: _FakeFrameSource(p, calls))
+    try:
+        provider.open_source("fake.mp4")
+        provider.compressed_cache.set_budget(0)
+        provider.set_loop_range(FrameRange(0, 12))
+        qtbot.waitUntil(lambda: provider._warm_thread is None, timeout=3000)
+        assert calls.get("frames", 0) == 1
+        frames_after_first = calls.get("frames", 0)
+        provider.set_loop_range(FrameRange(0, 12))
+        qtbot.waitUntil(lambda: provider._warm_thread is None, timeout=1000)
+        assert calls.get("frames", 0) == frames_after_first
+        provider.set_cache_budget(64)
+        provider.set_loop_range(FrameRange(0, 12))
+        qtbot.waitUntil(
+            lambda: all(provider.compressed_cache.contains(i) for i in range(12)),
+            timeout=5000,
+        )
+    finally:
+        provider.shutdown()
+
+
+def test_decode_worker_survives_compressed_cache_decode_error(qapp, qtbot, monkeypatch):
+    calls: dict[str, int] = {}
+    provider = FrameProvider(task_manager=None, cache_mb=64, source_factory=lambda p: _FakeFrameSource(p, calls))
+    ready = []
+    provider.sig_frame_ready.connect(lambda i, g, a: ready.append(i))
+    try:
+        provider.open_source("fake.mp4")
+        original_get = provider.compressed_cache.get
+        failures = {"left": 1}
+
+        def broken_get(index):
+            if failures["left"] > 0:
+                failures["left"] -= 1
+                raise RuntimeError("corrupt compressed frame")
+            return original_get(index)
+
+        monkeypatch.setattr(provider.compressed_cache, "get", broken_get)
+        provider.request_frame(2)
+        qtbot.waitUntil(lambda: 2 in ready, timeout=3000)
+        assert provider._worker_thread.is_alive()
+        assert calls.get("read_frame", 0) == 1
+        provider.request_frame(3)
+        qtbot.waitUntil(lambda: 3 in ready, timeout=3000)
+        assert provider._worker_thread.is_alive()
+    finally:
+        provider.shutdown()
