@@ -41,11 +41,15 @@ def test_timeline_playback_controls_are_compact_icon_buttons(qapp, qtbot):
     bar.next_button.click()
     assert frames[-1] == 2
 
-    # Loop button remains checkable and emits toggle signal.
-    loop_states = []
-    bar.sig_loop_changed.connect(loop_states.append)
-    bar.loop_button.click()
-    assert bar.loop_button.isChecked() is True
-    assert loop_states[-1] is True
-    bar.loop_button.click()
-    assert loop_states[-1] is False
+    # Loop button exposes a three-mode menu.
+    from qtracker.core.models import FrameRange
+    from qtracker.ui.playback import LoopMode
+
+    loop_modes = []
+    bar.sig_loop_mode_changed.connect(loop_modes.append)
+    assert set(bar.loop_actions) == {LoopMode.OFF, LoopMode.ALL, LoopMode.SELECTED}
+    bar.loop_actions[LoopMode.ALL].trigger()
+    assert loop_modes[-1] == LoopMode.ALL
+    bar.set_frame_range(FrameRange(1, 4))
+    bar.loop_actions[LoopMode.SELECTED].trigger()
+    assert loop_modes[-1] == LoopMode.SELECTED

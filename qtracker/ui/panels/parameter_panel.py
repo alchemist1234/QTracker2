@@ -38,7 +38,7 @@ from qtracker.core.detection.autotune import (
     compile_semantic_to_params,
     extract_semantic_from_params,
 )
-from qtracker.core.models import ROI, FrameRange, VideoMeta
+from qtracker.core.models import ROI, VideoMeta
 from qtracker.core.params import (
     AnalysisParams,
     BilateralParams,
@@ -99,7 +99,6 @@ class _AutoHideLabel(QLabel):
 
 class ParameterPanel(QWidget):
     sig_params_changed = Signal(object)
-    sig_frame_range_changed = Signal(object)
     sig_roi_requested = Signal(str)
     sig_roi_clear_requested = Signal(str)
     sig_analysis_requested = Signal()
@@ -413,13 +412,9 @@ class ParameterPanel(QWidget):
         content_layout.setContentsMargins(0, 4, 0, 4)
         content_layout.setSpacing(8)
 
-        range_box = QGroupBox(self.tr("范围"), content)
+        range_box = QGroupBox(self.tr("区域"), content)
         rf = QFormLayout(range_box)
         _setup_form(rf)
-        self.start_frame_spin = _spin(range_box, 1, 1_000_000)
-        self.end_frame_spin = _spin(range_box, 1, 1_000_000)
-        rf.addRow(self.tr("起始帧"), self.start_frame_spin)
-        rf.addRow(self.tr("结束帧"), self.end_frame_spin)
         self.roi_label = QLabel(self.tr("整帧"), range_box)
         self.roi_label.setWordWrap(True)
         self.roi_label.setMinimumWidth(0)
@@ -563,8 +558,6 @@ class ParameterPanel(QWidget):
         ]
         for spin in spins:
             spin.valueChanged.connect(self._on_control_changed)
-        self.start_frame_spin.valueChanged.connect(self._on_range_changed)
-        self.end_frame_spin.valueChanged.connect(self._on_range_changed)
 
         # Simple mode controls
         for combo in (self.simple_polarity_combo, self.simple_motion_combo):
@@ -797,23 +790,11 @@ class ParameterPanel(QWidget):
     # ----- context / setters ---------------------------------------------
     def set_meta(self, meta: VideoMeta | None) -> None:
         self._meta = meta
-        self._loading = True
-        try:
-            count = int(meta.frame_count) if meta and meta.frame_count and meta.frame_count > 0 else 1
-            was_placeholder = self.end_frame_spin.maximum() <= 1
-            self.start_frame_spin.setRange(1, count)
-            self.end_frame_spin.setRange(1, count)
-            if meta and meta.frame_count and meta.frame_count > 0 and was_placeholder:
-                self.start_frame_spin.setValue(1)
-                self.end_frame_spin.setValue(count)
-        finally:
-            self._loading = False
 
     def set_context(
         self,
         *,
         params: AnalysisParams | None = None,
-        frame_range: FrameRange | None = None,
         analysis_roi: ROI | None = None,
         meta: VideoMeta | None = None,
     ) -> None:
@@ -821,26 +802,7 @@ class ParameterPanel(QWidget):
             self.set_meta(meta)
         if params is not None:
             self.set_params(params)
-        self.set_frame_range(frame_range)
         self.set_analysis_roi(analysis_roi)
-
-    def set_frame_range(self, frame_range: FrameRange | None) -> None:
-        self._loading = True
-        try:
-            count = int(self._meta.frame_count) if self._meta and self._meta.frame_count else None
-            if frame_range is None:
-                start, end = 1, (count or 1)
-            else:
-                start, end = frame_range.start + 1, frame_range.end
-            if self._meta and self._meta.frame_count:
-                self.start_frame_spin.setRange(1, int(self._meta.frame_count))
-                self.end_frame_spin.setRange(1, int(self._meta.frame_count))
-                start = max(1, min(start, int(self._meta.frame_count)))
-                end = max(start, min(end, int(self._meta.frame_count)))
-            self.start_frame_spin.setValue(start)
-            self.end_frame_spin.setValue(end)
-        finally:
-            self._loading = False
 
     def set_analysis_roi(self, roi: ROI | None) -> None:
         if roi is None:
@@ -901,7 +863,6 @@ class ParameterPanel(QWidget):
         self,
         params: AnalysisParams,
         *,
-        frame_range: FrameRange | None = None,
         analysis_roi: ROI | None = None,
     ) -> None:
         self._loading = True
@@ -913,23 +874,8 @@ class ParameterPanel(QWidget):
             else:
                 semantic, is_custom = extract_semantic_from_params(self._params)
                 self._set_simple_widgets(semantic, is_custom=is_custom)
-            if frame_range is not None:
-                self.set_frame_range(frame_range)
             if analysis_roi is not None:
                 self.set_analysis_roi(analysis_roi)
-        finally:
-            self._loading = False
-
-    def set_frame_range_from_controller(self, frame_range: FrameRange | None, meta: VideoMeta | None = None) -> None:
-        if meta is not None:
-            self._meta = meta
-        self.set_frame_range(frame_range)
-        self._loading = True
-        try:
-            if meta is not None:
-                count = int(meta.frame_count) if meta.frame_count else 1
-                self.start_frame_spin.setRange(1, count)
-                self.end_frame_spin.setRange(1, count)
         finally:
             self._loading = False
 
@@ -1087,22 +1033,6 @@ class ParameterPanel(QWidget):
         self.clear_preset_selection()
         self.set_diagnostic_hints([])
         self.sig_params_changed.emit(params.model_copy(deep=True))
-
-    def _on_range_changed(self, *_args) -> None:
-        if self._loading:
-            return
-        start = int(self.start_frame_spin.value())
-        end = int(self.end_frame_spin.value())
-        count = int(self._meta.frame_count) if self._meta and self._meta.frame_count else None
-        if end < start:
-            self.set_validation_error(self.tr("结束帧必须 >= 起始帧"))
-            return
-        if count is not None and end > count:
-            self.set_validation_error(self.tr("结束帧超出视频总帧数"))
-            return
-        frame_range = FrameRange(start - 1, end)
-        self.set_validation_error("")
-        self.sig_frame_range_changed.emit(frame_range)
 
     # ----- presets -------------------------------------------------------
     def reload_presets(self) -> None:

@@ -602,6 +602,30 @@ class TrackSet:
         result.revision = self.revision
         return result
 
+    def clip_frame_range(self, frame_range: FrameRange | None) -> TrackSet:
+        """Return a copy containing only observations inside frame_range (IDs preserved)."""
+        if frame_range is None:
+            return self.copy()
+        if not isinstance(frame_range, FrameRange):
+            raise CoreValidationError("clip_frame_range 需要 FrameRange 或 None")
+        tracks: list[Track] = []
+        for track in self:
+            mask = (track.frames >= frame_range.start) & (track.frames < frame_range.end)
+            if not bool(np.any(mask)):
+                continue
+            tracks.append(
+                Track(
+                    track.id,
+                    track.frames[mask],
+                    track.xs[mask],
+                    track.ys[mask],
+                    track.sources[mask],
+                )
+            )
+        result = TrackSet.from_tracks(tracks, next_id=self.next_id)
+        result.revision = self.revision
+        return result
+
     def validate(self) -> None:
         total = 0
         tracks = self._tracks

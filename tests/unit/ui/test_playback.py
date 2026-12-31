@@ -109,9 +109,9 @@ def test_playback_stop_at_end_and_loop(qapp):
     clock.advance(10.0)
     controller.on_tick()
     assert controller.playing is False
-    assert frames[-1] == 7
+    assert frames[-1] == 9
     assert playing[-1] is False
-    assert controller.current_frame == 7
+    assert controller.current_frame == 9
     # paused on_tick does nothing
     frames.clear()
     controller.on_tick()
@@ -205,3 +205,60 @@ def test_playback_empty_no_meta_and_shutdown(qapp):
     controller2.shutdown()
     assert not controller2.playing
     assert playing[-1] is False
+
+
+def test_playback_loop_modes_and_full_navigation(qapp):
+    from qtracker.ui.playback import LoopMode
+
+    controller, _provider, clock = _make(fps=10, count=10, frame_range=FrameRange(2, 6))
+    # Paused navigation is never restricted to analysis range.
+    controller.seek(9)
+    assert controller.current_frame == 9
+    # off: stop at full-video end
+    controller.set_loop_mode(LoopMode.OFF)
+    controller.seek(2)
+    controller.play()
+    clock.advance(10.0)
+    controller.on_tick()
+    assert controller.playing is False and controller.current_frame == 9
+    # all: loops over full video
+    controller.set_loop_mode(LoopMode.ALL)
+    controller.seek(8)
+    controller.play()
+    clock.advance(0.3)  # 3 frames -> wraps 11 % 10 = 1
+    controller.on_tick()
+    assert controller.playing is True
+    assert controller.current_frame == 1
+    # selected: loops only analysis range 2..5
+    controller.set_loop_mode(LoopMode.SELECTED)
+    controller.seek(2)
+    clock.advance(0.4)  # 4 frames from 2 -> 6 % 4 -> 2
+    controller.on_tick()
+    assert controller.current_frame == 2
+    controller.pause()
+
+
+def test_playback_selected_loop_starts_in_range_and_falls_back_when_cleared(qapp):
+    from qtracker.ui.playback import LoopMode
+
+    clock = FakeClock()
+    provider = FakeProvider(10)
+    tb = TimeBase(VideoMeta(width=100, height=80, fps=Fraction(10, 1), frame_count=10))
+    current = {"range": FrameRange(2, 6)}
+    controller = PlaybackController(provider, lambda: tb, lambda: current["range"], clock=clock)
+    frames = []
+    controller.sig_frame_changed.connect(frames.append)
+    controller.set_loop_mode(LoopMode.SELECTED)
+    controller.seek(9)
+    frames.clear()
+    controller.play()
+    assert controller.current_frame == 2
+    assert frames == [2]
+    assert controller.loop_mode == LoopMode.SELECTED
+    # Clearing the range while selected loop is active falls back to off/full video.
+    current["range"] = None
+    controller.on_tick()
+    assert controller.loop_mode == LoopMode.OFF
+    controller.pause()
+    controller.set_loop_mode(LoopMode.SELECTED)
+    assert controller.loop_mode == LoopMode.OFF

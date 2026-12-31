@@ -46,7 +46,7 @@ from qtracker.ui.dialogs import AboutDialog, ExportWizard, PreferencesDialog, So
 from qtracker.ui.panels import ParticleListPanel, ResultsDock, TaskCenter
 from qtracker.ui.panels.message_panel import MessagePanel
 from qtracker.ui.panels.parameter_panel import ParameterPanel
-from qtracker.ui.playback import PlaybackController
+from qtracker.ui.playback import LoopMode, PlaybackController
 from qtracker.ui.theme import apply_theme, install_system_theme_watcher, themed_icon
 from qtracker.ui.timeline import TimelineBar
 from qtracker.ui.welcome_page import WelcomePage
@@ -761,7 +761,6 @@ class MainWindow(QMainWindow):
         self.particle_list.sig_track_activated.connect(lambda tid: self.controller.set_selection([tid]))
         self.particle_list.table_view.installEventFilter(self)
         self.parameter_panel.sig_params_changed.connect(self._on_panel_params_changed)
-        self.parameter_panel.sig_frame_range_changed.connect(self._on_panel_frame_range_changed)
         self.parameter_panel.sig_roi_requested.connect(self._on_roi_tool_requested)
         self.parameter_panel.sig_roi_clear_requested.connect(lambda kind: self.controller.set_analysis_roi(None))
         self.parameter_panel.sig_analysis_requested.connect(self._on_analyze_action)
@@ -782,8 +781,11 @@ class MainWindow(QMainWindow):
         self.timeline.sig_frame_requested.connect(self.controller.set_frame)
         self.timeline.sig_play_toggled.connect(self._toggle_playback)
         self.timeline.sig_speed_changed.connect(self._on_speed_changed)
-        self.timeline.sig_loop_changed.connect(self._on_loop_changed)
+        self.timeline.sig_loop_mode_changed.connect(self._on_loop_mode_changed)
         self.timeline.sig_slider_pressed.connect(self.playback.pause)
+        self.timeline.sig_range_changed.connect(self._on_timeline_range_changed)
+        self.timeline.sig_set_start_requested.connect(self._set_current_frame_as_range_start)
+        self.timeline.sig_set_end_requested.connect(self._set_current_frame_as_range_end)
         self.playback.sig_frame_changed.connect(self.controller.set_current_frame_from_playback)
         self.playback.sig_playing_changed.connect(self.timeline.set_playing)
 
@@ -823,7 +825,7 @@ class MainWindow(QMainWindow):
 
     def _playback_range(self) -> FrameRange | None:
         doc = self.controller.document
-        if doc is None or self.controller.is_read_only:
+        if doc is None:
             return None
         count = doc.data.source_meta.frame_count
         if not count or count <= 0:
@@ -832,8 +834,57 @@ class MainWindow(QMainWindow):
             try:
                 return doc.data.frame_range.clamp(int(count))
             except Exception:
-                return FrameRange(0, int(count))
-        return FrameRange(0, int(count))
+                return None
+        return None
+
+    def _analysis_range(self) -> FrameRange | None:
+        return self._playback_range()
+
+    def _set_current_frame_as_range_start(self) -> None:
+        doc = self.controller.document
+        if doc is None or self.controller.is_read_only:
+            return
+        count = int(doc.data.source_meta.frame_count or 0)
+        if count <= 0:
+            return
+        frame = max(0, min(int(self.controller.current_frame), count - 1))
+        old = doc.data.frame_range
+        old_end = old.end if old is not None else count
+        end = min(count, max(old_end, frame + 1))
+        start = frame
+        if start == 0 and end >= count:
+            self.controller.set_frame_range(None)
+        else:
+            self.controller.set_frame_range(FrameRange(start, end))
+
+    def _set_current_frame_as_range_end(self) -> None:
+        doc = self.controller.document
+        if doc is None or self.controller.is_read_only:
+            return
+        count = int(doc.data.source_meta.frame_count or 0)
+        if count <= 0:
+            return
+        frame = max(0, min(int(self.controller.current_frame), count - 1))
+        old = doc.data.frame_range
+        old_start = old.start if old is not None else 0
+        start = min(old_start, frame)
+        end = frame + 1
+        if start == 0 and end >= count:
+            self.controller.set_frame_range(None)
+        else:
+            self.controller.set_frame_range(FrameRange(start, end))
+
+    def _cycle_loop_mode(self) -> None:
+        order = (LoopMode.OFF, LoopMode.ALL, LoopMode.SELECTED)
+        current = self.playback.loop_mode
+        index = order.index(current) if current in order else 0
+        for offset in range(1, len(order) + 1):
+            mode = order[(index + offset) % len(order)]
+            if mode == LoopMode.SELECTED and self._analysis_range() is None:
+                continue
+            self.timeline.set_loop_mode(mode)
+            self.playback.set_loop_mode(mode)
+            return
 
     def _set_status(self, text: str, timeout_ms: int = 4000) -> None:
         self.status_message_label.setText(text)
@@ -1057,15 +1108,14 @@ class MainWindow(QMainWindow):
         self.timeline.set_frame_count(self.controller.frame_count)
         self.timeline.set_current_frame(self.controller.current_frame)
         self.timeline.set_frame_range(doc.data.frame_range)
+        self._sync_playback_loop_mode()
         self.timeline.set_current_frame(self.controller.current_frame)
         self.parameter_panel.set_meta(meta)
         self.parameter_panel.set_params(
             doc.data.params,
-            frame_range=doc.data.frame_range,
             analysis_roi=doc.data.analysis_roi,
         )
         self.parameter_panel.set_analysis_roi(doc.data.analysis_roi)
-        self.parameter_panel.set_frame_range_from_controller(doc.data.frame_range, meta)
         self.parameter_panel.display_panel.set_display(doc.data.display)
         self.parameter_panel.display_panel.set_calibration(doc.data.calibration)
         self.parameter_panel.calibration_panel.set_meta(meta, self.controller.timebase)
@@ -1217,9 +1267,9 @@ class MainWindow(QMainWindow):
         self.timeline.set_frame_count(self.controller.frame_count)
         self.timeline.set_current_frame(self.controller.current_frame)
         self.parameter_panel.set_meta(doc.data.source_meta)
-        self.parameter_panel.set_frame_range_from_controller(doc.data.frame_range, doc.data.source_meta)
         self.parameter_panel.calibration_panel.set_meta(doc.data.source_meta, self.controller.timebase)
         self.timeline.set_frame_range(doc.data.frame_range)
+        self._sync_playback_loop_mode()
         self._update_actions()
         self._update_analysis_range()
 
@@ -1339,23 +1389,42 @@ class MainWindow(QMainWindow):
         if panel_params != doc.data.params:
             self.parameter_panel.set_params(
                 doc.data.params,
-                frame_range=doc.data.frame_range,
                 analysis_roi=doc.data.analysis_roi,
             )
             self.parameter_panel.set_analysis_roi(doc.data.analysis_roi)
+
+    def _on_timeline_range_changed(self, frame_range) -> None:
+        if self.controller.is_read_only:
+            return
+        self.controller.set_frame_range(frame_range)
+
+    def _sync_playback_loop_mode(self, *, notify_fallback: bool = False) -> None:
+        timeline_mode = self.timeline.loop_mode
+        previous = self.playback.loop_mode
+        if previous == timeline_mode:
+            return
+        self.playback.set_loop_mode(timeline_mode)
+        if notify_fallback and previous == LoopMode.SELECTED and timeline_mode == LoopMode.OFF:
+            self._set_status(self.tr("帧范围已清空，所选部分循环已关闭"))
 
     def _on_frame_range_changed(self) -> None:
         doc = self.controller.document
         if doc is None:
             return
         self.timeline.set_frame_range(doc.data.frame_range)
-        if self.parameter_panel.start_frame_spin.value() != (
-            (doc.data.frame_range.start + 1) if doc.data.frame_range else 1
-        ) or self.parameter_panel.end_frame_spin.value() != (
-            doc.data.frame_range.end if doc.data.frame_range else (doc.data.source_meta.frame_count or 1)
-        ):
-            self.parameter_panel.set_frame_range_from_controller(doc.data.frame_range, doc.data.source_meta)
+        self._sync_playback_loop_mode(notify_fallback=True)
+        if self._range_has_outside_observations(doc):
+            self._set_status(self.tr("帧范围已修改，当前轨迹为旧范围结果，建议重新分析"))
         self._update_actions()
+
+    def _range_has_outside_observations(self, doc) -> bool:
+        frame_range = doc.data.frame_range
+        if frame_range is None or len(doc.data.tracks) == 0:
+            return False
+        for track in doc.data.tracks:
+            if len(track) and (int(track.frames[0]) < frame_range.start or int(track.frames[-1]) >= frame_range.end):
+                return True
+        return False
 
     def _on_roi_changed(self) -> None:
         doc = self.controller.document
@@ -1367,9 +1436,6 @@ class MainWindow(QMainWindow):
 
     def _on_panel_params_changed(self, params) -> None:
         self.controller.set_params(params)
-
-    def _on_panel_frame_range_changed(self, frame_range) -> None:
-        self.controller.set_frame_range(frame_range)
 
     def _on_preview_toggled(self, enabled: bool) -> None:
         self.app_settings.auto_preview = bool(enabled)
@@ -1525,7 +1591,6 @@ class MainWindow(QMainWindow):
         if doc is not None:
             self.parameter_panel.set_params(
                 doc.data.params,
-                frame_range=doc.data.frame_range,
                 analysis_roi=doc.data.analysis_roi,
             )
         self._update_actions()
@@ -2103,7 +2168,7 @@ class MainWindow(QMainWindow):
         if self.playback.playing:
             self.playback.pause()
             return
-        if self._playback_range() is None:
+        if self.controller.frame_count <= 0:
             return
         self.playback.play()
 
@@ -2111,8 +2176,8 @@ class MainWindow(QMainWindow):
         with contextlib.suppress(ValueError):
             self.playback.set_speed(float(speed))
 
-    def _on_loop_changed(self, enabled: bool) -> None:
-        self.playback.set_loop(bool(enabled), self._playback_range())
+    def _on_loop_mode_changed(self, mode) -> None:
+        self.playback.set_loop_mode(mode)
 
     def _step_frame(self, delta: int) -> None:
         doc = self.controller.document
@@ -2174,11 +2239,19 @@ class MainWindow(QMainWindow):
             self._step_frame(-step if key == Qt.Key.Key_Left else step)
             return True
         if key == Qt.Key.Key_Home:
-            self._go_frame(self._playback_range().start if self._playback_range() else 0)
+            self._go_frame(0)
             return True
         if key == Qt.Key.Key_End:
-            r = self._playback_range()
-            self._go_frame((r.end - 1) if r else self.controller.frame_count - 1)
+            self._go_frame(max(0, self.controller.frame_count - 1))
+            return True
+        if key == Qt.Key.Key_BracketLeft and bool(mods & Qt.KeyboardModifier.AltModifier):
+            self._set_current_frame_as_range_start()
+            return True
+        if key == Qt.Key.Key_BracketRight and bool(mods & Qt.KeyboardModifier.AltModifier):
+            self._set_current_frame_as_range_end()
+            return True
+        if key == Qt.Key.Key_L and not ctrl and not (mods & Qt.KeyboardModifier.AltModifier):
+            self._cycle_loop_mode()
             return True
         if key == Qt.Key.Key_V:
             self._set_tool(CanvasTool.SELECT)

@@ -25,7 +25,7 @@ from qtracker.core.analysis.motion_stats import (
 )
 from qtracker.core.analysis.qc import QCReport, compute_qc
 from qtracker.core.errors import ExportError, OperationCancelled
-from qtracker.core.models import Calibration, TrackSet
+from qtracker.core.models import Calibration, FrameRange, TrackSet
 from qtracker.core.timebase import TimeBase
 
 logger = logging.getLogger(__name__)
@@ -54,6 +54,7 @@ class DataExportOptions:
     track_confidences: dict[int, float] | None = None
     confidence_threshold: float = 0.5
     autotune_score: float | None = None
+    frame_range: FrameRange | None = None
 
     def __post_init__(self):
         output = Path(self.output_path)
@@ -67,6 +68,8 @@ class DataExportOptions:
             object.__setattr__(self, "fmt", fmt)
         if not isinstance(self.fmt, DataExportFormat):
             raise ExportError("无效的数据导出格式")
+        if self.frame_range is not None and not isinstance(self.frame_range, FrameRange):
+            raise ExportError("frame_range 必须是 FrameRange 或 None")
         if self.track_ids is not None:
             try:
                 ids = tuple(int(i) for i in self.track_ids)
@@ -368,6 +371,8 @@ def _write_json(
             payload["motion"] = motion_payload
         if options.include_smoothed_speed and "smoothed_speed" in motion_payload:
             payload["smoothed_speed"] = motion_payload["smoothed_speed"]
+    if options.frame_range is not None:
+        payload["frame_range"] = [options.frame_range.start + 1, options.frame_range.end]
     if qc is not None:
         payload["qc"] = qc.to_dict()
     with open(path, "w", encoding="utf-8") as handle:
@@ -504,6 +509,8 @@ def export_metrics_data(
     selected = track_set
     if options.track_ids is not None:
         selected = track_set.subset(options.track_ids)
+    if options.frame_range is not None:
+        selected = selected.clip_frame_range(options.frame_range)
     selected.validate()
     tracks_count = len(selected)
 

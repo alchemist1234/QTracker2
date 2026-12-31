@@ -825,12 +825,23 @@ def run_autotune(
         total = int(total or 0)
         if total <= 0:
             raise CoreValidationError("无法读取视频帧信息，无法自动调参")
+        range_spec = base_params.frame_range if base_params is not None else None
+        range_start = range_spec.start if range_spec is not None else 0
+        range_end = range_spec.end if range_spec is not None else total
+        range_start = max(0, min(range_start, total - 1))
+        range_end = max(range_start + 1, min(range_end, total))
         if samples:
-            chosen = [max(0, min(int(frame_indices[0]), total - 1))] if frame_indices else [0]
+            sample_frame = int(frame_indices[0]) if frame_indices else range_start
+            if not (0 <= sample_frame < total):
+                raise CoreValidationError(f"样本所在帧 {sample_frame} 超出视频总帧数 {total}")
+            chosen = [sample_frame]
         elif frame_indices:
-            chosen = [max(0, min(int(i), total - 1)) for i in frame_indices]
+            chosen = [
+                max(range_start, min(int(i), range_end - 1)) for i in frame_indices if range_start <= int(i) < range_end
+            ] or [range_start]
         else:
-            chosen = sample_autotune_indices(0, total, max_frames=3)
+            offsets = sample_autotune_indices(0, range_end - range_start, max_frames=3)
+            chosen = [range_start + offset for offset in offsets]
         # Deduplicate preserving order
         unique_indices: list[int] = []
         for idx in chosen:

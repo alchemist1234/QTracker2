@@ -6,7 +6,7 @@ import pytest
 from qtracker.core.errors import CoreValidationError, FrameOutOfRangeError, OperationCancelled
 from qtracker.core.models import ROI, FrameRange, TrackSet
 from qtracker.core.params import AnalysisParams, DetectionMode, DetectionParams
-from qtracker.engine.analysis_runner import plan_chunks, run_analysis, run_preview
+from qtracker.engine.analysis_runner import plan_chunks, run_analysis, run_autotune, run_preview
 from tests.fixtures.video_factory import make_video
 
 
@@ -172,3 +172,30 @@ def test_run_analysis_empty_detections_returns_empty_trackset(tmp_path):
     tracks = run_analysis(FakeTask(), source_path=video, params=params)
     assert len(tracks) == 0
     assert tracks.next_id == 1
+
+
+def test_run_autotune_samples_only_within_frame_range(tmp_path, monkeypatch):
+    import qtracker.engine.analysis_runner as runner
+
+    video = _make_analysis_video(tmp_path / "autotune.avi", frames=10)
+    captured = {}
+
+    def fake_autotune(frames_rgb, **kwargs):
+        captured["count"] = len(frames_rgb)
+        captured["frame_indices"] = list(kwargs.get("frame_indices") or [])
+        return {"ok": True}
+
+    monkeypatch.setattr(runner, "autotune_parameters", fake_autotune)
+    params = _params(frame_range=FrameRange(3, 8))
+    result = run_autotune(FakeTask(), source_path=video, base_params=params)
+    assert result == {"ok": True}
+    assert captured["frame_indices"] and all(3 <= i < 8 for i in captured["frame_indices"])
+    assert captured["count"] == len(captured["frame_indices"])
+
+    captured.clear()
+    run_autotune(FakeTask(), source_path=video, base_params=params, frame_indices=[0, 4, 9])
+    assert captured["frame_indices"] == [4]
+
+    captured.clear()
+    run_autotune(FakeTask(), source_path=video, base_params=params, frame_indices=[0, 9])
+    assert captured["frame_indices"] == [3]

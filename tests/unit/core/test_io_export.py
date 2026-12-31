@@ -12,7 +12,7 @@ from qtracker.core.io import (
     export_metrics_data,
     xlsx_available,
 )
-from qtracker.core.models import Calibration, Track, TrackSet, VideoMeta
+from qtracker.core.models import Calibration, FrameRange, Track, TrackSet, VideoMeta
 from qtracker.core.timebase import TimeBase
 
 
@@ -214,3 +214,47 @@ def test_qc_export_extension(tmp_path):
     assert payload["qc"]["observation_count"] == 5
     assert payload["qc"]["rejected_area"] == 3
     assert payload["qc"]["autotune_score"] == 0.75
+
+
+def test_data_export_filters_by_frame_range(tmp_path):
+    ts, tb = _data()
+    out = tmp_path / "range.csv"
+    result = export_metrics_data(
+        FakeTask(),
+        track_set=ts,
+        timebase=tb,
+        calibration=Calibration(),
+        options=DataExportOptions(
+            output_path=out,
+            fmt="csv",
+            frame_range=FrameRange(1, 3),
+        ),
+    )
+    assert result.tracks_written == 2
+    assert result.observations_written == 4
+    rows = list(csv.reader(out.read_text(encoding="utf-8-sig").splitlines()))
+    frames = [int(row[1]) for row in rows[1:]]
+    assert sorted(frames) == [2, 2, 3, 3]
+    out_json = tmp_path / "range.json"
+    export_metrics_data(
+        FakeTask(),
+        track_set=ts,
+        timebase=tb,
+        calibration=Calibration(),
+        options=DataExportOptions(output_path=out_json, fmt="json", frame_range=FrameRange(0, 2)),
+    )
+    payload = json.loads(out_json.read_text(encoding="utf-8"))
+    assert payload["frame_range"] == [1, 2]
+    observations = [obs for t in payload["tracks"] for obs in t["observations"]]
+    assert all(obs["frame"] <= 2 for obs in observations)
+    assert observations[0]["speed"] is None
+    if xlsx_available():
+        out_xlsx = tmp_path / "range.xlsx"
+        result = export_metrics_data(
+            FakeTask(),
+            track_set=ts,
+            timebase=tb,
+            calibration=Calibration(),
+            options=DataExportOptions(output_path=out_xlsx, fmt=DataExportFormat.XLSX, frame_range=FrameRange(1, 3)),
+        )
+        assert result.tracks_written == 2 and result.observations_written == 4

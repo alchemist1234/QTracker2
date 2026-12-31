@@ -66,6 +66,7 @@ from qtracker.ui.controllers.preview_controller import PreviewController
 from qtracker.ui.errors import error_title, user_message
 
 logger = logging.getLogger(__name__)
+_UNSET = object()
 
 
 class DocumentMode(StrEnum):
@@ -1820,14 +1821,21 @@ class DocumentController(QObject):
             return False
         sample_list = list(samples) if samples else None
         indices: list[int] | None
+        frame_range = doc.data.frame_range
+        range_start = frame_range.start if frame_range is not None else 0
+        range_end = frame_range.end if frame_range is not None else int(doc.data.source_meta.frame_count or 1)
+        range_end = max(range_start + 1, range_end)
         if frame_indices is not None:
-            indices = [int(i) for i in frame_indices]
+            indices = [
+                max(range_start, min(int(i), range_end - 1)) for i in frame_indices if range_start <= int(i) < range_end
+            ] or [range_start]
         elif sample_list:
+            # Sample boxes belong to the frame they were drawn on.
             indices = [int(self.current_frame)]
         else:
-            indices = sample_autotune_indices(
-                int(self.current_frame), int(doc.data.source_meta.frame_count or 1), max_frames=3
-            )
+            anchor = max(range_start, min(int(self.current_frame), range_end - 1))
+            offsets = sample_autotune_indices(anchor - range_start, range_end - range_start, max_frames=3)
+            indices = [range_start + offset for offset in offsets]
         # Preserve original params before the first tuning session
         if self._params_before_autotune is None and not self.is_autotuning:
             self._params_before_autotune = doc.data.params.model_copy(deep=True)
@@ -1836,7 +1844,10 @@ class DocumentController(QObject):
         self._autotune_seq += 1
         seq = self._autotune_seq
         doc_ref = doc
-        base_params = doc.data.params.model_copy(deep=True)
+        base_params = doc.data.params.model_copy(
+            deep=True,
+            update={"roi": doc.data.analysis_roi, "frame_range": doc.data.frame_range},
+        )
         source_path = doc.data.source_path
         roi = doc.data.analysis_roi
         try:
@@ -1949,6 +1960,8 @@ class DocumentController(QObject):
         fmt: str | DataExportFormat,
         include_summary: bool,
         output_path: str | Path,
+        *,
+        frame_range: FrameRange | None | object = _UNSET,
     ) -> str | None:
         doc = self.document
         if doc is None:
@@ -1967,11 +1980,13 @@ class DocumentController(QObject):
                 self._emit_error("导出失败", exc)
                 return None
         try:
+            effective_range = doc.data.frame_range if frame_range is _UNSET else frame_range
             options = DataExportOptions(
                 output_path=Path(output_path),
                 fmt=DataExportFormat(str(fmt.value if isinstance(fmt, DataExportFormat) else fmt)),
                 track_ids=track_ids,
                 include_summary=bool(include_summary),
+                frame_range=effective_range,
             )
         except Exception as exc:
             self._emit_error("导出失败", exc)

@@ -6,11 +6,18 @@ import contextlib
 import math
 import time
 from collections.abc import Callable
+from enum import StrEnum
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from qtracker.core.models import FrameRange
 from qtracker.core.timebase import TimeBase
+
+
+class LoopMode(StrEnum):
+    OFF = "off"
+    ALL = "all"
+    SELECTED = "selected"
 
 
 class PlaybackController(QObject):
@@ -34,8 +41,8 @@ class PlaybackController(QObject):
         self._clock = clock
         self._playing = False
         self._speed = 1.0
-        self._loop = False
-        self._loop_range: FrameRange | None = None
+        self._loop_mode = LoopMode.OFF
+        self._loop_range_override: FrameRange | None = None
         self._current_frame = 0
         self._anchor_time = 0.0
         self._anchor_frame = 0
@@ -61,7 +68,11 @@ class PlaybackController(QObject):
 
     @property
     def loop(self) -> bool:
-        return self._loop
+        return self._loop_mode != LoopMode.OFF
+
+    @property
+    def loop_mode(self) -> LoopMode:
+        return self._loop_mode
 
     def _now(self) -> float:
         if self._clock is not None:
@@ -69,13 +80,7 @@ class PlaybackController(QObject):
         return time.monotonic()
 
     # ----- env helpers ---------------------------------------------------
-    def _base_range(self) -> FrameRange | None:
-        try:
-            frame_range = self._frame_range_provider()
-        except Exception:
-            frame_range = None
-        if isinstance(frame_range, FrameRange) and frame_range.count > 0:
-            return frame_range
+    def _video_range(self) -> FrameRange | None:
         try:
             tb = self._timebase_provider()
         except Exception:
@@ -94,10 +99,29 @@ class PlaybackController(QObject):
                 pass
         return None
 
+    def _analysis_range(self) -> FrameRange | None:
+        try:
+            frame_range = self._frame_range_provider()
+        except Exception:
+            frame_range = None
+        if isinstance(frame_range, FrameRange) and frame_range.count > 0:
+            video = self._video_range()
+            if video is not None:
+                return frame_range.intersect(video)
+            return frame_range
+        return None
+
     def _active_range(self) -> FrameRange | None:
-        if self._loop and self._loop_range is not None:
-            return self._loop_range
-        return self._base_range()
+        video = self._video_range()
+        if self._loop_mode == LoopMode.OFF:
+            return video
+        if self._loop_mode == LoopMode.ALL:
+            return video
+        selected = self._loop_range_override or self._analysis_range()
+        if selected is None:
+            self._loop_mode = LoopMode.OFF
+            return video
+        return selected
 
     def _current_timebase(self) -> TimeBase | None:
         try:
@@ -160,7 +184,7 @@ class PlaybackController(QObject):
             indices = []
             for i in range(1, count + 1):
                 idx = target + i
-                if self._loop:
+                if self._loop_mode != LoopMode.OFF:
                     idx = frame_range.start + ((idx - frame_range.start) % span)
                 if frame_range.start <= idx < frame_range.end:
                     indices.append(idx)
@@ -185,7 +209,7 @@ class PlaybackController(QObject):
             end = frame_range.end if frame_range is not None else tb.meta.frame_count or 0
             if end <= start:
                 return self._anchor_frame, True
-            if self._loop and frame_range is not None:
+            if self._loop_mode != LoopMode.OFF and frame_range is not None:
                 try:
                     first_time = tb.time_of(start)
                     last_time = tb.time_of(end - 1)
@@ -209,7 +233,7 @@ class PlaybackController(QObject):
                     lo = mid + 1
                 else:
                     hi = mid - 1
-            if self._loop and frame_range is not None:
+            if self._loop_mode != LoopMode.OFF and frame_range is not None:
                 return best, False
             if target_time >= _time_of_clamped(tb, end - 1) + 1e-9 and best >= end - 1:
                 # determine if next frame time has passed
@@ -222,7 +246,7 @@ class PlaybackController(QObject):
             return target, False
         if frame_range.start <= target < frame_range.end:
             return target, False
-        if self._loop:
+        if self._loop_mode != LoopMode.OFF:
             span = frame_range.count
             wrapped = frame_range.start + ((target - frame_range.start) % span)
             return wrapped, False
@@ -232,14 +256,24 @@ class PlaybackController(QObject):
     def play(self) -> None:
         if self._playing:
             return
+        if (
+            self._loop_mode == LoopMode.SELECTED
+            and self._loop_range_override is None
+            and self._analysis_range() is None
+        ):
+            self._loop_mode = LoopMode.OFF
         frame_range = self._active_range()
         tb = self._current_timebase()
         fps = self._fps(tb)
         if frame_range is None or fps <= 0:
             return
-        if self._loop and self._loop_range is not None:
-            frame_range = self._loop_range
         previous_frame = self._current_frame
+        if (
+            self._loop_mode == LoopMode.SELECTED
+            and self._loop_range_override is None
+            and not (frame_range.start <= previous_frame < frame_range.end)
+        ):
+            self._current_frame = frame_range.start
         self._current_frame = self._clamp_to_range(self._current_frame, frame_range)
         self._anchor_frame = self._current_frame
         self._anchor_time = self._now()
@@ -273,7 +307,7 @@ class PlaybackController(QObject):
             target = int(frame)
         except (TypeError, ValueError):
             return
-        frame_range = self._active_range()
+        frame_range = self._video_range()
         target = self._clamp_to_range(target, frame_range)
         self._current_frame = target
         self._anchor_frame = target
@@ -287,7 +321,7 @@ class PlaybackController(QObject):
             target = int(frame)
         except (TypeError, ValueError):
             return
-        frame_range = self._active_range()
+        frame_range = self._video_range()
         target = self._clamp_to_range(target, frame_range)
         self._current_frame = target
         self._anchor_frame = target
@@ -302,7 +336,7 @@ class PlaybackController(QObject):
     def step(self, delta: int) -> None:
         if self._playing:
             self.pause()
-        frame_range = self._active_range()
+        frame_range = self._video_range()
         target = self._current_frame + int(delta)
         target = self._clamp_to_range(target, frame_range)
         self.seek(target)
@@ -324,20 +358,40 @@ class PlaybackController(QObject):
             self._anchor_time = now
         self._speed = value
 
+    def set_loop_mode(self, mode: LoopMode | str) -> None:
+        try:
+            new_mode = LoopMode(mode) if not isinstance(mode, LoopMode) else mode
+        except ValueError as exc:
+            raise ValueError(f"无效循环模式: {mode!r}") from exc
+        if new_mode == LoopMode.SELECTED and self._analysis_range() is None:
+            new_mode = LoopMode.OFF
+        self._loop_mode = new_mode
+        if new_mode != LoopMode.SELECTED:
+            self._loop_range_override = None
+        if self._playing:
+            self._current_range_anchor()
+
     def set_loop(self, enabled: bool, range: FrameRange | None = None) -> None:
         if range is not None and not isinstance(range, FrameRange):
             raise ValueError("loop range 必须是 FrameRange 或 None")
-        loop_range = range if enabled else None
-        if loop_range is not None:
-            base = self._base_range()
-            if base is not None:
-                clipped = loop_range.intersect(base)
-                if clipped is None:
-                    raise ValueError("loop range 与视频帧范围没有交集")
-                loop_range = clipped
-        self._loop = bool(enabled)
-        self._loop_range = loop_range
-        if self._loop and self._loop_range is not None and self._playing:
+        if not enabled:
+            self._loop_range_override = None
+            self.set_loop_mode(LoopMode.OFF)
+            return
+        if range is not None:
+            base = self._video_range()
+            loop_range = range.intersect(base) if base is not None else range
+            if loop_range is None:
+                raise ValueError("loop range 与视频帧范围没有交集")
+            self._loop_range_override = loop_range
+            self._loop_mode = LoopMode.SELECTED
+        elif self._analysis_range() is not None:
+            self._loop_range_override = None
+            self._loop_mode = LoopMode.SELECTED
+        else:
+            self._loop_range_override = None
+            self._loop_mode = LoopMode.ALL
+        if self._playing:
             self._current_range_anchor()
 
     def _current_range_anchor(self) -> None:

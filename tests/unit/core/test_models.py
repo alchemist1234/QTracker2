@@ -258,3 +258,22 @@ def test_trackset_csr_roundtrip_and_errors():
         mutate(next_id=np.array(3, dtype=np.int32))
     with pytest.raises(CoreValidationError):
         mutate(next_id=np.array(10, dtype=np.int64))
+
+
+def test_trackset_clip_frame_range_preserves_ids_and_drops_empty():
+    ts = TrackSet.from_tracks(
+        [
+            Track(1, [0, 1, 2, 3], [0, 1, 2, 3], [0, 0, 0, 0], [1, 1, 1, 1]),
+            Track(2, [7, 8], [7, 8], [0, 0]),
+        ],
+        next_id=3,
+    )
+    clipped = ts.clip_frame_range(FrameRange(1, 3))
+    assert clipped.ids() == [1]
+    assert clipped.next_id == 3
+    assert clipped.get(1).frames.tolist() == [1, 2]
+    assert clipped.get(1).xs.tolist() == [1.0, 2.0]
+    assert clipped.get(1).sources.tolist() == [1, 1]
+    empty = ts.clip_frame_range(FrameRange(20, 30))
+    assert len(empty) == 0 and empty.next_id == 3
+    assert ts.clip_frame_range(None).ids() == [1, 2]

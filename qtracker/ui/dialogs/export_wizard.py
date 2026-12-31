@@ -164,6 +164,33 @@ class ExportWizard(QDialog):
         self.scope_all_radio.setChecked(True)
         self.scope_note_label = QLabel("", data_page)
         dl.addRow("", self.scope_note_label)
+        data_frame_row = QHBoxLayout()
+        self.data_frame_all_radio = QRadioButton(self.tr("全部帧"), data_page)
+        self.data_frame_current_radio = QRadioButton(self.tr("当前分析范围"), data_page)
+        self.data_frame_custom_radio = QRadioButton(self.tr("自定义"), data_page)
+        self.data_frame_group = QButtonGroup(self)
+        self.data_frame_group.setExclusive(True)
+        for radio in (
+            self.data_frame_all_radio,
+            self.data_frame_current_radio,
+            self.data_frame_custom_radio,
+        ):
+            self.data_frame_group.addButton(radio)
+            data_frame_row.addWidget(radio)
+        self.data_frame_start_spin = QSpinBox(data_page)
+        self.data_frame_end_spin = QSpinBox(data_page)
+        self.data_frame_start_spin.setRange(1, 1_000_000)
+        self.data_frame_end_spin.setRange(1, 1_000_000)
+        data_frame_row.addWidget(QLabel(self.tr("第"), data_page))
+        data_frame_row.addWidget(self.data_frame_start_spin)
+        data_frame_row.addWidget(QLabel(self.tr("至"), data_page))
+        data_frame_row.addWidget(self.data_frame_end_spin)
+        dl.addRow(self.tr("帧范围"), data_frame_row)
+        self.data_frame_note_label = QLabel("", data_page)
+        self.data_frame_note_label.setWordWrap(True)
+        self.data_frame_note_label.setStyleSheet("color: #b26a00;")
+        self.data_frame_note_label.setVisible(False)
+        dl.addRow("", self.data_frame_note_label)
         self.summary_check = QCheckBox(self.tr("包含汇总"), data_page)
         self.summary_check.setChecked(True)
         dl.addRow("", self.summary_check)
@@ -233,6 +260,10 @@ class ExportWizard(QDialog):
             cb.toggled.connect(self._update_size_label)
         self.frame_current_radio.toggled.connect(self._update_range_enabled)
         self.frame_custom_radio.toggled.connect(self._update_range_enabled)
+        self.data_frame_current_radio.toggled.connect(self._update_data_frame_range_enabled)
+        self.data_frame_custom_radio.toggled.connect(self._update_data_frame_range_enabled)
+        self.data_frame_start_spin.valueChanged.connect(self._update_data_frame_note)
+        self.data_frame_end_spin.valueChanged.connect(self._update_data_frame_note)
         self.summary_check.toggled.connect(self._update_data_notes)
 
         defaults = getattr(getattr(controller, "app_settings", None), "export_defaults", None)
@@ -276,6 +307,18 @@ class ExportWizard(QDialog):
                 self.tr("当前帧范围（{a}–{b}）").format(a=doc.data.frame_range.start + 1, b=doc.data.frame_range.end)
             )
         self.frame_all_radio.setChecked(True)
+        self.data_frame_start_spin.setRange(1, max(1, count))
+        self.data_frame_end_spin.setRange(1, max(1, count))
+        self.data_frame_start_spin.setValue(1)
+        self.data_frame_end_spin.setValue(max(1, count))
+        self.data_frame_current_radio.setEnabled(doc.data.frame_range is not None)
+        if doc.data.frame_range is not None:
+            self.data_frame_current_radio.setText(
+                self.tr("当前分析范围（{a}–{b}）").format(a=doc.data.frame_range.start + 1, b=doc.data.frame_range.end)
+            )
+            self.data_frame_current_radio.setChecked(True)
+        else:
+            self.data_frame_all_radio.setChecked(True)
         crop_text = (
             self.tr("使用当前导出裁切（{roi}）").format(roi=doc.data.export_roi)
             if doc.data.export_roi
@@ -319,6 +362,8 @@ class ExportWizard(QDialog):
         self.units_note_label.setText("" if calibrated else self.tr("未设置比例尺，将以 px / px/s 导出"))
         self._update_overlay_controls()
         self._update_range_enabled()
+        self._update_data_frame_range_enabled()
+        self._update_data_frame_note()
         self._update_encoder_options()
         self._update_size_label()
         self._update_data_notes()
@@ -370,6 +415,27 @@ class ExportWizard(QDialog):
         custom = self.frame_custom_radio.isChecked()
         self.frame_start_spin.setEnabled(custom)
         self.frame_end_spin.setEnabled(custom)
+
+    def _update_data_frame_range_enabled(self, *_args) -> None:
+        custom = self.data_frame_custom_radio.isChecked()
+        self.data_frame_start_spin.setEnabled(custom)
+        self.data_frame_end_spin.setEnabled(custom)
+        self._update_data_frame_note()
+
+    def _update_data_frame_note(self, *_args) -> None:
+        show = False
+        doc = getattr(self.controller, "document", None)
+        if self.data_frame_custom_radio.isChecked() and doc is not None:
+            start = int(self.data_frame_start_spin.value())
+            end = int(self.data_frame_end_spin.value())
+            count = int(doc.data.source_meta.frame_count or 0)
+            if start <= end:
+                custom = None if (start == 1 and end == count) else FrameRange(start - 1, end)
+                show = custom != doc.data.frame_range
+        self.data_frame_note_label.setVisible(show)
+        self.data_frame_note_label.setText(
+            self.tr("注意：自定义范围与当前分析范围不同，仅过滤已有轨迹结果，不会自动重新分析。") if show else ""
+        )
 
     def _update_data_notes(self, *_args) -> None:
         fmt = self.current_type()
@@ -538,6 +604,16 @@ class ExportWizard(QDialog):
             if self._current_type == "xlsx" and not xlsx_available():
                 self.error_label.setText(self.tr("未安装 openpyxl，无法导出 XLSX"))
                 return False
+            count = int(doc.data.source_meta.frame_count or 0)
+            if count <= 0:
+                self.error_label.setText(self.tr("视频帧信息尚未就绪"))
+                return False
+            if self.data_frame_custom_radio.isChecked():
+                start = int(self.data_frame_start_spin.value())
+                end = int(self.data_frame_end_spin.value())
+                if start < 1 or end < start or end > count:
+                    self.error_label.setText(self.tr("导出帧范围无效"))
+                    return False
         return True
 
     def _selected_scope_ids(self) -> tuple[int, ...] | None:
@@ -584,11 +660,21 @@ class ExportWizard(QDialog):
     def data_kwargs(self) -> dict:
         fmt = self.current_type()
         is_csv = fmt == "csv"
+        doc = self.controller.document
+        frame_range: FrameRange | None = None
+        if self.data_frame_custom_radio.isChecked():
+            frame_range = FrameRange(
+                int(self.data_frame_start_spin.value()) - 1,
+                int(self.data_frame_end_spin.value()),
+            )
+        elif self.data_frame_current_radio.isChecked() and doc is not None and doc.data.frame_range is not None:
+            frame_range = doc.data.frame_range
         return {
             "scope_ids": self._selected_scope_ids(),
             "fmt": fmt,
             "include_summary": False if is_csv else bool(self.summary_check.isChecked()),
             "output_path": Path(self.data_output_edit.text().strip()),
+            "frame_range": frame_range,
         }
 
     def summary_text(self) -> str:
@@ -614,9 +700,16 @@ class ExportWizard(QDialog):
             )
         kwargs = self.data_kwargs()
         ids = kwargs["scope_ids"]
-        return self.tr("类型：数据 {fmt}\n轨迹范围：{scope}\n包含汇总：{summary}\n输出：{out}").format(
+        fr = kwargs.get("frame_range")
+        frame_text = (
+            self.tr("全部帧")
+            if fr is None
+            else self.tr("第 {a}–{b} 帧（共 {n} 帧）").format(a=fr.start + 1, b=fr.end, n=fr.count)
+        )
+        return self.tr("类型：数据 {fmt}\n轨迹范围：{scope}\n帧范围：{frame}\n包含汇总：{summary}\n输出：{out}").format(
             fmt=str(self._current_type).upper(),
             scope=self.tr("全部粒子") if ids is None else self.tr("{n} 条轨迹").format(n=len(ids)),
+            frame=frame_text,
             summary=self.tr("是") if kwargs["include_summary"] else self.tr("否"),
             out=kwargs["output_path"],
         )
@@ -650,7 +743,11 @@ class ExportWizard(QDialog):
         else:
             kwargs = self.data_kwargs()
             task_id = self.controller.submit_data_export(
-                kwargs["scope_ids"], kwargs["fmt"], kwargs["include_summary"], kwargs["output_path"]
+                kwargs["scope_ids"],
+                kwargs["fmt"],
+                kwargs["include_summary"],
+                kwargs["output_path"],
+                frame_range=kwargs["frame_range"],
             )
             kind = "data"
         if not task_id:

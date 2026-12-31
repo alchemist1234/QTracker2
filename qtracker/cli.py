@@ -250,6 +250,7 @@ def cmd_analyze(args) -> int:
                 fmt=fmt,
                 track_ids=None,
                 include_summary=True,
+                frame_range=params.frame_range,
             )
             export_metrics_data(
                 task,
@@ -310,11 +311,17 @@ def cmd_export_data(args) -> int:
         if not parsed:
             raise CliArgumentError(f"无法解析 --tracks: {args.tracks}")
         track_ids = tuple(sorted(parsed))
+    frame_range = None
+    if getattr(args, "frames", None):
+        frame_range = _parse_frames(args.frames, int(meta.frame_count or 0))
+    elif not getattr(args, "all_frames", False):
+        frame_range = loaded.data.frame_range
     options = DataExportOptions(
         output_path=out_path,
         fmt=fmt,
         track_ids=track_ids,
         include_summary=True,
+        frame_range=frame_range,
     )
     task = CliTask(quiet=args.quiet)
     interrupted, old_handler = _install_sigint(task)
@@ -446,6 +453,7 @@ def _run_batch_job(
                         output_path=path,
                         fmt=DataExportFormat(fmt),
                         include_summary=True,
+                        frame_range=loaded.data.frame_range,
                     ),
                 )
         artifacts = []
@@ -635,6 +643,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_export.add_argument("--format", choices=["csv", "json", "xlsx"], default=None)
     p_export.add_argument("--out", required=False, default=None)
     p_export.add_argument("--tracks", default=None, help="track IDs, e.g. 1-5,8")
+    export_frames = p_export.add_mutually_exclusive_group()
+    export_frames.add_argument("--frames", default=None, help="1-based inclusive export frame range: start-end")
+    export_frames.add_argument(
+        "--all-frames", action="store_true", help="export all frames, ignoring project frame_range"
+    )
     p_export.add_argument("--quiet", action="store_true")
     p_export.set_defaults(func=cmd_export_data)
     p_batch = sub.add_parser("batch", help="run analyses from a JSON manifest")
