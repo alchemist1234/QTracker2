@@ -1433,8 +1433,8 @@ All observations in these tracks will also be deleted. You can restore them with
         <translation>Full frame</translation>
     </message>
     <message>
-        <source>框选分析区域</source>
-        <translation>Select analysis region</translation>
+        <source>框选</source>
+        <translation>Select</translation>
     </message>
     <message>
         <source>清除</source>

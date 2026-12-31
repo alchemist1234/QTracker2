@@ -189,6 +189,7 @@ def test_parameter_panel_has_no_frame_range_inputs(qapp, qtbot, tmp_path):
     assert not hasattr(panel, "end_frame_spin")
     assert not hasattr(panel, "sig_frame_range_changed")
     assert hasattr(panel, "roi_button") and hasattr(panel, "roi_label")
+    assert panel.roi_button.text() == "框选"
 
 
 def _fake_wizard_controller(frame_range, count=10, tmp_path=None):

@@ -428,7 +428,7 @@ class ParameterPanel(QWidget):
         self.roi_label = QLabel(self.tr("整帧"), range_box)
         self.roi_label.setWordWrap(True)
         self.roi_label.setMinimumWidth(0)
-        self.roi_button = _expanding_button(QPushButton(self.tr("框选分析区域"), range_box))
+        self.roi_button = _expanding_button(QPushButton(self.tr("框选"), range_box))
         self.roi_clear_button = _expanding_button(QPushButton(self.tr("清除"), range_box))
         rf.addRow(self.tr("分析 ROI"), self.roi_label)
         roi_btn_row = QHBoxLayout()
