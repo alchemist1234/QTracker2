@@ -95,8 +95,8 @@ def verify_bundle(bundle_dir: str | Path, *, exe: str | Path | None = None, run_
         else:
             try:
                 data = exe_path.read_bytes()
-                if exe_path.suffix.lower() == ".exe" and b"Qt6Core.dll" not in data:
-                    problems.append("Windows executable does not reference Qt6Core.dll dynamically")
+                if exe_path.suffix.lower() == ".exe" and b"QtCore" not in data:
+                    problems.append("Windows executable does not reference QtCore dynamically")
                 elif sys.platform == "darwin" and b"QtCore.framework" not in data:
                     problems.append("macOS executable does not dynamically link QtCore.framework")
             except OSError as exc:
