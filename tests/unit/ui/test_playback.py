@@ -262,3 +262,42 @@ def test_playback_selected_loop_starts_in_range_and_falls_back_when_cleared(qapp
     controller.pause()
     controller.set_loop_mode(LoopMode.SELECTED)
     assert controller.loop_mode == LoopMode.OFF
+
+
+def test_playback_selected_loop_range_edit_keeps_or_restarts_frame(qapp):
+    from qtracker.ui.playback import LoopMode
+
+    clock = FakeClock()
+    provider = FakeProvider(20)
+    tb = TimeBase(VideoMeta(width=100, height=80, fps=Fraction(10, 1), frame_count=20))
+    current = {"range": FrameRange(2, 10)}
+    controller = PlaybackController(provider, lambda: tb, lambda: current["range"], clock=clock)
+    frames = []
+    controller.sig_frame_changed.connect(frames.append)
+    controller.set_loop_mode(LoopMode.SELECTED)
+    controller.seek(5)
+    controller.play()
+    clock.advance(0.2)  # advance 2 frames -> 7
+    controller.on_tick()
+    assert controller.current_frame == 7
+    frames.clear()
+    # New range still contains the current frame: keep frame and continue smoothly.
+    current["range"] = FrameRange(3, 12)
+    controller.sync_loop_range()
+    assert controller.current_frame == 7
+    assert frames == []
+    clock.advance(0.1)
+    controller.on_tick()
+    assert controller.current_frame == 8
+    assert controller.playing is True
+    # New range excludes the current frame: restart from the new start frame.
+    frames.clear()
+    current["range"] = FrameRange(1, 7)
+    controller.sync_loop_range()
+    assert controller.current_frame == 1
+    assert frames == [1]
+    assert controller.playing is True
+    clock.advance(0.1)
+    controller.on_tick()
+    assert controller.current_frame == 2
+    controller.pause()

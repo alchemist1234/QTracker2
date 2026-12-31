@@ -9,6 +9,7 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QMessageBox, QSpinBox
 
+import resources_rc  # noqa: F401
 from qtracker.core.models import Calibration, FrameRange, Track, TrackSet, VideoMeta
 from qtracker.core.params import AnalysisParams, DisplaySettings
 from qtracker.core.project import ProjectData
@@ -92,8 +93,12 @@ def test_timeline_bar_range_buttons_loop_menu_and_preview(qapp, qtbot):
     bar.set_frame_range(None)
     assert bar.set_start_button.accessibleName() == "设为起点"
     assert bar.set_end_button.accessibleName() == "设为终点"
-    assert bar.set_start_button.text() == "起点"
-    assert bar.set_end_button.text() == "终点"
+    assert bar.set_start_button.text() == "设为起点"
+    assert bar.set_end_button.text() == "设为终点"
+    for button in (bar.set_start_button, bar.set_end_button):
+        assert button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly
+        assert not button.icon().isNull()
+        assert button.toolTip()
     starts = []
     ends = []
     bar.sig_set_start_requested.connect(lambda: starts.append(True))
@@ -104,14 +109,25 @@ def test_timeline_bar_range_buttons_loop_menu_and_preview(qapp, qtbot):
     assert bar.range_button.text() == "全片"
     assert "1–10" in bar.range_button.toolTip()
     assert not bar.loop_actions[LoopMode.SELECTED].isEnabled()
+    assert not bar.loop_button.isCheckable()
     bar.set_frame_range(FrameRange(2, 6))
     assert bar.range_button.text() == "3–6"
     assert "3–6" in bar.range_button.toolTip()
     assert bar.loop_actions[LoopMode.SELECTED].isEnabled()
+    assert bar.loop_actions[LoopMode.SELECTED].text() == "所选部分循环"
     bar.loop_actions[LoopMode.ALL].trigger()
-    assert bar.loop_mode == LoopMode.ALL and "全片" in bar.loop_button.toolTip()
+    assert bar.loop_mode == LoopMode.ALL and "全片循环" in bar.loop_button.toolTip()
+    assert not bar.loop_button.isChecked()
     bar.loop_actions[LoopMode.SELECTED].trigger()
-    assert bar.loop_mode == LoopMode.SELECTED and "3–6" in bar.loop_button.toolTip()
+    assert bar.loop_mode == LoopMode.SELECTED and "所选部分循环" in bar.loop_button.toolTip()
+    assert bar.loop_actions[LoopMode.SELECTED].text() == "所选部分循环"
+    assert not bar.loop_button.isChecked()
+    images = {
+        mode: bar._loop_icons[mode].pixmap(18, 18).toImage() for mode in (LoopMode.OFF, LoopMode.ALL, LoopMode.SELECTED)
+    }
+    assert images[LoopMode.OFF] != images[LoopMode.ALL]
+    assert images[LoopMode.ALL] != images[LoopMode.SELECTED]
+    assert images[LoopMode.OFF] != images[LoopMode.SELECTED]
     bar.set_frame_range(None)
     assert bar.loop_mode == LoopMode.OFF
     assert not bar.loop_actions[LoopMode.SELECTED].isEnabled()

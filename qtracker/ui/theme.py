@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import contextlib
 
-from PySide6.QtCore import QObject, QSize, Qt, Signal
+from PySide6.QtCore import QLineF, QObject, QSize, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QIcon,
@@ -12,6 +12,7 @@ from PySide6.QtGui import (
     QImage,
     QPainter,
     QPalette,
+    QPen,
     QPixmap,
 )
 from PySide6.QtWidgets import QApplication, QProxyStyle, QStyleOption
@@ -252,8 +253,84 @@ class _ThemedIconEngine(QIconEngine):
             painter.drawPixmap(rect.topLeft(), pixmap)
 
 
+class _VectorIconEngine(QIconEngine):
+    """Small monochrome vector glyphs for loop modes and range endpoints."""
+
+    def __init__(self, name: str):
+        super().__init__()
+        self._name = str(name)
+
+    def clone(self) -> QIconEngine:  # noqa: N802
+        return _VectorIconEngine(self._name)
+
+    def iconName(self) -> str:  # noqa: N802
+        return f"vector://{self._name}"
+
+    def availableSizes(self, mode=QIcon.Mode.Normal, state=QIcon.State.Off):  # noqa: N802
+        return [QSize(size, size) for size in (16, 18, 20, 24, 32, 48, 64)]
+
+    def pixmap(self, size: QSize, mode: QIcon.Mode, state: QIcon.State) -> QPixmap:  # noqa: N802
+        width = max(1, int(size.width()))
+        height = max(1, int(size.height()))
+        color = _icon_color(mode)
+        cache_key = ("vector", self._name, width, height, mode.value, color.name())
+        cached = _ICON_PIXMAPS.get(cache_key)
+        if cached is not None:
+            return cached
+        if self._name in ("loop_off", "loop_selected"):
+            base = _ThemedIconEngine("loop").pixmap(size, mode, state)
+            pixmap = QPixmap(base) if not base.isNull() else QPixmap(width, height)
+            if base.isNull():
+                pixmap.fill(Qt.GlobalColor.transparent)
+        else:
+            pixmap = QPixmap(width, height)
+            pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            if self._name == "loop_off":
+                painter.setPen(
+                    QPen(color, max(1.4, min(width, height) * 0.09), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+                )
+                painter.drawLine(QLineF(width * 0.2, height * 0.2, width * 0.8, height * 0.8))
+            elif self._name == "loop_selected":
+                painter.setPen(
+                    QPen(color, max(1.3, min(width, height) * 0.08), Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+                )
+                painter.drawLine(QLineF(width * 0.3, height * 0.5, width * 0.7, height * 0.5))
+                painter.drawLine(QLineF(width * 0.3, height * 0.38, width * 0.3, height * 0.62))
+                painter.drawLine(QLineF(width * 0.7, height * 0.38, width * 0.7, height * 0.62))
+            elif self._name in ("range_start", "range_end"):
+                start = self._name == "range_start"
+                bar_x = width * (0.34 if start else 0.66)
+                edge_x = width * (0.68 if start else 0.32)
+                painter.setPen(
+                    QPen(
+                        color,
+                        max(1.6, min(width, height) * 0.11),
+                        Qt.PenStyle.SolidLine,
+                        Qt.PenCapStyle.RoundCap,
+                        Qt.PenJoinStyle.RoundJoin,
+                    )
+                )
+                painter.drawLine(QLineF(bar_x, height * 0.16, bar_x, height * 0.84))
+                painter.drawLine(QLineF(bar_x, height * 0.18, edge_x, height * 0.18))
+                painter.drawLine(QLineF(bar_x, height * 0.82, edge_x, height * 0.82))
+        finally:
+            painter.end()
+        _ICON_PIXMAPS[cache_key] = pixmap
+        return pixmap
+
+    def paint(self, painter: QPainter, rect, mode: QIcon.Mode, state: QIcon.State) -> None:  # noqa: N802
+        pixmap = self.pixmap(rect.size().toSize(), mode, state)
+        if not pixmap.isNull():
+            painter.drawPixmap(rect.topLeft(), pixmap)
+
+
 def themed_icon(name: str) -> QIcon:
     """Create an application icon that follows the current light/dark theme."""
+    if name in ("loop_off", "loop_selected", "range_start", "range_end"):
+        return QIcon(_VectorIconEngine(name))
     return QIcon(_ThemedIconEngine(name))
 
 

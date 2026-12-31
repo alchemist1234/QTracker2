@@ -61,8 +61,12 @@ class TimelineBar(QWidget):
             self.speed_combo.addItem(label, value)
         self.speed_combo.setCurrentIndex(2)
         self.speed_combo.setFixedWidth(66)
-        self.loop_button = self._make_icon_button("loop", self.tr("循环"), self.tr("循环：不循环"))
-        self.loop_button.setCheckable(True)
+        self._loop_icons = {
+            LoopMode.OFF: themed_icon("loop_off"),
+            LoopMode.ALL: themed_icon("loop"),
+            LoopMode.SELECTED: themed_icon("loop_selected"),
+        }
+        self.loop_button = self._make_icon_button("loop_off", self.tr("循环"), self.tr("循环：不循环"))
         self.loop_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.loop_menu = QMenu(self)
         self.loop_action_group = QActionGroup(self)
@@ -74,23 +78,19 @@ class TimelineBar(QWidget):
             (LoopMode.SELECTED, self.tr("所选部分循环")),
         )
         for mode, label in loop_labels:
-            action = self.loop_menu.addAction(label)
+            action = self.loop_menu.addAction(self._loop_icons[mode], label)
             action.setCheckable(True)
             action.setData(mode)
             action.triggered.connect(lambda _checked=False, m=mode: self._on_loop_action(m))
             self.loop_action_group.addAction(action)
             self.loop_actions[mode] = action
         self.loop_button.setMenu(self.loop_menu)
-        self.set_start_button = QToolButton(self)
-        self.set_start_button.setText(self.tr("起点"))
-        self.set_start_button.setToolTip(self.tr("将当前帧设为分析起始帧 (Alt+[)"))
-        self.set_start_button.setAccessibleName(self.tr("设为起点"))
-        self.set_start_button.setFixedSize(34, 22)
-        self.set_end_button = QToolButton(self)
-        self.set_end_button.setText(self.tr("终点"))
-        self.set_end_button.setToolTip(self.tr("将当前帧设为分析结束帧 (Alt+])"))
-        self.set_end_button.setAccessibleName(self.tr("设为终点"))
-        self.set_end_button.setFixedSize(34, 22)
+        self.set_start_button = self._make_icon_button(
+            "range_start", self.tr("设为起点"), self.tr("将当前帧设为分析起始帧 (Alt+[)")
+        )
+        self.set_end_button = self._make_icon_button(
+            "range_end", self.tr("设为终点"), self.tr("将当前帧设为分析结束帧 (Alt+])")
+        )
         self.slider = TimelineSlider(self)
         self.slider.setMinimumWidth(26)
         self.frame_spin = QSpinBox(self)
@@ -203,24 +203,15 @@ class TimelineBar(QWidget):
         if mode == LoopMode.SELECTED and self._frame_range is None:
             mode = LoopMode.OFF
         self._loop_mode = mode
-        self.loop_button.setChecked(mode != LoopMode.OFF)
+        self.loop_button.setIcon(self._loop_icons[mode])
         for m, action in self.loop_actions.items():
             action.setChecked(m == mode)
         selected_action = self.loop_actions[LoopMode.SELECTED]
         selected_action.setEnabled(self._frame_range is not None)
-        if self._frame_range is not None:
-            selected_action.setText(
-                self.tr("所选部分循环（{a}–{b}）").format(a=self._frame_range.start + 1, b=self._frame_range.end)
-            )
-        else:
-            selected_action.setText(self.tr("所选部分循环"))
         labels = {
             LoopMode.OFF: self.tr("循环：不循环"),
-            LoopMode.ALL: self.tr("循环：全片"),
-            LoopMode.SELECTED: self.tr("循环：所选范围 {a}–{b}").format(
-                a=(self._frame_range.start + 1) if self._frame_range else 1,
-                b=self._frame_range.end if self._frame_range else self._frame_count,
-            ),
+            LoopMode.ALL: self.tr("循环：全片循环"),
+            LoopMode.SELECTED: self.tr("循环：所选部分循环"),
         }
         self.loop_button.setToolTip(labels[mode])
         self.loop_button.setAccessibleName(labels[mode])

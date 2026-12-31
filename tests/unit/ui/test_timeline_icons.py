@@ -12,7 +12,14 @@ from qtracker.ui.timeline.timeline_bar import TimelineBar
 def test_timeline_playback_controls_are_compact_icon_buttons(qapp, qtbot):
     bar = TimelineBar()
     qtbot.addWidget(bar)
-    for button in (bar.play_button, bar.prev_button, bar.next_button, bar.loop_button):
+    for button in (
+        bar.play_button,
+        bar.prev_button,
+        bar.next_button,
+        bar.loop_button,
+        bar.set_start_button,
+        bar.set_end_button,
+    ):
         assert isinstance(button, QToolButton)
         assert button.toolButtonStyle() == Qt.ToolButtonStyle.ToolButtonIconOnly
         assert button.iconSize() == QSize(18, 18)
@@ -25,6 +32,9 @@ def test_timeline_playback_controls_are_compact_icon_buttons(qapp, qtbot):
     assert bar.prev_button.text() == "上一帧"
     assert bar.next_button.text() == "下一帧"
     assert bar.loop_button.text() == "循环"
+    assert bar.set_start_button.text() == "设为起点"
+    assert bar.set_end_button.text() == "设为终点"
+    assert not bar.loop_button.isCheckable()
     bar.set_playing(True)
     assert bar.play_button.text() == "暂停"
     assert bar.play_button.accessibleName() == "暂停"

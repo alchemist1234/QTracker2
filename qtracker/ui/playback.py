@@ -43,6 +43,7 @@ class PlaybackController(QObject):
         self._speed = 1.0
         self._loop_mode = LoopMode.OFF
         self._loop_range_override: FrameRange | None = None
+        self._selected_loop_range: FrameRange | None = None
         self._current_frame = 0
         self._anchor_time = 0.0
         self._anchor_frame = 0
@@ -280,6 +281,7 @@ class PlaybackController(QObject):
         self._last_requested = self._current_frame
         self._last_prefetch_time = -1e9
         self._last_prefetch_frame = None
+        self._selected_loop_range = frame_range if self._loop_mode == LoopMode.SELECTED else None
         self._playing = True
         self._timer.start()
         if self._current_frame != previous_frame:
@@ -368,8 +370,11 @@ class PlaybackController(QObject):
         self._loop_mode = new_mode
         if new_mode != LoopMode.SELECTED:
             self._loop_range_override = None
+            self._selected_loop_range = None
         if self._playing:
             self._current_range_anchor()
+        elif new_mode == LoopMode.SELECTED:
+            self._selected_loop_range = self._loop_range_override or self._analysis_range()
 
     def set_loop(self, enabled: bool, range: FrameRange | None = None) -> None:
         if range is not None and not isinstance(range, FrameRange):
@@ -393,14 +398,58 @@ class PlaybackController(QObject):
             self._loop_mode = LoopMode.ALL
         if self._playing:
             self._current_range_anchor()
+        elif self._loop_mode == LoopMode.SELECTED:
+            self._selected_loop_range = self._loop_range_override or self._analysis_range()
+        else:
+            self._selected_loop_range = None
+
+    def sync_loop_range(self) -> None:
+        """Re-anchor selected-loop playback when its frame range changes."""
+        if self._loop_mode != LoopMode.SELECTED:
+            self._selected_loop_range = None
+            return
+        frame_range = self._loop_range_override or self._analysis_range()
+        if frame_range is None:
+            self._selected_loop_range = None
+            return
+        if not self._playing:
+            self._selected_loop_range = frame_range
+            return
+        if self._selected_loop_range == frame_range:
+            return
+        self._selected_loop_range = frame_range
+        if frame_range.start <= self._current_frame < frame_range.end:
+            self._anchor_frame = self._current_frame
+            self._anchor_time = self._now()
+            self._last_prefetch_frame = None
+            return
+        target = frame_range.start
+        self._current_frame = target
+        self._anchor_frame = target
+        self._anchor_time = self._now()
+        self._last_requested = target
+        self._last_prefetch_time = -1e9
+        self._last_prefetch_frame = None
+        self._clear_prefetch()
+        self._request_provider_frame(target)
+        self.sig_frame_changed.emit(target)
 
     def _current_range_anchor(self) -> None:
         frame_range = self._active_range()
         previous_frame = self._current_frame
-        self._current_frame = self._clamp_to_range(self._current_frame, frame_range)
-        self._anchor_frame = self._current_frame
+        if (
+            self._loop_mode == LoopMode.SELECTED
+            and frame_range is not None
+            and not (frame_range.start <= self._current_frame < frame_range.end)
+        ):
+            target = frame_range.start
+        else:
+            target = self._clamp_to_range(self._current_frame, frame_range)
+        self._current_frame = target
+        self._anchor_frame = target
         self._anchor_time = self._now()
-        self._last_requested = self._current_frame
+        self._last_requested = target
+        self._selected_loop_range = frame_range if self._loop_mode == LoopMode.SELECTED else None
         if self._current_frame != previous_frame:
             self._request_provider_frame(self._current_frame)
             self.sig_frame_changed.emit(self._current_frame)
@@ -409,6 +458,7 @@ class PlaybackController(QObject):
     def on_tick(self) -> None:
         if not self._playing:
             return
+        self.sync_loop_range()
         frame_range = self._active_range()
         tb = self._current_timebase()
         fps = self._fps(tb)

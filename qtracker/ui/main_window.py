@@ -1413,6 +1413,7 @@ class MainWindow(QMainWindow):
             return
         self.timeline.set_frame_range(doc.data.frame_range)
         self._sync_playback_loop_mode(notify_fallback=True)
+        self.playback.sync_loop_range()
         if self._range_has_outside_observations(doc):
             self._set_status(self.tr("帧范围已修改，当前轨迹为旧范围结果，建议重新分析"))
         self._update_actions()

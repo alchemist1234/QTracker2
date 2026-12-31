@@ -100,6 +100,43 @@ def test_main_window_range_controls_stale_hint_and_selected_loop_fallback(qapp, 
         window.close()
 
 
+def test_playback_selected_loop_range_edit_while_playing(qapp, qtbot, tmp_path):
+    window, ctrl = _make_window(tmp_path, qtbot)
+    try:
+        video = make_video(tmp_path / "v.avi", width=160, height=120, frame_count=20, fps=10, pattern="blobs")
+        _open_video_ui(qtbot, window, ctrl, video)
+        ctrl.set_frame_range(FrameRange(2, 10))
+        window.timeline.loop_actions[LoopMode.SELECTED].trigger()
+        clock = {"now": 0.0}
+        window.playback._clock = lambda: clock["now"]
+        ctrl.set_frame(5)
+        window.playback.seek(5)
+        window.playback.play()
+        window.playback._timer.stop()
+        clock["now"] += 0.2
+        window.playback.on_tick()
+        assert window.playback.current_frame == 7
+        # Changing range but keeping current frame inside: no jump, playback continues.
+        ctrl.set_frame_range(FrameRange(3, 12))
+        assert window.playback.current_frame == 7
+        clock["now"] += 0.1
+        window.playback.on_tick()
+        assert window.playback.current_frame == 8
+        assert window.playback.playing is True
+        # New range excludes current frame: restart from new range start.
+        ctrl.set_frame_range(FrameRange(1, 7))
+        assert window.playback.current_frame == 1
+        assert window.playback.playing is True
+        clock["now"] += 0.1
+        window.playback.on_tick()
+        assert window.playback.current_frame == 2
+        window.playback.pause()
+    finally:
+        ctrl._ask_save_changes = lambda: "discard"
+        ctrl.shutdown()
+        window.close()
+
+
 def test_reanalysis_narrowed_range_replaces_old_tracks_and_full_export(qapp, qtbot, tmp_path):
     window, ctrl = _make_window(tmp_path, qtbot)
     try:
