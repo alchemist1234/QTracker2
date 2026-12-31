@@ -5,8 +5,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from qtracker.core.errors import DecodeError
-from qtracker.core.models import VideoMeta
+from qtracker.core.errors import DecodeError, OperationCancelled
+from qtracker.core.models import FrameRange, VideoMeta
 from qtracker.core.video.source import Frame, VideoIndex, VideoSource
 from qtracker.engine.frame_provider import FrameProvider
 from qtracker.engine.tasks import TaskManager
@@ -254,5 +254,106 @@ def test_provider_shutdown_idempotent(qapp, qtbot, tmp_path):
         provider.shutdown()
         qtbot.waitUntil(lambda: not provider._worker_thread.is_alive(), timeout=3000)
         provider.shutdown()  # idempotent
+    finally:
+        provider.shutdown()
+
+
+class _FakeFrameSource(VideoSource):
+    def __init__(self, path, calls: dict, *, delay: float = 0.0):
+        self.path = Path(path)
+        self._calls = calls
+        self._delay = float(delay)
+        self.meta = VideoMeta(width=24, height=24, fps=Fraction(10, 1), frame_count=12)
+        self._index = None
+        self.closed = False
+
+    def ensure_index(self, *, cancel=None, progress=None):
+        return VideoIndex(12, np.array([0], dtype=np.int32), None, None, False)
+
+    def frames(self, start=0, end=None, step=1, *, cancel=None):
+        stop = 12 if end is None else int(end)
+        for index in range(int(start), stop, int(step)):
+            if cancel is not None and cancel.is_set():
+                raise OperationCancelled("cancelled")
+            if self._delay:
+                import time
+
+                time.sleep(self._delay)
+            self._calls["frames"] = self._calls.get("frames", 0) + 1
+            yield self._make_frame(index)
+
+    def read_frame(self, index):
+        self._calls["read_frame"] = self._calls.get("read_frame", 0) + 1
+        return self._make_frame(int(index))
+
+    def _make_frame(self, index: int) -> Frame:
+        value = (int(index) * 13 + 7) % 256
+        return Frame(int(index), np.full((24, 24, 3), value, dtype=np.uint8))
+
+    def close(self):
+        self.closed = True
+
+
+def test_loop_range_warms_compressed_cache_and_hits_skip_source_decode(qapp, qtbot):
+    calls: dict[str, int] = {}
+    provider = FrameProvider(task_manager=None, cache_mb=64, source_factory=lambda p: _FakeFrameSource(p, calls))
+    ready = []
+    provider.sig_frame_ready.connect(lambda i, g, a: ready.append((i, g, a)))
+    try:
+        provider.open_source("fake.mp4")
+        raw_bytes = provider.cache.max_bytes
+        compressed_bytes = provider.compressed_cache.max_bytes
+        assert raw_bytes + compressed_bytes == 64 * 1024 * 1024
+        provider.set_loop_range(FrameRange(3, 8))
+        qtbot.waitUntil(
+            lambda: all(provider.compressed_cache.contains(i) for i in range(3, 8)),
+            timeout=5000,
+        )
+        assert provider.compressed_cache.stats().entries == 5
+        assert calls.get("read_frame", 0) == 0
+        assert not provider.cache.contains(4)
+        # A compressed hit is decompressed on the worker without calling source.read_frame().
+        provider.request_frame(4)
+        qtbot.waitUntil(lambda: any(i == 4 for i, _, _ in ready), timeout=3000)
+        assert calls.get("read_frame", 0) == 0
+        assert provider.get_cached(4) is not None
+        expected = (4 * 13 + 7) % 256
+        assert int(ready[-1][2][0, 0, 0]) == expected
+        # Prefetch also promotes a compressed frame into raw cache without emitting ready.
+        ready.clear()
+        provider.cache.invalidate()
+        provider.prefetch([5])
+        qtbot.waitUntil(lambda: provider.cache.contains(5), timeout=3000)
+        assert ready == []
+        assert calls.get("read_frame", 0) == 0
+        provider.set_loop_range(None)
+        assert provider.loop_range is None
+        qtbot.waitUntil(lambda: provider._warm_thread is None, timeout=3000)
+    finally:
+        provider.shutdown()
+
+
+def test_loop_range_change_cancels_previous_warm_and_clear_invalidates(qapp, qtbot):
+    calls: dict[str, int] = {}
+    provider = FrameProvider(
+        task_manager=None,
+        cache_mb=64,
+        source_factory=lambda p: _FakeFrameSource(p, calls, delay=0.02),
+    )
+    try:
+        provider.open_source("fake.mp4")
+        provider.set_loop_range(FrameRange(0, 12))
+        qtbot.waitUntil(lambda: calls.get("frames", 0) >= 1, timeout=3000)
+        provider.set_loop_range(FrameRange(6, 10))
+        assert provider.loop_range == FrameRange(6, 10)
+        qtbot.waitUntil(
+            lambda: all(provider.compressed_cache.contains(i) for i in range(6, 10)),
+            timeout=5000,
+        )
+        qtbot.waitUntil(lambda: provider._warm_thread is None, timeout=3000)
+        provider.clear()
+        assert provider.loop_range is None
+        assert not any(provider.compressed_cache.contains(i) for i in range(6, 10))
+        assert provider.compressed_cache.stats().entries == 0
     finally:
         provider.shutdown()

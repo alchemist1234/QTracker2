@@ -24,6 +24,7 @@ class FakeProvider:
         self.requests = []
         self.prefetches = []
         self.clear_count = 0
+        self.loop_ranges = []
 
     def request_frame(self, index, urgent=True):
         self.requests.append((index, urgent))
@@ -33,6 +34,9 @@ class FakeProvider:
 
     def clear_prefetch(self):
         self.clear_count += 1
+
+    def set_loop_range(self, frame_range):
+        self.loop_ranges.append(frame_range)
 
 
 def _make(fps=30, count=100, clock=None, frame_range=None):
@@ -300,4 +304,46 @@ def test_playback_selected_loop_range_edit_keeps_or_restarts_frame(qapp):
     clock.advance(0.1)
     controller.on_tick()
     assert controller.current_frame == 2
+    controller.pause()
+
+
+def test_playback_loop_cache_sync_and_prefetch_reset(qapp):
+    from qtracker.ui.playback import LoopMode
+
+    clock = FakeClock()
+    provider = FakeProvider(12)
+    tb = TimeBase(VideoMeta(width=100, height=80, fps=Fraction(10, 1), frame_count=12))
+    current = {"range": FrameRange(2, 6)}
+    controller = PlaybackController(provider, lambda: tb, lambda: current["range"], clock=clock)
+    controller.set_loop_mode(LoopMode.ALL)
+    assert provider.loop_ranges[-1] == FrameRange(0, 12)
+    controller.set_loop_mode(LoopMode.SELECTED)
+    assert provider.loop_ranges[-1] == FrameRange(2, 6)
+    # Paused range edit updates the cached loop range and clears stale prefetch state.
+    current["range"] = FrameRange(3, 7)
+    clears = provider.clear_count
+    controller.sync_loop_range()
+    assert provider.loop_ranges[-1] == FrameRange(3, 7)
+    assert provider.clear_count > clears
+    assert controller._last_prefetch_frame is None and controller._last_prefetch_time < 0
+    # Playing: speed and range changes reset prefetch and keep the frame when still inside.
+    controller.seek(4)
+    controller.play()
+    clock.advance(0.1)
+    controller.on_tick()
+    frame_before = controller.current_frame
+    clears = provider.clear_count
+    controller.set_speed(2.0)
+    assert provider.clear_count > clears
+    assert controller._last_prefetch_frame is None and controller._last_prefetch_time < 0
+    current["range"] = FrameRange(2, 9)
+    clears = provider.clear_count
+    controller.sync_loop_range()
+    assert provider.loop_ranges[-1] == FrameRange(2, 9)
+    assert provider.clear_count > clears
+    assert controller._last_prefetch_frame is None
+    assert controller.current_frame == frame_before
+    # Switching loop off cancels the provider loop-range cache request.
+    controller.set_loop_mode(LoopMode.OFF)
+    assert provider.loop_ranges[-1] is None
     controller.pause()

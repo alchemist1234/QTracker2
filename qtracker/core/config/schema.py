@@ -33,7 +33,7 @@ class AppSettings(_Model):
     schema_version: int = Field(default=1, ge=1)
     language: Literal["system", "zh_CN", "en"] = "system"
     theme: Literal["system", "light", "dark"] = "system"
-    cache_budget_mb: int = Field(default=384, ge=64, le=8192)
+    cache_budget_mb: int = Field(default=512, ge=64, le=8192)
     auto_analyze_on_open: bool = False
     auto_preview: bool = True
     autosave_interval_s: int = Field(default=120, ge=30)

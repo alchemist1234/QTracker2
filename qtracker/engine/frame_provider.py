@@ -13,14 +13,23 @@ from pathlib import Path
 import numpy as np
 from PySide6.QtCore import QObject, Signal
 
-from qtracker.core.models import VideoMeta
-from qtracker.core.video.cache import FrameCache
+from qtracker.core.models import FrameRange, VideoMeta
+from qtracker.core.video.cache import CompressedFrameCache, FrameCache
 from qtracker.core.video.source import Frame, VideoIndex, VideoSource, create_source
 
 logger = logging.getLogger(__name__)
 
 SourceFactory = Callable[[str | Path], VideoSource]
 _MAX_PREFETCH = 32
+_RAW_CACHE_MIN_BYTES = 16 * 1024 * 1024
+_RAW_CACHE_MAX_BYTES = 96 * 1024 * 1024
+
+
+def _split_cache_budget(cache_mb: int) -> tuple[int, int]:
+    total = max(1, int(cache_mb)) * 1024 * 1024
+    raw_target = min(_RAW_CACHE_MAX_BYTES, max(_RAW_CACHE_MIN_BYTES, total // 4))
+    raw_bytes = min(raw_target, max(1, total // 2)) if total < 64 * 1024 * 1024 else raw_target
+    return raw_bytes, max(0, total - raw_bytes)
 
 
 class FrameProvider(QObject):
@@ -35,14 +44,20 @@ class FrameProvider(QObject):
     def __init__(
         self,
         cache: FrameCache | None = None,
-        cache_mb: int = 384,
+        cache_mb: int = 512,
         source_factory: SourceFactory = create_source,
         task_manager=None,
         parent: QObject | None = None,
+        compressed_codec: str = "zstd",
     ):
         super().__init__(parent)
         self._cache_mb = int(cache_mb)
-        self._cache = cache if cache is not None else FrameCache(cache_mb * 1024 * 1024)
+        self._custom_cache = cache is not None
+        raw_budget, compressed_budget = _split_cache_budget(self._cache_mb)
+        self._cache = cache if cache is not None else FrameCache(raw_budget)
+        if cache is not None:
+            compressed_budget = max(0, self._cache_mb * 1024 * 1024 - self._cache.max_bytes)
+        self._compressed_cache = CompressedFrameCache(compressed_budget, codec=compressed_codec)
         self._source_factory = source_factory
         self._task_manager = task_manager
         self._lock = threading.RLock()
@@ -56,6 +71,11 @@ class FrameProvider(QObject):
         self._fallback_cancel: threading.Event | None = None
         self._urgent: tuple[int, int] | None = None
         self._prefetch: list[tuple[int, int]] = []
+        self._loop_range: FrameRange | None = None
+        self._warm_thread: threading.Thread | None = None
+        self._warm_cancel: threading.Event | None = None
+        self._warm_token = 0
+        self._warm_generation = -1
         self._discard_source = False
         self._stop = False
         self._worker_source: VideoSource | None = None
@@ -88,6 +108,15 @@ class FrameProvider(QObject):
     def cache(self) -> FrameCache:
         return self._cache
 
+    @property
+    def compressed_cache(self) -> CompressedFrameCache:
+        return self._compressed_cache
+
+    @property
+    def loop_range(self) -> FrameRange | None:
+        with self._lock:
+            return self._loop_range
+
     def get_cached(self, frame_index: int) -> np.ndarray | None:
         return self._cache.get(int(frame_index))
 
@@ -95,15 +124,32 @@ class FrameProvider(QObject):
         mb = int(cache_mb)
         if mb < 1:
             raise ValueError(f"缓存预算必须 >=1 MB: {cache_mb}")
+        raw_budget, compressed_budget = _split_cache_budget(mb)
         self._cache_mb = mb
-        self._cache.set_budget(mb * 1024 * 1024)
+        if not self._custom_cache:
+            self._cache.set_budget(raw_budget)
+        else:
+            compressed_budget = max(0, mb * 1024 * 1024 - self._cache.max_bytes)
+        self._compressed_cache.set_budget(compressed_budget)
 
     @property
     def cache_budget_mb(self) -> int:
         return self._cache_mb
 
+    def _cancel_warm_thread(self) -> None:
+        with self._condition:
+            self._warm_token += 1
+            self._loop_range = None
+            self._warm_generation = -1
+            cancel = self._warm_cancel
+            self._warm_cancel = None
+            self._warm_thread = None
+        if cancel is not None:
+            cancel.set()
+
     def clear(self) -> None:
         """Drop the current source/decoded frames and cancel its index task."""
+        self._cancel_warm_thread()
         with self._condition:
             self._generation += 1
             generation = self._generation
@@ -116,6 +162,7 @@ class FrameProvider(QObject):
             self._prefetch.clear()
             self._discard_source = True
             self._cache.invalidate()
+            self._compressed_cache.invalidate()
             self._condition.notify_all()
             deadline = time.monotonic() + 0.5
             while self._worker_source is not None and time.monotonic() < deadline:
@@ -136,6 +183,7 @@ class FrameProvider(QObject):
         finally:
             probe.close()
 
+        self._cancel_warm_thread()
         with self._condition:
             self._generation += 1
             generation = self._generation
@@ -148,6 +196,7 @@ class FrameProvider(QObject):
             self._prefetch.clear()
             self._discard_source = True
             self._cache.invalidate()
+            self._compressed_cache.invalidate()
             self._condition.notify_all()
 
         if old_index_task is not None and self._task_manager is not None:
@@ -327,6 +376,97 @@ class FrameProvider(QObject):
             self._prefetch.clear()
             self._condition.notify_all()
 
+    def set_loop_range(self, frame_range: FrameRange | None) -> None:
+        """Warm the compressed cache for the active loop range in the background."""
+        if frame_range is not None and not isinstance(frame_range, FrameRange):
+            raise ValueError("loop range 必须是 FrameRange 或 None")
+        thread_to_start: threading.Thread | None = None
+        with self._condition:
+            if self._stop:
+                return
+            generation = self._generation
+            path = self._path
+            meta = self._meta
+            normalized = frame_range
+            if normalized is not None and meta is not None and meta.frame_count:
+                count = int(meta.frame_count)
+                start = max(0, min(normalized.start, count))
+                end = max(0, min(normalized.end, count))
+                normalized = FrameRange(start, end) if end > start else None
+            all_cached = (
+                normalized is not None
+                and meta is not None
+                and meta.frame_count is not None
+                and all(self._compressed_cache.contains(i) for i in range(normalized.start, normalized.end))
+            )
+            active = self._warm_thread is not None and self._warm_thread.is_alive()
+            if (
+                normalized == self._loop_range
+                and generation == self._warm_generation
+                and (normalized is None or all_cached or active)
+            ):
+                return
+            self._warm_token += 1
+            token = self._warm_token
+            old_cancel = self._warm_cancel
+            self._warm_cancel = None
+            self._warm_thread = None
+            self._loop_range = normalized
+            self._warm_generation = generation
+            if old_cancel is not None:
+                old_cancel.set()
+            if normalized is None or path is None or meta is None or all_cached:
+                return
+            cancel_event = threading.Event()
+            thread = threading.Thread(
+                target=self._warm_loop,
+                args=(path, normalized, generation, token, cancel_event),
+                name="qtracker-frame-cache",
+                daemon=True,
+            )
+            self._warm_cancel = cancel_event
+            self._warm_thread = thread
+            thread_to_start = thread
+        if thread_to_start is not None:
+            thread_to_start.start()
+
+    def _warm_loop(
+        self,
+        path: Path,
+        frame_range: FrameRange,
+        generation: int,
+        token: int,
+        cancel_event: threading.Event,
+    ) -> None:
+        source: VideoSource | None = None
+        try:
+            source = self._source_factory(path)
+            for frame in source.frames(frame_range.start, frame_range.end, cancel=cancel_event):
+                if cancel_event.is_set() or self._stop:
+                    break
+                with self._condition:
+                    if generation != self._generation or token != self._warm_token:
+                        break
+                index = int(frame.index)
+                if self._compressed_cache.contains(index):
+                    continue
+                self._compressed_cache.put(index, frame.rgb)
+                with self._condition:
+                    if generation != self._generation or token != self._warm_token or self._stop:
+                        self._compressed_cache.invalidate(index)
+                        break
+        except Exception as exc:
+            if not cancel_event.is_set():
+                logger.debug("循环范围帧缓存预热中止: %s", exc)
+        finally:
+            if source is not None:
+                with contextlib.suppress(Exception):
+                    source.close()
+            with self._condition:
+                if token == self._warm_token:
+                    self._warm_cancel = None
+                    self._warm_thread = None
+
     # ----- decode worker -------------------------------------------------
     def _close_worker_source(self) -> None:
         if self._worker_source is not None:
@@ -374,11 +514,21 @@ class FrameProvider(QObject):
                 kind, index, generation = action
                 if generation != self._load_generation_safe():
                     continue
-                if self._cache.contains(index):
+                cached = self._cache.get(index)
+                if cached is not None:
                     if kind == "urgent":
-                        cached = self._cache.get(index)
-                        if cached is not None:
-                            self.sig_frame_ready.emit(index, generation, cached)
+                        self.sig_frame_ready.emit(index, generation, cached)
+                    continue
+                compressed = self._compressed_cache.get(index)
+                if compressed is not None:
+                    if generation != self._load_generation_safe():
+                        continue
+                    with self._condition:
+                        if generation != self._generation or self._stop:
+                            continue
+                        self._cache.put(index, compressed)
+                    if kind == "urgent":
+                        self.sig_frame_ready.emit(index, generation, compressed)
                     continue
                 try:
                     frame = self._decode_frame(index, generation)
@@ -402,6 +552,8 @@ class FrameProvider(QObject):
 
     def shutdown(self) -> None:
         """Stop the decode thread and cancel any pending index task."""
+        warm_thread = self._warm_thread
+        self._cancel_warm_thread()
         with self._condition:
             self._stop = True
             self._urgent = None
@@ -414,6 +566,9 @@ class FrameProvider(QObject):
                 self._task_manager.cancel(index_task)
         self._cancel_fallback_index()
         self._worker_thread.join(timeout=2.0)
+        if warm_thread is not None and warm_thread is not threading.current_thread():
+            warm_thread.join(timeout=1.0)
         if self._worker_thread.is_alive():
             logger.warning("等待帧解码线程退出超时（2000ms）")
         self._cache.invalidate()
+        self._compressed_cache.invalidate()

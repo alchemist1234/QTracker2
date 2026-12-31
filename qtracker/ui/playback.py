@@ -164,6 +164,24 @@ class PlaybackController(QObject):
             with contextlib.suppress(Exception):
                 clear()
 
+    def _reset_prefetch(self) -> None:
+        self._clear_prefetch()
+        self._last_prefetch_time = -1e9
+        self._last_prefetch_frame = None
+
+    def refresh_loop_cache(self) -> None:
+        setter = getattr(self._provider, "set_loop_range", None)
+        if not callable(setter):
+            return
+        if self._loop_mode == LoopMode.OFF:
+            target = None
+        elif self._loop_mode == LoopMode.ALL:
+            target = self._video_range()
+        else:
+            target = self._loop_range_override or self._analysis_range()
+        with contextlib.suppress(Exception):
+            setter(target)
+
     def _prefetch_frames(self, target: int, frame_range: FrameRange | None) -> None:
         prefetch = getattr(self._provider, "prefetch", None)
         if not callable(prefetch):
@@ -282,6 +300,7 @@ class PlaybackController(QObject):
         self._last_prefetch_time = -1e9
         self._last_prefetch_frame = None
         self._selected_loop_range = frame_range if self._loop_mode == LoopMode.SELECTED else None
+        self.refresh_loop_cache()
         self._playing = True
         self._timer.start()
         if self._current_frame != previous_frame:
@@ -329,8 +348,7 @@ class PlaybackController(QObject):
         self._anchor_frame = target
         self._anchor_time = self._now()
         self._last_requested = target
-        self._clear_prefetch()
-        self._last_prefetch_time = -1e9
+        self._reset_prefetch()
         self._prefetch_frames(target, frame_range)
         self._request_provider_frame(target)
         self.sig_frame_changed.emit(target)
@@ -359,6 +377,7 @@ class PlaybackController(QObject):
             self._anchor_frame = self._current_frame
             self._anchor_time = now
         self._speed = value
+        self._reset_prefetch()
 
     def set_loop_mode(self, mode: LoopMode | str) -> None:
         try:
@@ -371,6 +390,8 @@ class PlaybackController(QObject):
         if new_mode != LoopMode.SELECTED:
             self._loop_range_override = None
             self._selected_loop_range = None
+        self._reset_prefetch()
+        self.refresh_loop_cache()
         if self._playing:
             self._current_range_anchor()
         elif new_mode == LoopMode.SELECTED:
@@ -396,6 +417,8 @@ class PlaybackController(QObject):
         else:
             self._loop_range_override = None
             self._loop_mode = LoopMode.ALL
+        self._reset_prefetch()
+        self.refresh_loop_cache()
         if self._playing:
             self._current_range_anchor()
         elif self._loop_mode == LoopMode.SELECTED:
@@ -411,26 +434,27 @@ class PlaybackController(QObject):
         frame_range = self._loop_range_override or self._analysis_range()
         if frame_range is None:
             self._selected_loop_range = None
+            self.refresh_loop_cache()
             return
         if not self._playing:
             self._selected_loop_range = frame_range
+            self._reset_prefetch()
+            self.refresh_loop_cache()
             return
         if self._selected_loop_range == frame_range:
             return
         self._selected_loop_range = frame_range
+        self._reset_prefetch()
+        self.refresh_loop_cache()
         if frame_range.start <= self._current_frame < frame_range.end:
             self._anchor_frame = self._current_frame
             self._anchor_time = self._now()
-            self._last_prefetch_frame = None
             return
         target = frame_range.start
         self._current_frame = target
         self._anchor_frame = target
         self._anchor_time = self._now()
         self._last_requested = target
-        self._last_prefetch_time = -1e9
-        self._last_prefetch_frame = None
-        self._clear_prefetch()
         self._request_provider_frame(target)
         self.sig_frame_changed.emit(target)
 
@@ -458,7 +482,8 @@ class PlaybackController(QObject):
     def on_tick(self) -> None:
         if not self._playing:
             return
-        self.sync_loop_range()
+        if self._loop_mode == LoopMode.SELECTED:
+            self.sync_loop_range()
         frame_range = self._active_range()
         tb = self._current_timebase()
         fps = self._fps(tb)

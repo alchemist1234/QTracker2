@@ -1,6 +1,6 @@
 """Video access package."""
 
-from qtracker.core.video.cache import CacheStats, FrameCache
+from qtracker.core.video.cache import CacheStats, CompressedCacheStats, CompressedFrameCache, FrameCache
 from qtracker.core.video.pyav_source import (
     PyAVSource,
     apply_rotation,
@@ -29,6 +29,8 @@ from qtracker.core.video.writer import (
 
 __all__ = [
     "CacheStats",
+    "CompressedCacheStats",
+    "CompressedFrameCache",
     "ExportOptions",
     "ExportResult",
     "Frame",
