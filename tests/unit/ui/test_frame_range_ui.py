@@ -106,6 +106,7 @@ def test_timeline_bar_range_buttons_loop_menu_and_preview(qapp, qtbot):
     bar.set_start_button.click()
     bar.set_end_button.click()
     assert starts == [True] and ends == [True]
+    assert bar.range_button.width() >= 64
     assert bar.range_button.text() == "全片"
     assert "1–10" in bar.range_button.toolTip()
     assert not bar.loop_actions[LoopMode.SELECTED].isEnabled()

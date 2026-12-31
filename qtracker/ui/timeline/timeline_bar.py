@@ -92,7 +92,7 @@ class TimelineBar(QWidget):
             "range_end", self.tr("设为终点"), self.tr("将当前帧设为分析结束帧 (Alt+])")
         )
         self.slider = TimelineSlider(self)
-        self.slider.setMinimumWidth(26)
+        self.slider.setMinimumWidth(20)
         self.frame_spin = QSpinBox(self)
         self.frame_spin.setRange(1, 1)
         self.frame_spin.setPrefix(self.tr("第 "))
@@ -101,7 +101,7 @@ class TimelineBar(QWidget):
         self.total_label = QLabel(self.tr("共 0 帧"), self)
         self.range_button = QToolButton(self)
         self.range_button.setToolTip(self.tr("编辑分析/导出帧范围"))
-        self.range_button.setFixedSize(44, 22)
+        self.range_button.setFixedSize(72, 22)
         self.range_label = self.range_button
         layout.addWidget(self.play_button)
         layout.addWidget(self.prev_button)
